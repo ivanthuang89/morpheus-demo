@@ -108,8 +108,10 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
 
         <div className="space-y-4">
           <div>
-            <label className="block text-sm text-zinc-400 mb-1.5">Backend API URL</label>
+            <label htmlFor="api-url" className="block text-sm text-zinc-400 mb-1.5">Backend API URL</label>
             <input
+              id="api-url"
+              name="api-url"
               type="url"
               value={apiUrl}
               onChange={e => setApiUrl(e.target.value)}
@@ -139,8 +141,10 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
             {dateRange.type === 'custom' && (
               <div className="flex gap-3 mt-3">
                 <div className="flex-1">
-                  <label className="block text-xs text-zinc-500 mb-1">Start Date</label>
+                  <label htmlFor="date-start" className="block text-xs text-zinc-500 mb-1">Start Date</label>
                   <input
+                    id="date-start"
+                    name="date-start"
                     type="date"
                     value={customStart}
                     onChange={e => setCustomStart(e.target.value)}
@@ -148,8 +152,10 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
                   />
                 </div>
                 <div className="flex-1">
-                  <label className="block text-xs text-zinc-500 mb-1">End Date</label>
+                  <label htmlFor="date-end" className="block text-xs text-zinc-500 mb-1">End Date</label>
                   <input
+                    id="date-end"
+                    name="date-end"
                     type="date"
                     value={customEnd}
                     onChange={e => setCustomEnd(e.target.value)}
@@ -208,6 +214,8 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
           <p className="text-zinc-500 text-sm mt-1">or click to browse</p>
           <input
             ref={fileInputRef}
+            id="file-upload"
+            name="file-upload"
             type="file"
             accept=".csv,.tsv,.txt"
             className="hidden"
@@ -224,6 +232,8 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
         </h2>
 
         <textarea
+          id="paste-data"
+          name="paste-data"
           value={pasteText}
           onChange={e => setPasteText(e.target.value)}
           placeholder="Paste CSV or TSV data here (including header row)..."

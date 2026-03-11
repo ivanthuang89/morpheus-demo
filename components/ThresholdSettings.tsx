@@ -60,10 +60,13 @@ export default function ThresholdSettingsPanel({ thresholds, onChange }: Thresho
 }
 
 function Field({ label, value, onChange, step }: { label: string; value: number; onChange: (v: number) => void; step: number }) {
+  const id = `threshold-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
   return (
     <div>
-      <label className="block text-xs text-zinc-500 mb-1">{label}</label>
+      <label htmlFor={id} className="block text-xs text-zinc-500 mb-1">{label}</label>
       <input
+        id={id}
+        name={id}
         type="number"
         value={value}
         onChange={e => onChange(parseFloat(e.target.value) || 0)}

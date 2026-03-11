@@ -12,7 +12,11 @@
       "Bash(git init:*)",
       "Bash(git --version 2>&1)",
       "Bash(which vercel:*)",
-      "Bash(npx vercel:*)"
+      "Bash(npx vercel:*)",
+      "Bash(xcode-select -p)",
+      "Bash(/Library/Developer/CommandLineTools/usr/bin/git --version 2>&1)",
+      "Bash(export PATH=\"/Library/Developer/CommandLineTools/usr/bin:$PATH\" && git --version 2>&1)",
+      "Bash(export PATH=\"/Library/Developer/CommandLineTools/usr/bin:$PATH\" && git init && git add -A && git status --short 2>&1 | head -20)"
     ]
   }
 }

@@ -179,11 +179,20 @@ function parseAPIItem(item: Record<string, unknown>, index: number, thresholds: 
     return 0;
   };
 
+  if (index === 0) {
+    console.log('[parseAPIItem] raw keys:', Object.keys(item));
+    console.log('[parseAPIItem] raw item:', JSON.stringify(item, null, 2));
+  }
+
   // Support both the exact API field names and snake_case fallbacks
   const adSetName = getString([
     'Ad set name',
     'adset_name', 'ad_set_name', 'name', 'adSetName',
   ]);
+
+  if (index === 0) {
+    console.log('[parseAPIItem] resolved adSetName:', JSON.stringify(adSetName));
+  }
   const campaignName = getString([
     'Campaign name',
     'campaign_name', 'campaignName', 'campaign',

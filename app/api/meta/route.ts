@@ -8,7 +8,6 @@ const FIELDS = [
   'spend',
   'impressions',
   'inline_link_clicks',
-  'inline_link_click_through_rate',
   'actions',
   'action_values',
 ].join(',');
@@ -24,7 +23,6 @@ interface MetaInsightRow {
   spend?: string;
   impressions?: string;
   inline_link_clicks?: string;
-  inline_link_click_through_rate?: string;
   actions?: MetaAction[];
   action_values?: MetaAction[];
 }
@@ -39,17 +37,18 @@ function transformRow(row: MetaInsightRow) {
     getActionValue(row.actions, 'offsite_conversion.fb_pixel_purchase');
   const revenue = getActionValue(row.action_values, 'purchase') ||
     getActionValue(row.action_values, 'offsite_conversion.fb_pixel_purchase');
-  const ctr = parseFloat(row.inline_link_click_through_rate ?? '0') || 0;
+  const impressions = parseInt(row.impressions ?? '0') || 0;
+  const clicks = parseInt(row.inline_link_clicks ?? '0') || 0;
+  const ctr = impressions > 0 ? clicks / impressions : 0;
 
   return {
     'Ad set name': row.adset_name ?? '',
     'Campaign name': row.campaign_name ?? '',
     'Amount spent (USD)': parseFloat(row.spend ?? '0') || 0,
-    'Impressions': parseInt(row.impressions ?? '0') || 0,
-    'Link clicks': parseInt(row.inline_link_clicks ?? '0') || 0,
+    'Impressions': impressions,
+    'Link clicks': clicks,
     'Purchases': purchases,
     'Website purchases conversion value': revenue,
-    // CTR from Meta is already a percentage (e.g. 5.49 = 5.49%)
     'Unique CTR (link click-through rate)': ctr,
   };
 }

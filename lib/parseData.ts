@@ -165,7 +165,7 @@ export function parseAPIResponse(data: unknown, thresholds: ThresholdSettings = 
 function parseAPIItem(item: Record<string, unknown>, index: number, thresholds: ThresholdSettings): AdSetRow | null {
   const getString = (keys: string[]) => {
     for (const k of keys) {
-      if (item[k] && typeof item[k] === 'string') return item[k] as string;
+      if (typeof item[k] === 'string') return item[k] as string;
     }
     return '';
   };
@@ -179,26 +179,24 @@ function parseAPIItem(item: Record<string, unknown>, index: number, thresholds: 
     return 0;
   };
 
-  if (index === 0) {
-    console.log('[parseAPIItem] raw keys:', Object.keys(item));
-    console.log('[parseAPIItem] raw item:', JSON.stringify(item, null, 2));
-  }
+  console.log(`[parseAPIItem #${index}] keys:`, Object.keys(item));
 
   // Support both the exact API field names and snake_case fallbacks
   const adSetName = getString([
     'Ad set name',
     'adset_name', 'ad_set_name', 'name', 'adSetName',
   ]);
-
-  if (index === 0) {
-    console.log('[parseAPIItem] resolved adSetName:', JSON.stringify(adSetName));
-  }
   const campaignName = getString([
     'Campaign name',
     'campaign_name', 'campaignName', 'campaign',
   ]);
 
-  if (!adSetName.trim()) return null;
+  console.log(`[parseAPIItem #${index}] adSetName:`, JSON.stringify(adSetName));
+
+  if (!adSetName.trim()) {
+    console.log(`[parseAPIItem #${index}] filtered out — empty adSetName`);
+    return null;
+  }
 
   const spend = getNum(['Amount spent (USD)', 'spend', 'amount_spent']);
   const impressions = getNum(['Impressions', 'impressions']);

@@ -234,5 +234,6 @@ function parseAPIItem(item: Record<string, unknown>, index: number, thresholds: 
     clicks,
     outcome,
     nextStep,
+    thumbnail_url: typeof item['thumbnail_url'] === 'string' ? item['thumbnail_url'] : undefined,
   };
 }

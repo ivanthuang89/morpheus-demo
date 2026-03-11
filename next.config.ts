@@ -1,6 +1,12 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  images: {
+    remotePatterns: [
+      { protocol: 'https', hostname: '**.fbcdn.net' },
+      { protocol: 'https', hostname: '**.facebook.com' },
+    ],
+  },
   async headers() {
     return [
       {
@@ -12,7 +18,7 @@ const nextConfig: NextConfig = {
               "default-src 'self'",
               "script-src 'self' 'unsafe-eval' 'unsafe-inline'",
               "style-src 'self' 'unsafe-inline'",
-              "img-src 'self' data: blob:",
+              "img-src 'self' data: blob: https://*.fbcdn.net https://*.facebook.com",
               "font-src 'self'",
               "connect-src 'self' https://meta-tracker-api.vercel.app https://api.anthropic.com",
               "worker-src blob:",

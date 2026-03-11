@@ -14,6 +14,7 @@ export interface AdSetRow {
   clicks: number;
   outcome: OutcomeType;
   nextStep: string;
+  thumbnail_url?: string;
 }
 
 export type OutcomeType =

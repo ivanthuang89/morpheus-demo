@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { AppData, DateRange } from '@/lib/types';
 import { parseCSVOrTSV, parseAPIResponse } from '@/lib/parseData';
 import { DEFAULT_THRESHOLDS, ThresholdSettings } from '@/lib/types';
@@ -20,7 +20,10 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
   const [dragOver, setDragOver] = useState(false);
+  const [lastFetched, setLastFetched] = useState<Date | null>(null);
+  const [minutesAgo, setMinutesAgo] = useState<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const fetchFromAPIRef = useRef<(() => void) | null>(null);
 
   const processText = useCallback((text: string, source: 'csv' | 'api' = 'csv') => {
     const rows = parseCSVOrTSV(text, thresholds);
@@ -88,6 +91,8 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
       } else {
         onDataLoaded({ current: rows, loadedAt: new Date().toISOString(), source: 'api' });
         setStatus(`Loaded ${rows.length} ad sets from API.`);
+        setLastFetched(new Date());
+        setMinutesAgo(0);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to fetch from API');
@@ -95,6 +100,26 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
       setLoading(false);
     }
   }, [apiUrl, dateRange, customStart, customEnd, thresholds, onDataLoaded]);
+
+  // Keep ref in sync so the auto-refresh interval always calls the latest version
+  useEffect(() => { fetchFromAPIRef.current = fetchFromAPI; }, [fetchFromAPI]);
+
+  // Auto-refresh every 2 hours
+  useEffect(() => {
+    const interval = setInterval(() => {
+      fetchFromAPIRef.current?.();
+    }, 2 * 60 * 60 * 1000);
+    return () => clearInterval(interval);
+  }, []);
+
+  // Update "X minutes ago" every minute
+  useEffect(() => {
+    if (!lastFetched) return;
+    const interval = setInterval(() => {
+      setMinutesAgo(Math.floor((Date.now() - lastFetched.getTime()) / 60000));
+    }, 60000);
+    return () => clearInterval(interval);
+  }, [lastFetched]);
 
   return (
     <div className="space-y-6">
@@ -165,28 +190,46 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
             )}
           </div>
 
-          <button
-            onClick={fetchFromAPI}
-            disabled={loading}
-            className="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-zinc-700 disabled:text-zinc-500 text-white font-medium py-2.5 px-4 rounded-lg transition-colors flex items-center justify-center gap-2"
-          >
-            {loading ? (
-              <>
-                <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24" fill="none">
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                </svg>
-                Fetching...
-              </>
-            ) : (
-              <>
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                </svg>
-                Fetch Live Data
-              </>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={fetchFromAPI}
+              disabled={loading}
+              className="flex-1 bg-blue-600 hover:bg-blue-700 disabled:bg-zinc-700 disabled:text-zinc-500 text-white font-medium py-2.5 px-4 rounded-lg transition-colors flex items-center justify-center gap-2"
+            >
+              {loading ? (
+                <>
+                  <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24" fill="none">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                  </svg>
+                  Fetching...
+                </>
+              ) : (
+                <>
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                  </svg>
+                  Fetch Live Data
+                </>
+              )}
+            </button>
+            {lastFetched && (
+              <div className="text-right shrink-0">
+                <div className="text-xs text-zinc-500">Last updated</div>
+                <div className="text-xs text-zinc-400 font-medium">
+                  {minutesAgo === 0 ? 'just now' : `${minutesAgo}m ago`}
+                </div>
+              </div>
             )}
-          </button>
+          </div>
+          {lastFetched && (
+            <div className="flex items-center gap-1.5 text-xs text-zinc-600">
+              <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              Auto-refreshes every 2 hours
+            </div>
+          )}
         </div>
       </div>
 

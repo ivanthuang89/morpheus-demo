@@ -169,19 +169,32 @@ function parseAPIItem(item: Record<string, unknown>, index: number, thresholds: 
     return 0;
   };
 
-  const adSetName = getString(['adset_name', 'ad_set_name', 'name', 'adSetName']);
-  const campaignName = getString(['campaign_name', 'campaignName', 'campaign']);
+  // Support both the exact API field names and snake_case fallbacks
+  const adSetName = getString([
+    'Ad set name',
+    'adset_name', 'ad_set_name', 'name', 'adSetName',
+  ]);
+  const campaignName = getString([
+    'Campaign name',
+    'campaign_name', 'campaignName', 'campaign',
+  ]);
 
-  if (!adSetName) return null;
+  if (!adSetName.trim()) return null;
 
-  const spend = getNum(['spend', 'amount_spent']);
-  const impressions = getNum(['impressions']);
-  const clicks = getNum(['clicks', 'link_clicks']);
-  const purchases = Math.round(getNum(['purchases', 'conversions', 'results']));
-  const revenue = getNum(['purchase_value', 'revenue', 'conversion_values', 'value']);
+  const spend = getNum(['Amount spent (USD)', 'spend', 'amount_spent']);
+  const impressions = getNum(['Impressions', 'impressions']);
+  const clicks = getNum(['Link clicks', 'clicks', 'link_clicks']);
+  const purchases = Math.round(getNum(['Purchases', 'purchases', 'conversions', 'results']));
+  const revenue = getNum([
+    'Website purchases conversion value',
+    'purchase_value', 'revenue', 'conversion_values', 'value',
+  ]);
   const roas = spend > 0 ? revenue / spend : 0;
   const cpa = purchases > 0 ? spend / purchases : 0;
-  const ctr = impressions > 0 ? clicks / impressions : 0;
+
+  // API returns CTR as a percentage (e.g. 5.49 means 5.49%), convert to decimal
+  const ctrRaw = getNum(['Unique CTR (link click-through rate)', 'ctr', 'CTR']);
+  const ctr = ctrRaw > 1 ? ctrRaw / 100 : (impressions > 0 ? clicks / impressions : 0);
 
   const funnel = detectFunnel(campaignName);
   const format = detectFormat(adSetName);

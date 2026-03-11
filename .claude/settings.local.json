@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npx create-next-app@latest . --typescript --tailwind --eslint --app --no-src-dir --import-alias \"@/*\" --yes 2>&1 | tail -20)",
+      "Read(//Users/ivanhuang/**)",
+      "Bash(npx create-next-app@latest miso-tracker --typescript --tailwind --eslint --app --no-src-dir --import-alias \"@/*\" --yes)",
+      "Bash(npm install:*)",
+      "Read(//private/tmp/**)",
+      "Bash(npx --cache /tmp/npm-cache create-next-app@latest miso-tracker --typescript --tailwind --eslint --app --no-src-dir --import-alias \"@/*\" --yes)",
+      "Bash(cp -r /tmp/miso-tracker/. /Users/ivanhuang/miso-tracker/ 2>&1 && ls /Users/ivanhuang/miso-tracker/)",
+      "Bash(npm run:*)",
+      "Bash(git init:*)",
+      "Bash(git --version 2>&1)",
+      "Bash(which vercel:*)",
+      "Bash(npx vercel:*)"
+    ]
+  }
+}

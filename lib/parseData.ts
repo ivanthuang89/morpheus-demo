@@ -1,0 +1,208 @@
+import { AdSetRow, ThresholdSettings, DEFAULT_THRESHOLDS } from './types';
+import { detectFunnel, detectFormat, computeOutcome, computeNextStep } from './utils';
+
+function parseNumber(val: string | undefined): number {
+  if (!val) return 0;
+  const cleaned = val.replace(/[$,%]/g, '').trim();
+  return parseFloat(cleaned) || 0;
+}
+
+function findColumn(headers: string[], candidates: string[]): number {
+  for (const c of candidates) {
+    const idx = headers.findIndex(h => h.toLowerCase().includes(c.toLowerCase()));
+    if (idx !== -1) return idx;
+  }
+  return -1;
+}
+
+export function parseCSVOrTSV(raw: string, thresholds: ThresholdSettings = DEFAULT_THRESHOLDS): AdSetRow[] {
+  const lines = raw.trim().split('\n').filter(l => l.trim());
+  if (lines.length < 2) return [];
+
+  // Auto-detect delimiter
+  const firstLine = lines[0];
+  const tabCount = (firstLine.match(/\t/g) || []).length;
+  const commaCount = (firstLine.match(/,/g) || []).length;
+  const delimiter = tabCount >= commaCount ? '\t' : ',';
+
+  const headers = parseLine(firstLine, delimiter).map(h => h.trim().replace(/^"|"$/g, ''));
+
+  // Map column indices
+  const colMap = {
+    adSet: findColumn(headers, ['ad set name', 'adset name', 'ad set', 'adset']),
+    campaign: findColumn(headers, ['campaign name', 'campaign']),
+    spend: findColumn(headers, ['amount spent', 'spend', 'cost']),
+    revenue: findColumn(headers, ['purchase roas (return on ad spend)', 'website purchase roas', 'purchase value', 'revenue', 'conversion value', 'value']),
+    purchases: findColumn(headers, ['purchases', 'website purchases', 'conversions', 'results']),
+    impressions: findColumn(headers, ['impressions', 'impr']),
+    clicks: findColumn(headers, ['link clicks', 'clicks']),
+    ctr: findColumn(headers, ['ctr (link click-through rate)', 'ctr (all)', 'ctr', 'click-through rate']),
+  };
+
+  const rows: AdSetRow[] = [];
+
+  for (let i = 1; i < lines.length; i++) {
+    const cells = parseLine(lines[i], delimiter).map(c => c.trim().replace(/^"|"$/g, ''));
+    if (cells.every(c => !c)) continue;
+
+    const adSetName = colMap.adSet >= 0 ? cells[colMap.adSet] || '' : '';
+    const campaignName = colMap.campaign >= 0 ? cells[colMap.campaign] || '' : '';
+
+    if (!adSetName) continue;
+
+    const spend = parseNumber(cells[colMap.spend]);
+    const impressions = parseNumber(cells[colMap.impressions]);
+    const clicks = parseNumber(cells[colMap.clicks]);
+    const purchases = Math.round(parseNumber(cells[colMap.purchases]));
+
+    // Handle ROAS vs revenue: Meta exports "Purchase ROAS" as a ratio
+    let revenue = 0;
+    let roas = 0;
+    const rawRevenue = colMap.revenue >= 0 ? cells[colMap.revenue] : '';
+    const parsedRevenue = parseNumber(rawRevenue);
+
+    // If the value looks like a ROAS ratio (< 100 for typical ad spend), treat as ROAS
+    if (parsedRevenue > 0 && parsedRevenue < 100 && spend > 0) {
+      roas = parsedRevenue;
+      revenue = roas * spend;
+    } else {
+      revenue = parsedRevenue;
+      roas = spend > 0 ? revenue / spend : 0;
+    }
+
+    const cpa = purchases > 0 ? spend / purchases : 0;
+
+    let ctr = 0;
+    if (colMap.ctr >= 0 && cells[colMap.ctr]) {
+      ctr = parseNumber(cells[colMap.ctr]) / 100;
+    } else if (impressions > 0) {
+      ctr = clicks / impressions;
+    }
+
+    const funnel = detectFunnel(campaignName);
+    const format = detectFormat(adSetName);
+    const outcome = computeOutcome({ funnel, spend, revenue, purchases, roas, cpa }, thresholds);
+    const nextStep = computeNextStep(outcome, format);
+
+    rows.push({
+      id: `${i}-${adSetName}`,
+      adSetName,
+      campaignName,
+      funnel,
+      format,
+      spend,
+      revenue,
+      purchases,
+      roas,
+      cpa,
+      ctr,
+      impressions,
+      clicks,
+      outcome,
+      nextStep,
+    });
+  }
+
+  return rows;
+}
+
+function parseLine(line: string, delimiter: string): string[] {
+  const result: string[] = [];
+  let current = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < line.length; i++) {
+    const char = line[i];
+    if (char === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (char === delimiter && !inQuotes) {
+      result.push(current);
+      current = '';
+    } else {
+      current += char;
+    }
+  }
+  result.push(current);
+  return result;
+}
+
+export function parseAPIResponse(data: unknown, thresholds: ThresholdSettings = DEFAULT_THRESHOLDS): AdSetRow[] {
+  if (!data || typeof data !== 'object') return [];
+
+  // Handle array of objects
+  if (Array.isArray(data)) {
+    return data
+      .map((item: Record<string, unknown>, i: number) => parseAPIItem(item, i, thresholds))
+      .filter((r): r is AdSetRow => r !== null);
+  }
+
+  // Handle { data: [...] } wrapper
+  const dataObj = data as Record<string, unknown>;
+  if (dataObj.data && Array.isArray(dataObj.data)) {
+    return dataObj.data
+      .map((item: Record<string, unknown>, i: number) => parseAPIItem(item, i, thresholds))
+      .filter((r): r is AdSetRow => r !== null);
+  }
+
+  return [];
+}
+
+function parseAPIItem(item: Record<string, unknown>, index: number, thresholds: ThresholdSettings): AdSetRow | null {
+  const getString = (keys: string[]) => {
+    for (const k of keys) {
+      if (item[k] && typeof item[k] === 'string') return item[k] as string;
+    }
+    return '';
+  };
+  const getNum = (keys: string[]) => {
+    for (const k of keys) {
+      if (item[k] !== undefined && item[k] !== null) {
+        const n = parseFloat(String(item[k]));
+        if (!isNaN(n)) return n;
+      }
+    }
+    return 0;
+  };
+
+  const adSetName = getString(['adset_name', 'ad_set_name', 'name', 'adSetName']);
+  const campaignName = getString(['campaign_name', 'campaignName', 'campaign']);
+
+  if (!adSetName) return null;
+
+  const spend = getNum(['spend', 'amount_spent']);
+  const impressions = getNum(['impressions']);
+  const clicks = getNum(['clicks', 'link_clicks']);
+  const purchases = Math.round(getNum(['purchases', 'conversions', 'results']));
+  const revenue = getNum(['purchase_value', 'revenue', 'conversion_values', 'value']);
+  const roas = spend > 0 ? revenue / spend : 0;
+  const cpa = purchases > 0 ? spend / purchases : 0;
+  const ctr = impressions > 0 ? clicks / impressions : 0;
+
+  const funnel = detectFunnel(campaignName);
+  const format = detectFormat(adSetName);
+  const outcome = computeOutcome({ funnel, spend, revenue, purchases, roas, cpa }, thresholds);
+  const nextStep = computeNextStep(outcome, format);
+
+  return {
+    id: `api-${index}-${adSetName}`,
+    adSetName,
+    campaignName,
+    funnel,
+    format,
+    spend,
+    revenue,
+    purchases,
+    roas,
+    cpa,
+    ctr,
+    impressions,
+    clicks,
+    outcome,
+    nextStep,
+  };
+}

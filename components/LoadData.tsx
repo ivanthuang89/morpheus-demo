@@ -1,0 +1,255 @@
+'use client';
+
+import { useState, useCallback, useRef } from 'react';
+import { AppData, DateRange } from '@/lib/types';
+import { parseCSVOrTSV, parseAPIResponse } from '@/lib/parseData';
+import { DEFAULT_THRESHOLDS, ThresholdSettings } from '@/lib/types';
+
+interface LoadDataProps {
+  onDataLoaded: (data: AppData) => void;
+  thresholds: ThresholdSettings;
+}
+
+export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
+  const [apiUrl, setApiUrl] = useState('https://meta-tracker-api.vercel.app/api/meta');
+  const [dateRange, setDateRange] = useState<DateRange>({ type: 'last_7d' });
+  const [customStart, setCustomStart] = useState('');
+  const [customEnd, setCustomEnd] = useState('');
+  const [pasteText, setPasteText] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [status, setStatus] = useState('');
+  const [dragOver, setDragOver] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const processText = useCallback((text: string, source: 'csv' | 'api' = 'csv') => {
+    const rows = parseCSVOrTSV(text, thresholds);
+    if (rows.length === 0) {
+      setError('No valid data found. Make sure the CSV has headers and data rows.');
+      return;
+    }
+    onDataLoaded({ current: rows, loadedAt: new Date().toISOString(), source });
+    setStatus(`Loaded ${rows.length} ad sets from ${source === 'csv' ? 'file' : 'API'}.`);
+    setError('');
+  }, [thresholds, onDataLoaded]);
+
+  const handleFileUpload = useCallback((file: File) => {
+    if (!file.name.match(/\.(csv|tsv|txt)$/i)) {
+      setError('Please upload a CSV, TSV, or TXT file.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const text = e.target?.result as string;
+      processText(text, 'csv');
+    };
+    reader.readAsText(file);
+  }, [processText]);
+
+  const handleDrop = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    setDragOver(false);
+    const file = e.dataTransfer.files[0];
+    if (file) handleFileUpload(file);
+  }, [handleFileUpload]);
+
+  const handlePaste = () => {
+    if (!pasteText.trim()) {
+      setError('Please paste CSV or TSV data first.');
+      return;
+    }
+    processText(pasteText, 'csv');
+  };
+
+  const fetchFromAPI = useCallback(async () => {
+    if (!apiUrl) { setError('Please enter an API URL.'); return; }
+    setLoading(true);
+    setError('');
+    setStatus('Fetching data...');
+
+    try {
+      const params = new URLSearchParams();
+      if (dateRange.type === 'custom' && customStart && customEnd) {
+        params.set('since', customStart);
+        params.set('until', customEnd);
+      } else {
+        const dayMap: Record<string, string> = { last_7d: '7', last_14d: '14', last_30d: '30' };
+        params.set('days', dayMap[dateRange.type] || '7');
+      }
+
+      const url = `${apiUrl}${apiUrl.includes('?') ? '&' : '?'}${params.toString()}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`API returned ${res.status}: ${res.statusText}`);
+
+      const json = await res.json();
+      const rows = parseAPIResponse(json, thresholds);
+
+      if (rows.length === 0) {
+        setError('API returned data but no ad sets could be parsed. Check the API response format.');
+      } else {
+        onDataLoaded({ current: rows, loadedAt: new Date().toISOString(), source: 'api' });
+        setStatus(`Loaded ${rows.length} ad sets from API.`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to fetch from API');
+    } finally {
+      setLoading(false);
+    }
+  }, [apiUrl, dateRange, customStart, customEnd, thresholds, onDataLoaded]);
+
+  return (
+    <div className="space-y-6">
+      {/* API Section */}
+      <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-6">
+        <h2 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
+          <span className="w-2 h-2 bg-blue-400 rounded-full"></span>
+          Live API Data
+        </h2>
+
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm text-zinc-400 mb-1.5">Backend API URL</label>
+            <input
+              type="url"
+              value={apiUrl}
+              onChange={e => setApiUrl(e.target.value)}
+              placeholder="https://meta-tracker-api.vercel.app/api/meta"
+              className="w-full bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm text-zinc-400 mb-1.5">Date Range</label>
+            <div className="flex gap-2 flex-wrap">
+              {(['last_7d', 'last_14d', 'last_30d', 'custom'] as const).map(type => (
+                <button
+                  key={type}
+                  onClick={() => setDateRange({ type })}
+                  className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+                    dateRange.type === type
+                      ? 'bg-blue-600 text-white'
+                      : 'bg-zinc-800 text-zinc-400 hover:bg-zinc-700 hover:text-white border border-zinc-600'
+                  }`}
+                >
+                  {type === 'last_7d' ? 'Last 7 Days' : type === 'last_14d' ? 'Last 14 Days' : type === 'last_30d' ? 'Last 30 Days' : 'Custom'}
+                </button>
+              ))}
+            </div>
+
+            {dateRange.type === 'custom' && (
+              <div className="flex gap-3 mt-3">
+                <div className="flex-1">
+                  <label className="block text-xs text-zinc-500 mb-1">Start Date</label>
+                  <input
+                    type="date"
+                    value={customStart}
+                    onChange={e => setCustomStart(e.target.value)}
+                    className="w-full bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+                <div className="flex-1">
+                  <label className="block text-xs text-zinc-500 mb-1">End Date</label>
+                  <input
+                    type="date"
+                    value={customEnd}
+                    onChange={e => setCustomEnd(e.target.value)}
+                    className="w-full bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          <button
+            onClick={fetchFromAPI}
+            disabled={loading}
+            className="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-zinc-700 disabled:text-zinc-500 text-white font-medium py-2.5 px-4 rounded-lg transition-colors flex items-center justify-center gap-2"
+          >
+            {loading ? (
+              <>
+                <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24" fill="none">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                </svg>
+                Fetching...
+              </>
+            ) : (
+              <>
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                </svg>
+                Fetch Live Data
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* Upload Section */}
+      <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-6">
+        <h2 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
+          <span className="w-2 h-2 bg-purple-400 rounded-full"></span>
+          Upload CSV / TSV File
+        </h2>
+
+        <div
+          className={`border-2 border-dashed rounded-xl p-8 text-center cursor-pointer transition-colors ${
+            dragOver ? 'border-blue-500 bg-blue-950/30' : 'border-zinc-600 hover:border-zinc-500 hover:bg-zinc-800/50'
+          }`}
+          onDragOver={e => { e.preventDefault(); setDragOver(true); }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={handleDrop}
+          onClick={() => fileInputRef.current?.click()}
+        >
+          <svg className="w-10 h-10 text-zinc-500 mx-auto mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+          </svg>
+          <p className="text-zinc-300 font-medium">Drop CSV/TSV file here</p>
+          <p className="text-zinc-500 text-sm mt-1">or click to browse</p>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".csv,.tsv,.txt"
+            className="hidden"
+            onChange={e => { const f = e.target.files?.[0]; if (f) handleFileUpload(f); }}
+          />
+        </div>
+      </div>
+
+      {/* Paste Section */}
+      <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-6">
+        <h2 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
+          <span className="w-2 h-2 bg-green-400 rounded-full"></span>
+          Paste Raw Data
+        </h2>
+
+        <textarea
+          value={pasteText}
+          onChange={e => setPasteText(e.target.value)}
+          placeholder="Paste CSV or TSV data here (including header row)..."
+          rows={8}
+          className="w-full bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 text-white text-sm font-mono focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 resize-y"
+        />
+
+        <button
+          onClick={handlePaste}
+          className="mt-3 bg-green-700 hover:bg-green-600 text-white font-medium py-2 px-4 rounded-lg transition-colors text-sm"
+        >
+          Load Pasted Data
+        </button>
+      </div>
+
+      {/* Status Messages */}
+      {error && (
+        <div className="bg-red-950 border border-red-700 rounded-xl p-4 text-red-300 text-sm">
+          <span className="font-semibold">Error: </span>{error}
+        </div>
+      )}
+      {status && !error && (
+        <div className="bg-green-950 border border-green-700 rounded-xl p-4 text-green-300 text-sm">
+          <span className="font-semibold">✓ </span>{status}
+        </div>
+      )}
+    </div>
+  );
+}

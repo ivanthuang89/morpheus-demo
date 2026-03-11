@@ -1,0 +1,142 @@
+'use client';
+
+import { useState } from 'react';
+import { AppData, ThresholdSettings, DEFAULT_THRESHOLDS } from '@/lib/types';
+import LoadData from '@/components/LoadData';
+import TestTracker from '@/components/TestTracker';
+import AIAnalysis from '@/components/AIAnalysis';
+
+type Tab = 'load' | 'tracker' | 'analysis';
+
+const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
+  {
+    id: 'load',
+    label: 'Load Data',
+    icon: (
+      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+      </svg>
+    ),
+  },
+  {
+    id: 'tracker',
+    label: 'Test Tracker',
+    icon: (
+      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+      </svg>
+    ),
+  },
+  {
+    id: 'analysis',
+    label: 'AI Analysis',
+    icon: (
+      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+      </svg>
+    ),
+  },
+];
+
+export default function Home() {
+  const [activeTab, setActiveTab] = useState<Tab>('load');
+  const [appData, setAppData] = useState<AppData>({ current: [] });
+  const [thresholds, setThresholds] = useState<ThresholdSettings>(DEFAULT_THRESHOLDS);
+
+  const dataCount = appData.current.length;
+
+  return (
+    <div className="min-h-screen bg-[#0a0a0b]">
+      {/* Header */}
+      <header className="border-b border-zinc-800 bg-zinc-950/80 backdrop-blur-md sticky top-0 z-50">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6">
+          <div className="flex items-center justify-between h-14">
+            {/* Logo */}
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 bg-gradient-to-br from-blue-500 to-violet-600 rounded-lg flex items-center justify-center text-white font-bold text-sm">
+                M
+              </div>
+              <div>
+                <span className="font-bold text-white text-lg tracking-tight">miso</span>
+                <span className="text-zinc-500 text-lg">tracker</span>
+              </div>
+              <span className="hidden sm:block text-xs text-zinc-600 border border-zinc-700 rounded px-1.5 py-0.5 ml-1">Meta Ads</span>
+            </div>
+
+            {/* Status */}
+            <div className="flex items-center gap-3">
+              {dataCount > 0 && (
+                <div className="flex items-center gap-1.5 text-sm">
+                  <div className="w-2 h-2 bg-green-400 rounded-full animate-pulse"></div>
+                  <span className="text-zinc-400 hidden sm:block">{dataCount} ad sets loaded</span>
+                  <span className="text-zinc-400 sm:hidden">{dataCount}</span>
+                </div>
+              )}
+              {appData.loadedAt && (
+                <span className="text-xs text-zinc-600 hidden md:block">
+                  {new Date(appData.loadedAt).toLocaleTimeString()}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {/* Tab Navigation */}
+      <div className="border-b border-zinc-800 bg-zinc-950/50">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6">
+          <nav className="flex gap-1">
+            {TABS.map(tab => (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={`flex items-center gap-2 px-4 py-3.5 text-sm font-medium border-b-2 transition-all ${
+                  activeTab === tab.id
+                    ? 'border-blue-500 text-white'
+                    : 'border-transparent text-zinc-500 hover:text-zinc-300 hover:border-zinc-600'
+                }`}
+              >
+                {tab.icon}
+                <span>{tab.label}</span>
+                {tab.id === 'tracker' && dataCount > 0 && (
+                  <span className="bg-blue-600 text-white text-xs px-1.5 py-0.5 rounded-full">{dataCount}</span>
+                )}
+              </button>
+            ))}
+          </nav>
+        </div>
+      </div>
+
+      {/* Main Content */}
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+        {activeTab === 'load' && (
+          <LoadData
+            onDataLoaded={setAppData}
+            thresholds={thresholds}
+          />
+        )}
+        {activeTab === 'tracker' && (
+          <TestTracker
+            data={appData}
+            thresholds={thresholds}
+            onThresholdsChange={setThresholds}
+          />
+        )}
+        {activeTab === 'analysis' && (
+          <AIAnalysis
+            data={appData}
+            thresholds={thresholds}
+          />
+        )}
+      </main>
+
+      {/* Footer */}
+      <footer className="border-t border-zinc-800 mt-12">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between text-xs text-zinc-600">
+          <span>miso tracker — Meta Paid Media Performance</span>
+          <span>Powered by Claude AI</span>
+        </div>
+      </footer>
+    </div>
+  );
+}

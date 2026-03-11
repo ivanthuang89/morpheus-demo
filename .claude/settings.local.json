@@ -16,7 +16,13 @@
       "Bash(xcode-select -p)",
       "Bash(/Library/Developer/CommandLineTools/usr/bin/git --version 2>&1)",
       "Bash(export PATH=\"/Library/Developer/CommandLineTools/usr/bin:$PATH\" && git --version 2>&1)",
-      "Bash(export PATH=\"/Library/Developer/CommandLineTools/usr/bin:$PATH\" && git init && git add -A && git status --short 2>&1 | head -20)"
+      "Bash(export PATH=\"/Library/Developer/CommandLineTools/usr/bin:$PATH\" && git init && git add -A && git status --short 2>&1 | head -20)",
+      "Bash(export PATH=\"/Library/Developer/CommandLineTools/usr/bin:$PATH\" && git status --short 2>&1)",
+      "Bash(export PATH=\"/Library/Developer/CommandLineTools/usr/bin:$PATH\" && git log --oneline -5 2>&1)",
+      "Bash(export PATH=\"/Library/Developer/CommandLineTools/usr/bin:$PATH\" && git add components/LoadData.tsx components/ThresholdSettings.tsx next.config.ts && git commit -m \"$\\(cat <<'EOF'\nFix CSP headers and form field accessibility\n\n- Add Content-Security-Policy header allowing connect-src to meta-tracker-api.vercel.app and api.anthropic.com\n- Add id and name attributes to all form inputs and textarea in LoadData and ThresholdSettings\n\nCo-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>\nEOF\n\\)\" 2>&1)",
+      "Bash(export PATH=\"/Library/Developer/CommandLineTools/usr/bin:$PATH\" && git remote -v 2>&1)",
+      "Bash(export PATH=\"/Library/Developer/CommandLineTools/usr/bin:$PATH\" && git push origin main 2>&1)",
+      "Bash(export PATH=\"/Library/Developer/CommandLineTools/usr/bin:$PATH\" && git remote get-url origin 2>&1)"
     ]
   }
 }

@@ -132,10 +132,17 @@ function parseLine(line: string, delimiter: string): string[] {
 }
 
 export function parseAPIResponse(data: unknown, thresholds: ThresholdSettings = DEFAULT_THRESHOLDS): AdSetRow[] {
-  if (!data || typeof data !== 'object') return [];
+  console.log('[parseAPIResponse] raw response:', JSON.stringify(data, null, 2));
+
+  if (!data || typeof data !== 'object') {
+    console.log('[parseAPIResponse] data is null/undefined/non-object, returning []');
+    return [];
+  }
 
   // Handle array of objects
   if (Array.isArray(data)) {
+    console.log('[parseAPIResponse] top-level array, length:', data.length);
+    console.log('[parseAPIResponse] first item:', JSON.stringify(data[0], null, 2));
     return data
       .map((item: Record<string, unknown>, i: number) => parseAPIItem(item, i, thresholds))
       .filter((r): r is AdSetRow => r !== null);
@@ -144,11 +151,14 @@ export function parseAPIResponse(data: unknown, thresholds: ThresholdSettings = 
   // Handle { data: [...] } wrapper
   const dataObj = data as Record<string, unknown>;
   if (dataObj.data && Array.isArray(dataObj.data)) {
+    console.log('[parseAPIResponse] found data[] wrapper, length:', dataObj.data.length);
+    console.log('[parseAPIResponse] first item:', JSON.stringify(dataObj.data[0], null, 2));
     return dataObj.data
       .map((item: Record<string, unknown>, i: number) => parseAPIItem(item, i, thresholds))
       .filter((r): r is AdSetRow => r !== null);
   }
 
+  console.log('[parseAPIResponse] unrecognized shape, top-level keys:', Object.keys(dataObj));
   return [];
 }
 

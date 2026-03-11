@@ -73,8 +73,7 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
         params.set('since', customStart);
         params.set('until', customEnd);
       } else {
-        const dayMap: Record<string, string> = { last_7d: '7', last_14d: '14', last_30d: '30' };
-        params.set('days', dayMap[dateRange.type] || '7');
+        params.set('date_preset', dateRange.type);
       }
 
       const url = `${apiUrl}${apiUrl.includes('?') ? '&' : '?'}${params.toString()}`;

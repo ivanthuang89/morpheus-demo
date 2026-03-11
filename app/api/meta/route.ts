@@ -2,7 +2,18 @@ import { NextRequest, NextResponse } from 'next/server';
 
 const GRAPH_API = 'https://graph.facebook.com/v19.0';
 
-const FIELDS = [
+const ADSET_FIELDS = [
+  'adset_name',
+  'campaign_name',
+  'spend',
+  'impressions',
+  'inline_link_clicks',
+  'actions',
+  'action_values',
+].join(',');
+
+const AD_FIELDS = [
+  'ad_name',
   'adset_name',
   'campaign_name',
   'spend',
@@ -18,6 +29,7 @@ interface MetaAction {
 }
 
 interface MetaInsightRow {
+  ad_name?: string;
   adset_name?: string;
   campaign_name?: string;
   spend?: string;
@@ -32,7 +44,7 @@ function getActionValue(actions: MetaAction[] | undefined, type: string): number
   return match ? parseFloat(match.value) || 0 : 0;
 }
 
-function transformRow(row: MetaInsightRow) {
+function transformRow(row: MetaInsightRow, includeAdName = false) {
   const purchases = getActionValue(row.actions, 'purchase') ||
     getActionValue(row.actions, 'offsite_conversion.fb_pixel_purchase');
   const revenue = getActionValue(row.action_values, 'purchase') ||
@@ -42,6 +54,7 @@ function transformRow(row: MetaInsightRow) {
   const ctr = impressions > 0 ? clicks / impressions : 0;
 
   return {
+    ...(includeAdName ? { 'Ad name': row.ad_name ?? '' } : {}),
     'Ad set name': row.adset_name ?? '',
     'Campaign name': row.campaign_name ?? '',
     'Amount spent (USD)': parseFloat(row.spend ?? '0') || 0,
@@ -66,10 +79,11 @@ export async function GET(req: NextRequest) {
 
   try {
     const incoming = req.nextUrl.searchParams;
+    const level = incoming.get('level') === 'ad' ? 'ad' : 'adset';
     const params = new URLSearchParams({
       access_token: accessToken,
-      level: 'adset',
-      fields: FIELDS,
+      level,
+      fields: level === 'ad' ? AD_FIELDS : ADSET_FIELDS,
       limit: '500',
     });
 
@@ -99,7 +113,7 @@ export async function GET(req: NextRequest) {
       }
 
       for (const row of json.data ?? []) {
-        allRows.push(transformRow(row));
+        allRows.push(transformRow(row, level === 'ad'));
       }
 
       url = json.paging?.next ?? null;

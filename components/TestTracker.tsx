@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect, useCallback } from 'react';
 import { AdSetRow, OutcomeType, ThresholdSettings, AppData, ConceptRollup } from '@/lib/types';
 import { computeKPIs, rollupConcepts, outcomeColor, roasColor, cpaColor, formatCurrency, formatROAS, formatPercent } from '@/lib/utils';
 import KPICards from './KPICards';
@@ -12,9 +12,22 @@ interface TestTrackerProps {
   onThresholdsChange: (t: ThresholdSettings) => void;
 }
 
-type SortKey = keyof AdSetRow | keyof ConceptRollup | '';
+interface AdRow {
+  adName: string;
+  adSetName: string;
+  campaignName: string;
+  spend: number;
+  impressions: number;
+  clicks: number;
+  purchases: number;
+  revenue: number;
+  roas: number;
+  ctr: number;
+}
+
+type SortKey = keyof AdSetRow | keyof ConceptRollup | keyof AdRow | '';
 type SortDir = 'asc' | 'desc';
-type ViewMode = 'adset' | 'concept';
+type ViewMode = 'adset' | 'concept' | 'ad';
 
 const OUTCOME_OPTIONS: OutcomeType[] = [
   'PRO Winner',
@@ -32,6 +45,10 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('spend');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
+  const [adRows, setAdRows] = useState<AdRow[]>([]);
+  const [adViewPreset, setAdViewPreset] = useState('last_14d');
+  const [adViewLoading, setAdViewLoading] = useState(false);
+  const [adViewError, setAdViewError] = useState('');
 
   const rows = data.current;
   const prevRows = data.previous;
@@ -76,6 +93,63 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
       return sortDir === 'desc' ? -cmp : cmp;
     });
   }, [concepts, filterFunnel, filterFormat, filterOutcome, search, sortKey, sortDir]);
+
+  const fetchAdView = useCallback(async (preset: string) => {
+    setAdViewLoading(true);
+    setAdViewError('');
+    try {
+      const res = await fetch(`/api/meta?level=ad&date_preset=${preset}`);
+      const json = await res.json();
+      if (!res.ok || json.error) throw new Error(json.error ?? `API error ${res.status}`);
+      const parsed: AdRow[] = (json.data ?? [])
+        .filter((r: Record<string, unknown>) => r['Ad name'])
+        .map((r: Record<string, unknown>) => {
+          const spend = r['Amount spent (USD)'] as number;
+          const revenue = r['Website purchases conversion value'] as number;
+          return {
+            adName: r['Ad name'] as string,
+            adSetName: r['Ad set name'] as string,
+            campaignName: r['Campaign name'] as string,
+            spend,
+            impressions: r['Impressions'] as number,
+            clicks: r['Link clicks'] as number,
+            purchases: r['Purchases'] as number,
+            revenue,
+            roas: spend > 0 ? revenue / spend : 0,
+            ctr: r['Unique CTR (link click-through rate)'] as number,
+          };
+        });
+      setAdRows(parsed);
+    } catch (err) {
+      setAdViewError(err instanceof Error ? err.message : 'Failed to load ad data');
+    } finally {
+      setAdViewLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (view === 'ad' && adRows.length === 0 && !adViewLoading) {
+      fetchAdView(adViewPreset);
+    }
+  }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const filteredAdRows = useMemo(() => {
+    let filtered = adRows;
+    if (search) {
+      const s = search.toLowerCase();
+      filtered = filtered.filter(r =>
+        r.adName.toLowerCase().includes(s) ||
+        r.adSetName.toLowerCase().includes(s) ||
+        r.campaignName.toLowerCase().includes(s)
+      );
+    }
+    return [...filtered].sort((a, b) => {
+      const ak = (a as unknown as Record<string, unknown>)[sortKey as string] ?? 0;
+      const bk = (b as unknown as Record<string, unknown>)[sortKey as string] ?? 0;
+      const cmp = typeof ak === 'string' ? ak.localeCompare(bk as string) : (ak as number) - (bk as number);
+      return sortDir === 'desc' ? -cmp : cmp;
+    });
+  }, [adRows, search, sortKey, sortDir]);
 
   const handleSort = (key: SortKey) => {
     if (sortKey === key) setSortDir(d => d === 'asc' ? 'desc' : 'asc');
@@ -133,7 +207,32 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
             >
               Concept Rollup
             </button>
+            <button
+              onClick={() => setView('ad')}
+              className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${view === 'ad' ? 'bg-zinc-600 text-white' : 'text-zinc-400 hover:text-white'}`}
+            >
+              Ad View
+            </button>
           </div>
+          {view === 'ad' && (
+            <div className="flex items-center gap-2 ml-2">
+              <select
+                value={adViewPreset}
+                onChange={e => { setAdViewPreset(e.target.value); setAdRows([]); }}
+                className="bg-zinc-800 border border-zinc-600 rounded-lg px-2 py-1 text-white text-sm focus:outline-none focus:border-blue-500 cursor-pointer"
+              >
+                <option value="last_7d">Last 7 days</option>
+                <option value="last_14d">Last 14 days</option>
+                <option value="last_30d">Last 30 days</option>
+              </select>
+              <button
+                onClick={() => { setAdRows([]); fetchAdView(adViewPreset); }}
+                className="px-2 py-1 bg-zinc-700 hover:bg-zinc-600 text-zinc-300 rounded-lg text-sm transition-colors"
+              >
+                Refresh
+              </button>
+            </div>
+          )}
 
           <div className="flex-1 min-w-[200px]">
             <input
@@ -157,14 +256,67 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
         </div>
 
         <div className="text-xs text-zinc-500">
-          Showing {view === 'adset' ? filteredRows.length : filteredConcepts.length} / {view === 'adset' ? rows.length : concepts.length} {view === 'adset' ? 'ad sets' : 'concepts'}
+          {view === 'ad'
+            ? (adViewLoading ? 'Loading ads…' : `Showing ${filteredAdRows.length} / ${adRows.length} ads`)
+            : `Showing ${view === 'adset' ? filteredRows.length : filteredConcepts.length} / ${view === 'adset' ? rows.length : concepts.length} ${view === 'adset' ? 'ad sets' : 'concepts'}`}
         </div>
       </div>
 
       {/* Table */}
       <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
-          {view === 'adset' ? (
+          {view === 'ad' ? (
+            adViewLoading ? (
+              <div className="flex items-center justify-center py-16 text-zinc-400">
+                <svg className="animate-spin w-6 h-6 mr-3 text-blue-400" fill="none" viewBox="0 0 24 24">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
+                </svg>
+                Loading ad data…
+              </div>
+            ) : adViewError ? (
+              <div className="flex items-center justify-center py-16 text-red-400 text-sm">{adViewError}</div>
+            ) : (
+              <table className="w-full text-sm">
+                <thead className="bg-zinc-800/50 border-b border-zinc-700">
+                  <tr>
+                    <Th k="adName" label="Ad Name" />
+                    <Th k="adSetName" label="Ad Set" />
+                    <Th k="campaignName" label="Campaign" />
+                    <Th k="spend" label="Spend" right />
+                    <Th k="impressions" label="Impr." right />
+                    <Th k="clicks" label="Clicks" right />
+                    <Th k="purchases" label="Purch." right />
+                    <Th k="revenue" label="Revenue" right />
+                    <Th k="roas" label="ROAS" right />
+                    <Th k="ctr" label="CTR" right />
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-800">
+                  {filteredAdRows.map((row, i) => (
+                    <tr key={i} className="hover:bg-zinc-800/40 transition-colors">
+                      <td className="px-3 py-3 max-w-[200px]">
+                        <div className="text-white font-medium truncate" title={row.adName}>{row.adName}</div>
+                      </td>
+                      <td className="px-3 py-3 max-w-[160px]">
+                        <div className="text-zinc-300 text-xs truncate" title={row.adSetName}>{row.adSetName}</div>
+                      </td>
+                      <td className="px-3 py-3 max-w-[160px]">
+                        <div className="text-zinc-500 text-xs truncate" title={row.campaignName}>{row.campaignName}</div>
+                      </td>
+                      <td className="px-3 py-3 text-right font-mono text-zinc-200">{formatCurrency(row.spend)}</td>
+                      <td className="px-3 py-3 text-right text-zinc-300">{row.impressions.toLocaleString()}</td>
+                      <td className="px-3 py-3 text-right text-zinc-300">{row.clicks.toLocaleString()}</td>
+                      <td className="px-3 py-3 text-right text-zinc-200">{row.purchases}</td>
+                      <td className="px-3 py-3 text-right font-mono text-zinc-200">{formatCurrency(row.revenue)}</td>
+                      <td className={`px-3 py-3 text-right font-mono font-semibold ${row.roas >= 1.5 ? 'text-green-400' : row.roas > 0 ? 'text-yellow-400' : 'text-zinc-500'}`}>{formatROAS(row.roas)}</td>
+                      <td className="px-3 py-3 text-right text-zinc-300">{formatPercent(row.ctr)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )
+          ) : view === 'adset' ? (
             <table className="w-full text-sm">
               <thead className="bg-zinc-800/50 border-b border-zinc-700">
                 <tr>

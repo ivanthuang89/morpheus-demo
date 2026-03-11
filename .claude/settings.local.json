@@ -22,7 +22,8 @@
       "Bash(export PATH=\"/Library/Developer/CommandLineTools/usr/bin:$PATH\" && git add components/LoadData.tsx components/ThresholdSettings.tsx next.config.ts && git commit -m \"$\\(cat <<'EOF'\nFix CSP headers and form field accessibility\n\n- Add Content-Security-Policy header allowing connect-src to meta-tracker-api.vercel.app and api.anthropic.com\n- Add id and name attributes to all form inputs and textarea in LoadData and ThresholdSettings\n\nCo-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>\nEOF\n\\)\" 2>&1)",
       "Bash(export PATH=\"/Library/Developer/CommandLineTools/usr/bin:$PATH\" && git remote -v 2>&1)",
       "Bash(export PATH=\"/Library/Developer/CommandLineTools/usr/bin:$PATH\" && git push origin main 2>&1)",
-      "Bash(export PATH=\"/Library/Developer/CommandLineTools/usr/bin:$PATH\" && git remote get-url origin 2>&1)"
+      "Bash(export PATH=\"/Library/Developer/CommandLineTools/usr/bin:$PATH\" && git remote get-url origin 2>&1)",
+      "Bash(export PATH=\"/Library/Developer/CommandLineTools/usr/bin:$PATH\" && git add components/LoadData.tsx && git commit -m \"$\\(cat <<'EOF'\nAdd auto-refresh every 2 hours and last-updated timestamp\n\n- Fetch runs automatically every 2 hours while the app is open\n- Shows \"Last updated: X minutes ago\" next to the Fetch button\n- Clock ticks every minute to keep the timestamp current\n- Displays \"Auto-refreshes every 2 hours\" hint after first fetch\n\nCo-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>\nEOF\n\\)\" 2>&1)"
     ]
   }
 }

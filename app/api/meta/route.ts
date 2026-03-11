@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 
 const GRAPH_API = 'https://graph.facebook.com/v19.0';
 
-const FIELDS = [
+const INSIGHT_FIELDS = [
   'ad_name',
+  'adset_id',
   'adset_name',
   'campaign_name',
   'spend',
@@ -11,7 +12,6 @@ const FIELDS = [
   'inline_link_clicks',
   'actions',
   'action_values',
-  'creative{thumbnail_url}',
 ].join(',');
 
 interface MetaAction {
@@ -21,6 +21,7 @@ interface MetaAction {
 
 interface MetaInsightRow {
   ad_name?: string;
+  adset_id?: string;
   adset_name?: string;
   campaign_name?: string;
   spend?: string;
@@ -28,10 +29,15 @@ interface MetaInsightRow {
   inline_link_clicks?: string;
   actions?: MetaAction[];
   action_values?: MetaAction[];
+}
+
+interface MetaAdRow {
+  adset_id?: string;
   creative?: { thumbnail_url?: string };
 }
 
 interface AdSetAccumulator {
+  adset_id: string;
   adset_name: string;
   campaign_name: string;
   spend: number;
@@ -39,12 +45,32 @@ interface AdSetAccumulator {
   clicks: number;
   purchases: number;
   revenue: number;
-  thumbnail_url: string | null;
 }
 
 function getActionValue(actions: MetaAction[] | undefined, type: string): number {
   const match = actions?.find(a => a.action_type === type);
   return match ? parseFloat(match.value) || 0 : 0;
+}
+
+async function fetchAllPages<T>(
+  firstUrl: string
+): Promise<T[]> {
+  const results: T[] = [];
+  let url: string | null = firstUrl;
+  while (url) {
+    const res = await fetch(url, { next: { revalidate: 0 } });
+    const json = await res.json() as {
+      data?: T[];
+      paging?: { next?: string };
+      error?: { message: string };
+    };
+    if (!res.ok || json.error) {
+      throw new Error(json.error?.message ?? `Meta API returned ${res.status}`);
+    }
+    results.push(...(json.data ?? []));
+    url = json.paging?.next ?? null;
+  }
+  return results;
 }
 
 export async function GET(req: NextRequest) {
@@ -60,81 +86,84 @@ export async function GET(req: NextRequest) {
 
   try {
     const incoming = req.nextUrl.searchParams;
-    const params = new URLSearchParams({
+    const accountId = adAccountId.startsWith('act_') ? adAccountId : `act_${adAccountId}`;
+
+    // --- Step 1: Fetch insights at ad level ---
+    const insightParams = new URLSearchParams({
       access_token: accessToken,
       level: 'ad',
-      fields: FIELDS,
+      fields: INSIGHT_FIELDS,
       limit: '500',
     });
-
-    if (incoming.get('date_preset')) params.set('date_preset', incoming.get('date_preset')!);
+    if (incoming.get('date_preset')) insightParams.set('date_preset', incoming.get('date_preset')!);
     if (incoming.get('since') && incoming.get('until')) {
-      params.set('time_range', JSON.stringify({
+      insightParams.set('time_range', JSON.stringify({
         since: incoming.get('since'),
         until: incoming.get('until'),
       }));
     }
 
-    const accountId = adAccountId.startsWith('act_') ? adAccountId : `act_${adAccountId}`;
+    const insightRows = await fetchAllPages<MetaInsightRow>(
+      `${GRAPH_API}/${accountId}/insights?${insightParams.toString()}`
+    );
 
-    // Collect all ad-level rows, then group by adset_name
+    // Group by adset_id, summing metrics
     const adsetMap = new Map<string, AdSetAccumulator>();
+    for (const row of insightRows) {
+      const adsetId = row.adset_id ?? '';
+      if (!adsetId) continue;
 
-    let url: string | null = `${GRAPH_API}/${accountId}/insights?${params.toString()}`;
-    while (url) {
-      const res = await fetch(url, { next: { revalidate: 0 } });
-      const json = await res.json() as {
-        data?: MetaInsightRow[];
-        paging?: { next?: string };
-        error?: { message: string };
-      };
+      const purchases = getActionValue(row.actions, 'purchase') ||
+        getActionValue(row.actions, 'offsite_conversion.fb_pixel_purchase');
+      const revenue = getActionValue(row.action_values, 'purchase') ||
+        getActionValue(row.action_values, 'offsite_conversion.fb_pixel_purchase');
+      const spend = parseFloat(row.spend ?? '0') || 0;
+      const impressions = parseInt(row.impressions ?? '0') || 0;
+      const clicks = parseInt(row.inline_link_clicks ?? '0') || 0;
 
-      if (!res.ok || json.error) {
-        return NextResponse.json(
-          { error: json.error?.message ?? `Meta API returned ${res.status}` },
-          { status: res.ok ? 500 : res.status }
-        );
+      if (adsetMap.has(adsetId)) {
+        const acc = adsetMap.get(adsetId)!;
+        acc.spend += spend;
+        acc.impressions += impressions;
+        acc.clicks += clicks;
+        acc.purchases += purchases;
+        acc.revenue += revenue;
+      } else {
+        adsetMap.set(adsetId, {
+          adset_id: adsetId,
+          adset_name: row.adset_name ?? '',
+          campaign_name: row.campaign_name ?? '',
+          spend,
+          impressions,
+          clicks,
+          purchases,
+          revenue,
+        });
       }
-
-      for (const row of json.data ?? []) {
-        const key = row.adset_name ?? '';
-        if (!key) continue;
-
-        const purchases = getActionValue(row.actions, 'purchase') ||
-          getActionValue(row.actions, 'offsite_conversion.fb_pixel_purchase');
-        const revenue = getActionValue(row.action_values, 'purchase') ||
-          getActionValue(row.action_values, 'offsite_conversion.fb_pixel_purchase');
-        const spend = parseFloat(row.spend ?? '0') || 0;
-        const impressions = parseInt(row.impressions ?? '0') || 0;
-        const clicks = parseInt(row.inline_link_clicks ?? '0') || 0;
-        const thumbnail = row.creative?.thumbnail_url ?? null;
-
-        if (adsetMap.has(key)) {
-          const acc = adsetMap.get(key)!;
-          acc.spend += spend;
-          acc.impressions += impressions;
-          acc.clicks += clicks;
-          acc.purchases += purchases;
-          acc.revenue += revenue;
-          // Keep first thumbnail found
-          if (!acc.thumbnail_url && thumbnail) acc.thumbnail_url = thumbnail;
-        } else {
-          adsetMap.set(key, {
-            adset_name: key,
-            campaign_name: row.campaign_name ?? '',
-            spend,
-            impressions,
-            clicks,
-            purchases,
-            revenue,
-            thumbnail_url: thumbnail,
-          });
-        }
-      }
-
-      url = json.paging?.next ?? null;
     }
 
+    // --- Step 2: Fetch thumbnails from /ads ---
+    const adParams = new URLSearchParams({
+      access_token: accessToken,
+      fields: 'adset_id,creative{thumbnail_url}',
+      limit: '500',
+    });
+
+    const adRows = await fetchAllPages<MetaAdRow>(
+      `${GRAPH_API}/${accountId}/ads?${adParams.toString()}`
+    );
+
+    // Build adset_id → thumbnail_url map (first thumbnail per ad set wins)
+    const thumbnailMap = new Map<string, string>();
+    for (const ad of adRows) {
+      const adsetId = ad.adset_id ?? '';
+      const thumb = ad.creative?.thumbnail_url;
+      if (adsetId && thumb && !thumbnailMap.has(adsetId)) {
+        thumbnailMap.set(adsetId, thumb);
+      }
+    }
+
+    // --- Step 3: Build response, joining thumbnail by adset_id ---
     const data = Array.from(adsetMap.values()).map(acc => {
       const ctr = acc.impressions > 0 ? acc.clicks / acc.impressions : 0;
       return {
@@ -146,7 +175,7 @@ export async function GET(req: NextRequest) {
         'Purchases': acc.purchases,
         'Website purchases conversion value': acc.revenue,
         'Unique CTR (link click-through rate)': ctr,
-        'thumbnail_url': acc.thumbnail_url,
+        'thumbnail_url': thumbnailMap.get(acc.adset_id) ?? null,
       };
     });
 

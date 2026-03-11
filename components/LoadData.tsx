@@ -11,7 +11,7 @@ interface LoadDataProps {
 }
 
 export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
-  const [apiUrl, setApiUrl] = useState('https://meta-tracker-api.vercel.app/api/meta');
+  const [apiUrl, setApiUrl] = useState('/api/meta');
   const [dateRange, setDateRange] = useState<DateRange>({ type: 'last_7d' });
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
@@ -139,7 +139,7 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
               type="url"
               value={apiUrl}
               onChange={e => setApiUrl(e.target.value)}
-              placeholder="https://meta-tracker-api.vercel.app/api/meta"
+              placeholder="/api/meta"
               className="w-full bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
             />
           </div>

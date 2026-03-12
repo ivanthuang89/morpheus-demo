@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import { useState, useMemo, useEffect, useCallback } from 'react';
 import { AdSetRow, OutcomeType, ThresholdSettings, AppData, ConceptRollup } from '@/lib/types';
 import { computeKPIs, computeOutcome, computeNextStep, rollupConcepts, outcomeColor, roasColor, cpaColor, formatCurrency, formatROAS, formatPercent } from '@/lib/utils';
 import KPICards from './KPICards';
@@ -49,11 +49,6 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
   const [adViewPreset, setAdViewPreset] = useState('last_14d');
   const [adViewLoading, setAdViewLoading] = useState(false);
   const [adViewError, setAdViewError] = useState('');
-  const [adsetWidths, setAdsetWidths] = useState<number[]>([]);
-  const [conceptWidths, setConceptWidths] = useState<number[]>([]);
-  const [adWidths, setAdWidths] = useState<number[]>([]);
-  const tableRef = useRef<HTMLTableElement>(null);
-  const resizeRef = useRef<{ idx: number; startX: number; initWidths: number[]; setWidths: React.Dispatch<React.SetStateAction<number[]>> } | null>(null);
 
   const rows = data.current;
   const prevRows = data.previous;
@@ -144,36 +139,6 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
     }
   }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const startResize = (idx: number, e: React.MouseEvent, setWidths: React.Dispatch<React.SetStateAction<number[]>>) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (!tableRef.current) return;
-    const ths = Array.from(tableRef.current.querySelectorAll(':scope > thead > tr > th')) as HTMLElement[];
-    resizeRef.current = { idx, startX: e.clientX, initWidths: ths.map(th => th.offsetWidth), setWidths };
-  };
-
-  useEffect(() => {
-    const onMove = (e: MouseEvent) => {
-      if (!resizeRef.current) return;
-      const { idx, startX, initWidths, setWidths } = resizeRef.current;
-      const delta = e.clientX - startX;
-      const minW = 40;
-      const maxGrow = idx + 1 < initWidths.length ? initWidths[idx + 1] - minW : 0;
-      const clamped = Math.max(-(initWidths[idx] - minW), Math.min(delta, maxGrow));
-      const next = [...initWidths];
-      next[idx] = initWidths[idx] + clamped;
-      if (idx + 1 < next.length) next[idx + 1] = initWidths[idx + 1] - clamped;
-      setWidths(next);
-    };
-    const onUp = () => { resizeRef.current = null; };
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
-    return () => {
-      document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup', onUp);
-    };
-  }, []);
-
   const filteredAdRows = useMemo(() => {
     let filtered = adRows;
     if (search) {
@@ -202,20 +167,12 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
     return <span className="text-blue-400 ml-1">{sortDir === 'desc' ? '↓' : '↑'}</span>;
   };
 
-  const Th = ({ k, label, right, idx, widths, setWidths }: {
-    k: SortKey; label: string; right?: boolean;
-    idx: number; widths: number[]; setWidths: React.Dispatch<React.SetStateAction<number[]>>;
-  }) => (
+  const Th = ({ k, label, right }: { k: SortKey; label: string; right?: boolean }) => (
     <th
       onClick={() => handleSort(k)}
-      style={widths[idx] !== undefined ? { width: widths[idx] } : undefined}
-      className={`relative px-3 py-3 text-xs font-semibold text-zinc-400 uppercase tracking-wide cursor-pointer hover:text-white transition-colors whitespace-nowrap select-none ${right ? 'text-right' : 'text-left'}`}
+      className={`px-3 py-3 text-xs font-semibold text-zinc-400 uppercase tracking-wide cursor-pointer hover:text-white transition-colors whitespace-nowrap ${right ? 'text-right' : 'text-left'}`}
     >
       {label}<SortIcon k={k} />
-      <div
-        className="absolute inset-y-0 right-0 w-1 cursor-col-resize hover:bg-blue-400/50 transition-colors z-10"
-        onMouseDown={e => startResize(idx, e, setWidths)}
-      />
     </th>
   );
 
@@ -313,7 +270,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
 
       {/* Table */}
       <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
-        <div>
+        <div className="overflow-x-auto">
           {view === 'ad' ? (
             adViewLoading ? (
               <div className="p-4 space-y-2">
@@ -343,31 +300,31 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
                 <p className="text-xs">Try a different date preset or refresh.</p>
               </div>
             ) : (
-              <table ref={tableRef} className="w-full text-sm animate-fade-in" style={{ tableLayout: 'fixed' }}>
+              <table className="w-full text-sm animate-fade-in">
                 <thead className="bg-zinc-800/50 border-b border-zinc-700">
                   <tr>
-                    <Th k="adName" label="Ad Name" idx={0} widths={adWidths} setWidths={setAdWidths} />
-                    <Th k="adSetName" label="Ad Set" idx={1} widths={adWidths} setWidths={setAdWidths} />
-                    <Th k="campaignName" label="Campaign" idx={2} widths={adWidths} setWidths={setAdWidths} />
-                    <Th k="spend" label="Spend" right idx={3} widths={adWidths} setWidths={setAdWidths} />
-                    <Th k="impressions" label="Impr." right idx={4} widths={adWidths} setWidths={setAdWidths} />
-                    <Th k="clicks" label="Clicks" right idx={5} widths={adWidths} setWidths={setAdWidths} />
-                    <Th k="purchases" label="Purch." right idx={6} widths={adWidths} setWidths={setAdWidths} />
-                    <Th k="revenue" label="Revenue" right idx={7} widths={adWidths} setWidths={setAdWidths} />
-                    <Th k="roas" label="ROAS" right idx={8} widths={adWidths} setWidths={setAdWidths} />
-                    <Th k="ctr" label="CTR" right idx={9} widths={adWidths} setWidths={setAdWidths} />
+                    <Th k="adName" label="Ad Name" />
+                    <Th k="adSetName" label="Ad Set" />
+                    <Th k="campaignName" label="Campaign" />
+                    <Th k="spend" label="Spend" right />
+                    <Th k="impressions" label="Impr." right />
+                    <Th k="clicks" label="Clicks" right />
+                    <Th k="purchases" label="Purch." right />
+                    <Th k="revenue" label="Revenue" right />
+                    <Th k="roas" label="ROAS" right />
+                    <Th k="ctr" label="CTR" right />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-800">
                   {filteredAdRows.map((row, i) => (
                     <tr key={i} className="hover:bg-zinc-800/40 transition-colors">
-                      <td className="px-3 py-3 overflow-hidden">
+                      <td className="px-3 py-3 max-w-[200px]">
                         <div className="text-white font-medium truncate" title={row.adName}>{row.adName}</div>
                       </td>
-                      <td className="px-3 py-3 overflow-hidden">
+                      <td className="px-3 py-3 max-w-[160px]">
                         <div className="text-zinc-300 text-xs truncate" title={row.adSetName}>{row.adSetName}</div>
                       </td>
-                      <td className="px-3 py-3 overflow-hidden">
+                      <td className="px-3 py-3 max-w-[160px]">
                         <div className="text-zinc-500 text-xs truncate" title={row.campaignName}>{row.campaignName}</div>
                       </td>
                       <td className="px-3 py-3 text-right font-mono text-zinc-200">{formatCurrency(row.spend)}</td>
@@ -392,32 +349,27 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
                 <p className="text-xs">Try adjusting the search or filter options.</p>
               </div>
             ) : (
-            <table ref={tableRef} className="w-full text-sm animate-fade-in" style={{ tableLayout: 'fixed' }}>
+            <table className="w-full text-sm animate-fade-in">
               <thead className="bg-zinc-800/50 border-b border-zinc-700">
                 <tr>
-                  <th style={adsetWidths[0] !== undefined ? { width: adsetWidths[0] } : { width: 48 }} className="relative px-3 py-3">
-                    <div className="absolute inset-y-0 right-0 w-1 cursor-col-resize hover:bg-blue-400/50 transition-colors z-10" onMouseDown={e => startResize(0, e, setAdsetWidths)} />
-                  </th>
-                  <Th k="adSetName" label="Ad Set Name" idx={1} widths={adsetWidths} setWidths={setAdsetWidths} />
-                  <Th k="funnel" label="Funnel" idx={2} widths={adsetWidths} setWidths={setAdsetWidths} />
-                  <Th k="format" label="Format" idx={3} widths={adsetWidths} setWidths={setAdsetWidths} />
-                  <Th k="spend" label="Spend" right idx={4} widths={adsetWidths} setWidths={setAdsetWidths} />
-                  <Th k="revenue" label="Revenue" right idx={5} widths={adsetWidths} setWidths={setAdsetWidths} />
-                  <Th k="purchases" label="Purch." right idx={6} widths={adsetWidths} setWidths={setAdsetWidths} />
-                  <Th k="roas" label="ROAS" right idx={7} widths={adsetWidths} setWidths={setAdsetWidths} />
-                  <Th k="cpa" label="CPA" right idx={8} widths={adsetWidths} setWidths={setAdsetWidths} />
-                  <Th k="ctr" label="CTR" right idx={9} widths={adsetWidths} setWidths={setAdsetWidths} />
-                  <Th k="outcome" label="Outcome" idx={10} widths={adsetWidths} setWidths={setAdsetWidths} />
-                  <th style={adsetWidths[11] !== undefined ? { width: adsetWidths[11] } : undefined} className="relative px-3 py-3 text-left text-xs font-semibold text-zinc-400 uppercase tracking-wide select-none">
-                    Next Step
-                    <div className="absolute inset-y-0 right-0 w-1 cursor-col-resize hover:bg-blue-400/50 transition-colors z-10" onMouseDown={e => startResize(11, e, setAdsetWidths)} />
-                  </th>
+                  <th className="px-3 py-3 w-12"></th>
+                  <Th k="adSetName" label="Ad Set Name" />
+                  <Th k="funnel" label="Funnel" />
+                  <Th k="format" label="Format" />
+                  <Th k="spend" label="Spend" right />
+                  <Th k="revenue" label="Revenue" right />
+                  <Th k="purchases" label="Purch." right />
+                  <Th k="roas" label="ROAS" right />
+                  <Th k="cpa" label="CPA" right />
+                  <Th k="ctr" label="CTR" right />
+                  <Th k="outcome" label="Outcome" />
+                  <th className="px-3 py-3 text-left text-xs font-semibold text-zinc-400 uppercase tracking-wide">Next Step</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800">
                 {filteredRows.map(row => (
                   <tr key={row.id} className="hover:bg-zinc-800/40 transition-colors">
-                    <td className="px-2 py-2 overflow-hidden">
+                    <td className="px-2 py-2 w-12">
                       {row.thumbnail_url ? (
                         <img
                           src={row.thumbnail_url}
@@ -432,7 +384,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
                         </div>
                       )}
                     </td>
-                    <td className="px-3 py-3 overflow-hidden">
+                    <td className="px-3 py-3 max-w-[200px]">
                       <div className="text-white font-medium truncate" title={row.adSetName}>{row.adSetName}</div>
                       <div className="text-zinc-500 text-xs truncate" title={row.campaignName}>{row.campaignName}</div>
                     </td>
@@ -457,8 +409,8 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
                         {row.outcome}
                       </span>
                     </td>
-                    <td className="px-3 py-3 overflow-hidden">
-                      <span className="text-xs text-zinc-400 truncate block" title={row.nextStep}>{row.nextStep}</span>
+                    <td className="px-3 py-3 max-w-[180px]">
+                      <span className="text-xs text-zinc-400" title={row.nextStep}>{row.nextStep}</span>
                     </td>
                   </tr>
                 ))}
@@ -475,30 +427,27 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
                 <p className="text-xs">Try adjusting the search or filter options.</p>
               </div>
             ) : (
-            <table ref={tableRef} className="w-full text-sm animate-fade-in" style={{ tableLayout: 'fixed' }}>
+            <table className="w-full text-sm animate-fade-in">
               <thead className="bg-zinc-800/50 border-b border-zinc-700">
                 <tr>
-                  <Th k="concept" label="Concept" idx={0} widths={conceptWidths} setWidths={setConceptWidths} />
-                  <Th k="funnel" label="Funnel" idx={1} widths={conceptWidths} setWidths={setConceptWidths} />
-                  <Th k="format" label="Format" idx={2} widths={conceptWidths} setWidths={setConceptWidths} />
-                  <Th k="adSetCount" label="# Sets" right idx={3} widths={conceptWidths} setWidths={setConceptWidths} />
-                  <Th k="totalSpend" label="Spend" right idx={4} widths={conceptWidths} setWidths={setConceptWidths} />
-                  <Th k="totalRevenue" label="Revenue" right idx={5} widths={conceptWidths} setWidths={setConceptWidths} />
-                  <Th k="totalPurchases" label="Purch." right idx={6} widths={conceptWidths} setWidths={setConceptWidths} />
-                  <Th k="roas" label="ROAS" right idx={7} widths={conceptWidths} setWidths={setConceptWidths} />
-                  <Th k="cpa" label="CPA" right idx={8} widths={conceptWidths} setWidths={setConceptWidths} />
-                  <Th k="avgCtr" label="CTR" right idx={9} widths={conceptWidths} setWidths={setConceptWidths} />
-                  <Th k="outcome" label="Outcome" idx={10} widths={conceptWidths} setWidths={setConceptWidths} />
-                  <th style={conceptWidths[11] !== undefined ? { width: conceptWidths[11] } : undefined} className="relative px-3 py-3 text-left text-xs font-semibold text-zinc-400 uppercase tracking-wide select-none">
-                    Next Step
-                    <div className="absolute inset-y-0 right-0 w-1 cursor-col-resize hover:bg-blue-400/50 transition-colors z-10" onMouseDown={e => startResize(11, e, setConceptWidths)} />
-                  </th>
+                  <Th k="concept" label="Concept" />
+                  <Th k="funnel" label="Funnel" />
+                  <Th k="format" label="Format" />
+                  <Th k="adSetCount" label="# Sets" right />
+                  <Th k="totalSpend" label="Spend" right />
+                  <Th k="totalRevenue" label="Revenue" right />
+                  <Th k="totalPurchases" label="Purch." right />
+                  <Th k="roas" label="ROAS" right />
+                  <Th k="cpa" label="CPA" right />
+                  <Th k="avgCtr" label="CTR" right />
+                  <Th k="outcome" label="Outcome" />
+                  <th className="px-3 py-3 text-left text-xs font-semibold text-zinc-400 uppercase tracking-wide">Next Step</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800">
                 {filteredConcepts.map((c, i) => (
                   <tr key={i} className="hover:bg-zinc-800/40 transition-colors">
-                    <td className="px-3 py-3 overflow-hidden">
+                    <td className="px-3 py-3 max-w-[200px]">
                       <div className="text-white font-medium truncate" title={c.concept}>{c.concept}</div>
                     </td>
                     <td className="px-3 py-3">
@@ -523,8 +472,8 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
                         {c.outcome}
                       </span>
                     </td>
-                    <td className="px-3 py-3 overflow-hidden">
-                      <span className="text-xs text-zinc-400 truncate block">{c.nextStep}</span>
+                    <td className="px-3 py-3 max-w-[180px]">
+                      <span className="text-xs text-zinc-400">{c.nextStep}</span>
                     </td>
                   </tr>
                 ))}

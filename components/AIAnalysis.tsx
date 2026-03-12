@@ -104,11 +104,23 @@ function WinnersLosersPanel({ rows }: { rows: AdSetRow[] }) {
 
 // ─── Weekly Narrative Summary ─────────────────────────────────────────────────
 
-function WeeklySummaryPanel({ rows, thresholds }: { rows: AdSetRow[]; thresholds: ThresholdSettings }) {
+function WeeklySummaryPanel({ rows, thresholds, accountName, dateLabel }: {
+  rows: AdSetRow[];
+  thresholds: ThresholdSettings;
+  accountName?: string;
+  dateLabel?: string;
+}) {
   const [summary, setSummary] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [copied, setCopied] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+
+  const copyToClipboard = async () => {
+    await navigator.clipboard.writeText(summary);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
 
   const generate = async () => {
     if (loading) {
@@ -117,6 +129,7 @@ function WeeklySummaryPanel({ rows, thresholds }: { rows: AdSetRow[]; thresholds
     }
     setSummary('');
     setError('');
+    setCopied(false);
     setLoading(true);
     abortRef.current = new AbortController();
 
@@ -128,11 +141,14 @@ function WeeklySummaryPanel({ rows, thresholds }: { rows: AdSetRow[]; thresholds
       `${r.adSetName} (${r.campaignName}): spend $${r.spend.toFixed(0)}, revenue $${r.revenue.toFixed(0)}, ROAS ${r.roas.toFixed(2)}x, ${r.purchases} purchases, CPA ${r.cpa > 0 ? '$' + r.cpa.toFixed(0) : 'N/A'}, outcome: ${r.outcome}`
     ).join('\n');
 
+    const accountLine = accountName ? ` for ${accountName}` : '';
+    const dateLine = dateLabel ? ` over ${dateLabel}` : '';
+
     const systemPrompt =
       'You are a senior strategist at a boutique performance media agency. You know this account deeply. Your voice is confident, direct, and insider — like a smart colleague writing a quick brief, not a consultant writing a report. No asterisks, no markdown, no corporate language. Use plain text only. The two section labels are "Insights:" and "Next Steps:" — nothing else gets a label or header.';
 
     const userPrompt =
-      `Write a weekly performance update for this Meta Ads account using exactly this structure:
+      `Write a weekly performance update${accountLine}${dateLine} using exactly this structure:
 
 Insights:
 Write a Campaign Summary of 2-3 sentences covering overall performance, where spend is going, and what the data is signaling at a high level. Then write 2-3 sub-points (plain text, one per line, starting with a dash) on specific creative or audience wins, standout observations, or patterns worth noting. Use real ad set names and ROAS numbers from the data.
@@ -199,6 +215,16 @@ ${dataBlock}`;
         >
           {loading ? 'Stop' : summary ? 'Regenerate' : 'Generate Summary'}
         </button>
+        {summary && !loading && (
+          <button
+            onClick={copyToClipboard}
+            className={`text-xs px-3 py-1.5 rounded-lg font-medium transition-all ${
+              copied ? 'bg-green-700 text-green-100' : 'bg-zinc-700 hover:bg-zinc-600 text-zinc-300'
+            }`}
+          >
+            {copied ? 'Copied!' : 'Copy'}
+          </button>
+        )}
       </div>
 
       {error && (
@@ -358,7 +384,7 @@ export default function AIAnalysis({ data, thresholds }: AIAnalysisProps) {
       {rows.length > 0 && (
         <>
           <WinnersLosersPanel rows={rows} />
-          <WeeklySummaryPanel rows={rows} thresholds={thresholds} />
+          <WeeklySummaryPanel rows={rows} thresholds={thresholds} accountName={data.accountName} dateLabel={data.dateLabel} />
         </>
       )}
 

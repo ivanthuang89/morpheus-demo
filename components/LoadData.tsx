@@ -92,7 +92,19 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
       if (rows.length === 0) {
         setError('API returned data but no ad sets could be parsed. Check the API response format.');
       } else {
-        onDataLoaded({ current: rows, loadedAt: new Date().toISOString(), source: 'api' });
+        const account = AD_ACCOUNTS.find(a => a.id === selectedAccountId);
+        const dateLabel =
+          dateRange.type === 'last_7d' ? 'the last 7 days' :
+          dateRange.type === 'last_14d' ? 'the last 14 days' :
+          dateRange.type === 'last_30d' ? 'the last 30 days' :
+          (customStart && customEnd) ? `${customStart} to ${customEnd}` : 'the selected period';
+        onDataLoaded({
+          current: rows,
+          loadedAt: new Date().toISOString(),
+          source: 'api',
+          accountName: account?.name,
+          dateLabel,
+        });
         setStatus(`Loaded ${rows.length} ad sets from API.`);
         setLastFetched(new Date());
         setMinutesAgo(0);

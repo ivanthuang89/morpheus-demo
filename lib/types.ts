@@ -84,4 +84,6 @@ export interface AppData {
   previous?: AdSetRow[];
   loadedAt?: string;
   source?: 'csv' | 'api';
+  accountName?: string;
+  dateLabel?: string;
 }

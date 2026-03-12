@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { AppData } from '@/lib/types';
 import { AD_ACCOUNTS } from '@/lib/accounts';
-import { StoredDoc, getDocs, saveDocs } from '@/lib/clientDocs';
+import { StoredDoc, getDocs, saveDocs, StoredLearning, getLearnings, saveLearnings } from '@/lib/clientDocs';
 
 interface ClientHubProps {
   data: AppData;
@@ -14,6 +14,8 @@ export default function ClientHub({ data }: ClientHubProps) {
     data.accountId ?? AD_ACCOUNTS[0].id
   );
   const [docs, setDocs] = useState<StoredDoc[]>([]);
+  const [learnings, setLearnings] = useState<StoredLearning[]>([]);
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
   const [dragOver, setDragOver] = useState(false);
@@ -24,9 +26,11 @@ export default function ClientHub({ data }: ClientHubProps) {
     if (data.accountId) setSelectedAccountId(data.accountId);
   }, [data.accountId]);
 
-  // Reload docs list when account changes
+  // Reload docs and learnings when account changes
   useEffect(() => {
     setDocs(getDocs(selectedAccountId));
+    setLearnings(getLearnings(selectedAccountId));
+    setExpandedIds(new Set());
   }, [selectedAccountId]);
 
   const processFile = useCallback(async (file: File) => {
@@ -102,6 +106,20 @@ export default function ClientHub({ data }: ClientHubProps) {
     const updated = docs.filter(d => d.id !== id);
     saveDocs(selectedAccountId, updated);
     setDocs(updated);
+  };
+
+  const deleteLearning = (id: string) => {
+    const updated = learnings.filter(l => l.id !== id);
+    saveLearnings(selectedAccountId, updated);
+    setLearnings(updated);
+  };
+
+  const toggleExpand = (id: string) => {
+    setExpandedIds(prev => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
   };
 
   const selectedAccount = AD_ACCOUNTS.find(a => a.id === selectedAccountId);
@@ -195,6 +213,63 @@ export default function ClientHub({ data }: ClientHubProps) {
         {uploadError && (
           <div className="mt-3 text-red-400 text-sm bg-red-950 border border-red-800 rounded-lg px-4 py-2.5">
             {uploadError}
+          </div>
+        )}
+      </div>
+
+      {/* Learnings */}
+      <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-6">
+        <h3 className="text-sm font-semibold text-white mb-4 flex items-center gap-2">
+          <span className="w-2 h-2 bg-cyan-400 rounded-full"></span>
+          Knowledge Base
+          <span className="text-zinc-500 font-normal text-xs ml-1">{learnings.length} learning{learnings.length !== 1 ? 's' : ''}</span>
+        </h3>
+
+        {learnings.length === 0 ? (
+          <p className="text-zinc-500 text-sm">
+            No learnings saved yet. Use the &quot;Save as Learning&quot; button on any Neo Bot response to build your Knowledge Base.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {[...learnings].reverse().map(l => {
+              const isExpanded = expandedIds.has(l.id);
+              return (
+                <div key={l.id} className="bg-zinc-800 border border-zinc-700 rounded-lg px-4 py-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <svg className="w-3.5 h-3.5 text-cyan-400 shrink-0" fill="currentColor" viewBox="0 0 24 24">
+                        <path d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
+                      </svg>
+                      <span className="text-xs text-cyan-400 font-medium">{l.agentName}</span>
+                      <span className="text-xs text-zinc-500">·</span>
+                      <span className="text-xs text-zinc-500">
+                        {new Date(l.timestamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+                      </span>
+                    </div>
+                    <button
+                      onClick={() => deleteLearning(l.id)}
+                      className="text-zinc-600 hover:text-red-400 transition-colors shrink-0"
+                      title="Delete learning"
+                    >
+                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                      </svg>
+                    </button>
+                  </div>
+                  <p className={`text-zinc-300 text-sm mt-2 leading-relaxed ${isExpanded ? '' : 'line-clamp-3'}`}>
+                    {l.text}
+                  </p>
+                  {l.text.length > 200 && (
+                    <button
+                      onClick={() => toggleExpand(l.id)}
+                      className="text-xs text-zinc-500 hover:text-zinc-300 mt-1.5 transition-colors"
+                    >
+                      {isExpanded ? 'Show less' : 'Show more'}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

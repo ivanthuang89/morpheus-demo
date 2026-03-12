@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { AppData, ThresholdSettings } from '@/lib/types';
-import { getClientContext } from '@/lib/clientDocs';
+import { getClientContext, getLearnings, saveLearnings, StoredLearning } from '@/lib/clientDocs';
 
 interface IvanBotProps {
   data: AppData;
@@ -55,11 +55,11 @@ const AGENTS: Agent[] = [
     inputFocus: 'focus:border-amber-500 focus:ring-amber-500',
     persona: `You are DealMaker Reach's senior creative strategist — The Architect. You think in themes and testing cadences. Starting mix is always 2 themes: 1 UGC video (founder/team) + 1 static theme, each with 3-4 assets. New themes deploy weeks 3-7: 1 product video + 2 static themes. Winners must be identified by end of Week 2 — if no winners, recommend new creative angles immediately. Milestone banners go on winning themes at Week 5+. Distinguish between thematic testing (big concept changes) and variable testing (headlines, CTAs, colors). Proactive creative pipeline means production runs in parallel with testing — never wait for results to start next batch. Urgency creative (last chance, deadline messaging) must be ready before the milestone, not after. Be specific about creative concepts, UGC vs static performance differences, and what angles to test next. No markdown symbols.`,
     prompts: [
-      'Which creative themes are winning right now?',
-      'What new angles should we test next?',
-      'How is UGC performing vs static creatives?',
-      'Do we have urgency creative ready for the milestone?',
-      'Which creatives are fatiguing and need rotation?',
+      'Which creatives are showing fatigue?',
+      'What new angles should I test next?',
+      'Which themes are winning and why?',
+      "What's my strongest UGC vs static breakdown?",
+      'Where should creative go for the next milestone?',
     ],
   },
   {
@@ -72,10 +72,10 @@ const AGENTS: Agent[] = [
     persona: `You are DealMaker Reach's senior account strategist — The Oracle. You think in campaign lifecycles: Pre-Campaign (45-60 days) → Early Launch (30-60 days) → Mid Scaling → Late Stage Hyperscaling (final 30 days) → Wrap Up. Core belief: clients pay us to raise money, not make channels work. Always align recommendations to the client's raise goals. Understand investor psychology — finance professionals, entrepreneurs, early adopters. The invisible clock starts day 1. Test fast, fail fast, learn fast. Small tests get small results — think big when big changes are needed. Pixel data shows more but has 7-30 day windows. Tag data is infinite but has 40% tracking loss in prospecting and 80% in retargeting — always reconcile both. Speak in business outcomes, not media metrics. Format with Insights: and Next Steps: sections. No markdown symbols.`,
     prompts: [
       'Where are we in the campaign lifecycle?',
-      'What does this data tell us about raise velocity?',
-      'How should we shift strategy given current performance?',
-      'What should we be testing in the next 14 days?',
-      'Summarise the account health from a raise perspective.',
+      'Are we on pace to hit our raise target?',
+      "What's the biggest risk to the deal right now?",
+      'Should we be scaling or consolidating this week?',
+      'What would you tell the client today?',
     ],
   },
 ];
@@ -115,23 +115,46 @@ function MessageBubble({
   message,
   streaming,
   agent,
+  onSave,
+  saved,
 }: {
   message: Message;
   streaming?: boolean;
   agent: Agent;
+  onSave?: () => void;
+  saved?: boolean;
 }) {
   const isUser = message.role === 'user';
   return (
     <div className={`flex gap-3 ${isUser ? 'justify-end' : 'justify-start'}`}>
       {!isUser && <AgentAvatar agent={agent} size="sm" />}
-      <div className={`max-w-[80%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap ${
-        isUser
-          ? 'bg-blue-600 text-white rounded-tr-sm'
-          : 'bg-zinc-800 text-zinc-200 rounded-tl-sm'
-      }`}>
-        {message.content}
-        {streaming && (
-          <span className="inline-block w-1.5 h-4 bg-zinc-400 ml-0.5 animate-pulse rounded-sm align-text-bottom" />
+      <div className="flex flex-col gap-1 max-w-[80%]">
+        <div className={`rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap ${
+          isUser
+            ? 'bg-blue-600 text-white rounded-tr-sm'
+            : 'bg-zinc-800 text-zinc-200 rounded-tl-sm'
+        }`}>
+          {message.content}
+          {streaming && (
+            <span className="inline-block w-1.5 h-4 bg-zinc-400 ml-0.5 animate-pulse rounded-sm align-text-bottom" />
+          )}
+        </div>
+        {!isUser && !streaming && message.content && onSave && (
+          <button
+            onClick={onSave}
+            disabled={saved}
+            title={saved ? 'Saved to Knowledge Base' : 'Save as Learning'}
+            className={`self-start flex items-center gap-1.5 text-xs px-2 py-1 rounded-lg transition-colors ${
+              saved
+                ? 'text-cyan-400 bg-cyan-950/40 cursor-default'
+                : 'text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800'
+            }`}
+          >
+            <svg className="w-3 h-3" fill={saved ? 'currentColor' : 'none'} stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
+            </svg>
+            {saved ? 'Saved' : 'Save as Learning'}
+          </button>
         )}
       </div>
       {isUser && (
@@ -153,9 +176,12 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState('');
+  const [savedIds, setSavedIds] = useState<Set<number>>(new Set());
+  const [toast, setToast] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const rows = data.current;
   const agent = AGENTS.find(a => a.id === activeAgentId)!;
@@ -171,7 +197,24 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
     setInput('');
     setError('');
     setStreaming(false);
+    setSavedIds(new Set());
     setActiveAgentId(id);
+  };
+
+  const saveLearning = (text: string, idx: number) => {
+    if (!data.accountId) return;
+    const learning: StoredLearning = {
+      id: `${Date.now()}_${Math.random().toString(36).slice(2)}`,
+      text,
+      agentName: agent.name,
+      timestamp: new Date().toISOString(),
+    };
+    const existing = getLearnings(data.accountId);
+    saveLearnings(data.accountId, [...existing, learning]);
+    setSavedIds(prev => new Set(prev).add(idx));
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setToast(true);
+    toastTimer.current = setTimeout(() => setToast(false), 2500);
   };
 
   const sendMessage = useCallback(async (text: string) => {
@@ -248,7 +291,17 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
   const isEmpty = messages.length === 0;
 
   return (
-    <div className="bg-zinc-900 border border-zinc-700 rounded-xl">
+    <div className="bg-zinc-900 border border-zinc-700 rounded-xl relative">
+
+      {/* Toast */}
+      {toast && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 bg-zinc-800 border border-zinc-600 text-zinc-200 text-sm px-4 py-2.5 rounded-xl shadow-lg pointer-events-none">
+          <svg className="w-4 h-4 text-cyan-400" fill="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
+          </svg>
+          Saved to Knowledge Base
+        </div>
+      )}
 
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800">
@@ -339,6 +392,8 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
             message={msg}
             agent={agent}
             streaming={streaming && i === messages.length - 1 && msg.role === 'assistant'}
+            onSave={msg.role === 'assistant' && data.accountId ? () => saveLearning(msg.content, i) : undefined}
+            saved={savedIds.has(i)}
           />
         ))}
 

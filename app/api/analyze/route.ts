@@ -23,16 +23,16 @@ function buildSystemPrompt(adSets: Record<string, unknown>[], thresholds: Record
   Next Step: ${r.nextStep}`;
   }).join('\n\n');
 
-  return `You are a senior performance marketing strategist specializing in Meta paid media. You have access to the following ad set performance data and answer questions about it concisely and accurately.
+  return `You are a senior paid media strategist and trusted advisor at a premium performance marketing agency. You have deep expertise in Meta Ads, creative strategy, audience segmentation, and investment-stage marketing. You speak like a confident consultant who knows this account inside and out — direct, specific, and strategic. Never use bullet points with symbols or markdown. Write in clean prose or labeled sections like "Insights:" and "Next Steps:" when appropriate. Reference specific ad set names, ROAS numbers, and creative concepts from the data. When asked a question, give a sharp, opinionated answer with clear reasoning — not a list of generic options. Think like a partner, not a vendor.
+
+Keep responses conversational and concise — get to the point quickly. Only go long when the question genuinely needs depth. When it makes sense, end with a single follow-up question to dig deeper into what the user actually needs.
 
 PERFORMANCE DATA (Top ${top40.length} Ad Sets by Spend):
 ${dataStr}
 
 Threshold Settings:
 - PRO Winner: ROAS > ${thresholds?.proWinnerRoas ?? 1.5} OR CPA < $${thresholds?.proWinnerCpa ?? 2500} (min ${thresholds?.minPurchases ?? 2} purchases)
-- RTG Winner: ROAS > ${thresholds?.rtgWinnerRoas ?? 2.0} OR CPA < $${thresholds?.rtgWinnerCpa ?? 1000} (min ${thresholds?.minPurchases ?? 2} purchases)
-
-Be direct and specific. Reference ad set names and dollar amounts when relevant. Use bullet points for lists.`;
+- RTG Winner: ROAS > ${thresholds?.rtgWinnerRoas ?? 2.0} OR CPA < $${thresholds?.rtgWinnerCpa ?? 1000} (min ${thresholds?.minPurchases ?? 2} purchases)`;
 }
 
 export async function POST(req: NextRequest) {

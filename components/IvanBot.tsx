@@ -140,21 +140,30 @@ function MessageBubble({
           )}
         </div>
         {!isUser && !streaming && message.content && onSave && (
-          <button
-            onClick={onSave}
-            disabled={saved}
-            title={saved ? 'Saved to Knowledge Base' : 'Save as Learning'}
-            className={`self-start flex items-center gap-1.5 text-xs px-2 py-1 rounded-lg transition-colors ${
-              saved
-                ? 'text-cyan-400 bg-cyan-950/40 cursor-default'
-                : 'text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800'
-            }`}
-          >
-            <svg className="w-3 h-3" fill={saved ? 'currentColor' : 'none'} stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
-            </svg>
-            {saved ? 'Saved' : 'Save as Learning'}
-          </button>
+          <div className="relative self-start group/save mt-1">
+            <button
+              onClick={onSave}
+              disabled={saved}
+              className={`flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-full border transition-all duration-150 ${
+                saved
+                  ? 'bg-cyan-950/60 border-cyan-700 text-cyan-400 cursor-default'
+                  : 'bg-cyan-950/40 border-cyan-800 text-cyan-300 hover:bg-cyan-900/60 hover:border-cyan-600 hover:text-cyan-200 hover:shadow-[0_0_10px_1px_rgba(34,211,238,0.15)]'
+              }`}
+            >
+              <svg className="w-3.5 h-3.5" fill={saved ? 'currentColor' : 'none'} stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
+              </svg>
+              {saved ? 'Saved to Knowledge Base' : 'Save as Learning'}
+            </button>
+            {!saved && (
+              <div className="pointer-events-none absolute bottom-full left-0 mb-2 w-64 opacity-0 group-hover/save:opacity-100 transition-opacity duration-200 z-20">
+                <div className="bg-zinc-800 border border-zinc-600 text-zinc-300 text-xs leading-relaxed rounded-lg px-3 py-2 shadow-xl">
+                  Save this response to your Knowledge Base. It will be injected as context into all future conversations with your agents.
+                </div>
+                <div className="w-2 h-2 bg-zinc-800 border-r border-b border-zinc-600 rotate-45 ml-4 -mt-1"></div>
+              </div>
+            )}
+          </div>
         )}
       </div>
       {isUser && (
@@ -168,11 +177,36 @@ function MessageBubble({
   );
 }
 
+// ─── Chat persistence helpers ─────────────────────────────────────────────────
+
+function chatKey(accountId: string | undefined, agentId: AgentId): string {
+  return `morpheus_chat_${accountId ?? 'default'}_${agentId}`;
+}
+
+function loadChat(accountId: string | undefined, agentId: AgentId): Message[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    return JSON.parse(localStorage.getItem(chatKey(accountId, agentId)) || '[]');
+  } catch {
+    return [];
+  }
+}
+
+function persistChat(accountId: string | undefined, agentId: AgentId, msgs: Message[]): void {
+  if (typeof window === 'undefined') return;
+  localStorage.setItem(chatKey(accountId, agentId), JSON.stringify(msgs));
+}
+
+function clearChat(accountId: string | undefined, agentId: AgentId): void {
+  if (typeof window === 'undefined') return;
+  localStorage.removeItem(chatKey(accountId, agentId));
+}
+
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export default function IvanBot({ data, thresholds }: IvanBotProps) {
   const [activeAgentId, setActiveAgentId] = useState<AgentId>('vad');
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [messages, setMessages] = useState<Message[]>(() => loadChat(data.accountId, 'vad'));
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState('');
@@ -182,23 +216,43 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activeAgentIdRef = useRef<AgentId>('vad');
+  const messagesRef = useRef<Message[]>([]);
 
   const rows = data.current;
   const agent = AGENTS.find(a => a.id === activeAgentId)!;
 
+  // Keep refs in sync so switchAgent closure can read current values
+  useEffect(() => { activeAgentIdRef.current = activeAgentId; }, [activeAgentId]);
+  useEffect(() => { messagesRef.current = messages; }, [messages]);
+
+  // Scroll to bottom on new messages or stream updates
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, streaming]);
 
+  // Persist messages to localStorage whenever they change (non-streaming only)
+  useEffect(() => {
+    if (!streaming) {
+      persistChat(data.accountId, activeAgentId, messages);
+    }
+  }, [messages, streaming, activeAgentId, data.accountId]);
+
   const switchAgent = (id: AgentId) => {
-    if (id === activeAgentId) return;
+    if (id === activeAgentIdRef.current) return;
     abortRef.current?.abort();
-    setMessages([]);
+    // Persist current agent's messages before switching
+    persistChat(data.accountId, activeAgentIdRef.current, messagesRef.current);
+    // Load new agent's history
+    const history = loadChat(data.accountId, id);
+    setMessages(history);
     setInput('');
     setError('');
     setStreaming(false);
     setSavedIds(new Set());
     setActiveAgentId(id);
+    // Scroll to bottom after state settles
+    setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'instant' as ScrollBehavior }), 50);
   };
 
   const saveLearning = (text: string, idx: number) => {
@@ -268,11 +322,15 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
     } catch (err) {
       if ((err as Error).name === 'AbortError') return;
       setError(err instanceof Error ? err.message : 'Something went wrong');
-      setMessages(prev => prev.filter((_, i) => !(i === prev.length - 1 && prev[i].content === '')));
+      setMessages(prev => {
+        const filtered = prev.filter((_, i) => !(i === prev.length - 1 && prev[i].content === ''));
+        persistChat(data.accountId, activeAgentIdRef.current, filtered);
+        return filtered;
+      });
     } finally {
       setStreaming(false);
     }
-  }, [messages, rows, thresholds, streaming, agent]);
+  }, [messages, rows, thresholds, streaming, agent, data.accountId]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -281,9 +339,11 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
     }
   };
 
-  const clearChat = () => {
+  const handleClearChat = () => {
     abortRef.current?.abort();
+    clearChat(data.accountId, activeAgentId);
     setMessages([]);
+    setSavedIds(new Set());
     setError('');
     setStreaming(false);
   };
@@ -315,8 +375,14 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
             <span className="text-xs text-zinc-500">{rows.length} ad sets loaded</span>
           )}
           {messages.length > 0 && (
-            <button onClick={clearChat} className="text-xs text-zinc-500 hover:text-zinc-300 transition-colors">
-              Clear chat
+            <button
+              onClick={handleClearChat}
+              title="Clear chat"
+              className="text-zinc-600 hover:text-zinc-400 transition-colors"
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+              </svg>
             </button>
           )}
         </div>

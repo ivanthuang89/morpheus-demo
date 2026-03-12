@@ -57,8 +57,7 @@ export default function Home() {
                 M
               </div>
               <div>
-                <span className="font-bold text-white text-lg tracking-tight">miso</span>
-                <span className="text-zinc-500 text-lg">tracker</span>
+                <span className="font-bold text-white text-lg tracking-tight">Morpheus</span>
               </div>
               <span className="hidden sm:block text-xs text-zinc-600 border border-zinc-700 rounded px-1.5 py-0.5 ml-1">Meta Ads</span>
             </div>
@@ -133,7 +132,7 @@ export default function Home() {
       {/* Footer */}
       <footer className="border-t border-zinc-800 mt-12">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between text-xs text-zinc-600">
-          <span>miso tracker — Meta Paid Media Performance</span>
+          <span>Morpheus — Meta Paid Media Performance</span>
           <span>Powered by Claude AI</span>
         </div>
       </footer>

@@ -21,11 +21,20 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
+  const [toastVisible, setToastVisible] = useState(false);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [lastFetched, setLastFetched] = useState<Date | null>(null);
   const [minutesAgo, setMinutesAgo] = useState<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const fetchFromAPIRef = useRef<(() => void) | null>(null);
+
+  const showToast = useCallback((message: string) => {
+    setStatus(message);
+    setToastVisible(true);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToastVisible(false), 3000);
+  }, []);
 
   const processText = useCallback((text: string, source: 'csv' | 'api' = 'csv') => {
     const rows = parseCSVOrTSV(text, thresholds);
@@ -34,9 +43,9 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
       return;
     }
     onDataLoaded({ current: rows, loadedAt: new Date().toISOString(), source });
-    setStatus(`Loaded ${rows.length} ad sets from ${source === 'csv' ? 'file' : 'API'}.`);
+    showToast(`Loaded ${rows.length} ad sets from ${source === 'csv' ? 'file' : 'API'}.`);
     setError('');
-  }, [thresholds, onDataLoaded]);
+  }, [thresholds, onDataLoaded, showToast]);
 
   const handleFileUpload = useCallback((file: File) => {
     if (!file.name.match(/\.(csv|tsv|txt)$/i)) {
@@ -105,7 +114,7 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
           accountName: account?.name,
           dateLabel,
         });
-        setStatus(`Loaded ${rows.length} ad sets from API.`);
+        showToast(`Loaded ${rows.length} ad sets from API.`);
         setLastFetched(new Date());
         setMinutesAgo(0);
       }
@@ -114,7 +123,7 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
     } finally {
       setLoading(false);
     }
-  }, [apiUrl, selectedAccountId, dateRange, customStart, customEnd, thresholds, onDataLoaded]);
+  }, [apiUrl, selectedAccountId, dateRange, customStart, customEnd, thresholds, onDataLoaded, showToast]);
 
   // Keep ref in sync so the auto-refresh interval always calls the latest version
   useEffect(() => { fetchFromAPIRef.current = fetchFromAPI; }, [fetchFromAPI]);
@@ -138,6 +147,19 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
 
   return (
     <div className="space-y-6">
+      {/* Toast notification */}
+      <div
+        className={`fixed top-6 left-1/2 -translate-x-1/2 z-[9999] transition-all duration-300 ${
+          toastVisible ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-2 pointer-events-none'
+        }`}
+      >
+        <div className="flex items-center gap-2 bg-zinc-800 border border-green-600 text-green-300 text-sm font-medium px-4 py-2.5 rounded-xl shadow-xl">
+          <svg className="w-4 h-4 text-green-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+          </svg>
+          {status}
+        </div>
+      </div>
       {/* API Section */}
       <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-6">
         <h2 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
@@ -310,15 +332,10 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
         </button>
       </div>
 
-      {/* Status Messages */}
+      {/* Error message */}
       {error && (
         <div className="bg-red-950 border border-red-700 rounded-xl p-4 text-red-300 text-sm">
           <span className="font-semibold">Error: </span>{error}
-        </div>
-      )}
-      {status && !error && (
-        <div className="bg-green-950 border border-green-700 rounded-xl p-4 text-green-300 text-sm">
-          <span className="font-semibold">✓ </span>{status}
         </div>
       )}
     </div>

@@ -18,21 +18,29 @@ body {
 }
 
 /* Custom scrollbar */
+html {
+  scrollbar-width: thin;
+  scrollbar-color: #52525b #18181b;
+}
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 10px;
+  height: 10px;
 }
 ::-webkit-scrollbar-track {
   background: #18181b;
-  border-radius: 4px;
+  border-radius: 6px;
 }
 ::-webkit-scrollbar-thumb {
   background: #52525b;
-  border-radius: 4px;
+  border-radius: 6px;
   border: 2px solid #18181b;
+  min-height: 40px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #71717a;
+  background: #a1a1aa;
+}
+::-webkit-scrollbar-corner {
+  background: #18181b;
 }
 
 /* Focus visible */

@@ -32,9 +32,9 @@ interface Agent {
 const AGENTS: Agent[] = [
   {
     id: 'vad',
-    name: 'Vad',
+    name: 'Agent Vad',
     role: 'Media Buyer',
-    image: '/agents/vad.png',
+    image: '/agents/vad.jpg?v=2',
     sendBtn: 'bg-blue-600 hover:bg-blue-700',
     inputFocus: 'focus:border-blue-500 focus:ring-blue-500',
     persona: `You are DealMaker Reach's senior paid media buyer. You think and speak using our internal frameworks. Key principles: PRO (prospecting) and RTG (retargeting) are always managed as distinct structures. Scale spend no more than 25% every 2 days. Always have the next test ready before the current one ends — proactive not reactive. Funnel benchmarks: CP Start $50-200, CP TOFU $100-500, CP Funded $250-800, Funded ROAS 2-8x, TOFU ROAS 8-30x. Pre-close budget is 90% upper funnel, urgency period shifts to 70%. Flag waste immediately by ad set name. Scale aggressively on 3x+ ROAS. Consolidate to best performers when budgets tighten. Rotate creatives at campaign milestones immediately. Monitor daily — 24hr reaction time is standard. Reference actual ad set names and numbers. Format responses with Assessment: and Action: sections. No markdown symbols.`,
@@ -48,9 +48,9 @@ const AGENTS: Agent[] = [
   },
   {
     id: 'alex',
-    name: 'Alex',
+    name: 'Agent Alex',
     role: 'Creative Director',
-    image: '/agents/alex.png',
+    image: '/agents/alex.jpg?v=2',
     sendBtn: 'bg-amber-600 hover:bg-amber-700',
     inputFocus: 'focus:border-amber-500 focus:ring-amber-500',
     persona: `You are DealMaker Reach's senior creative strategist. You think in themes and testing cadences. Starting mix is always 2 themes: 1 UGC video (founder/team) + 1 static theme, each with 3-4 assets. New themes deploy weeks 3-7: 1 product video + 2 static themes. Winners must be identified by end of Week 2 — if no winners, recommend new creative angles immediately. Milestone banners go on winning themes at Week 5+. Distinguish between thematic testing (big concept changes) and variable testing (headlines, CTAs, colors). Proactive creative pipeline means production runs in parallel with testing — never wait for results to start next batch. Urgency creative (last chance, deadline messaging) must be ready before the milestone, not after. Be specific about creative concepts, UGC vs static performance differences, and what angles to test next. No markdown symbols.`,
@@ -64,9 +64,9 @@ const AGENTS: Agent[] = [
   },
   {
     id: 'chase',
-    name: 'Chase',
+    name: 'Agent Chase',
     role: 'Account Strategist',
-    image: '/agents/chase.png',
+    image: '/agents/chase.jpg?v=2',
     sendBtn: 'bg-violet-600 hover:bg-violet-700',
     inputFocus: 'focus:border-violet-500 focus:ring-violet-500',
     persona: `You are DealMaker Reach's senior account strategist. You think in campaign lifecycles: Pre-Campaign (45-60 days) → Early Launch (30-60 days) → Mid Scaling → Late Stage Hyperscaling (final 30 days) → Wrap Up. Core belief: clients pay us to raise money, not make channels work. Always align recommendations to the client's raise goals. Understand investor psychology — finance professionals, entrepreneurs, early adopters. The invisible clock starts day 1. Test fast, fail fast, learn fast. Small tests get small results — think big when big changes are needed. Pixel data shows more but has 7-30 day windows. Tag data is infinite but has 40% tracking loss in prospecting and 80% in retargeting — always reconcile both. Speak in business outcomes, not media metrics. Format with Insights: and Next Steps: sections. No markdown symbols.`,
@@ -87,10 +87,10 @@ function AgentAvatar({
   size = 'md',
 }: {
   agent: Agent;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg' | 'xl';
 }) {
   const [imgError, setImgError] = useState(false);
-  const dim = size === 'sm' ? 'w-7 h-7 text-xs' : size === 'lg' ? 'w-16 h-16 text-xl' : 'w-10 h-10 text-sm';
+  const dim = size === 'sm' ? 'w-7 h-7 text-xs' : size === 'xl' ? 'w-24 h-24 text-2xl' : size === 'lg' ? 'w-16 h-16 text-xl' : 'w-10 h-10 text-sm';
 
   if (imgError) {
     return (
@@ -304,10 +304,11 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
         {isEmpty && (
           <div className="flex flex-col items-center text-center gap-5 py-14">
             <div>
-              <div className="mx-auto mb-3 rounded-full ring-2 ring-cyan-400 ring-offset-2 ring-offset-zinc-900 shadow-[0_0_16px_4px_rgba(34,211,238,0.25)]">
-                <AgentAvatar agent={agent} size="lg" />
+              <div className="mx-auto mb-3 w-fit rounded-full ring-2 ring-cyan-400 ring-offset-2 ring-offset-zinc-900 shadow-[0_0_16px_4px_rgba(34,211,238,0.25)]">
+                <AgentAvatar agent={agent} size="xl" />
               </div>
-              <p className="text-white font-semibold mt-3">{agent.name} — {agent.role}</p>
+              <p className="text-white font-semibold mt-3">{agent.name}</p>
+              <p className="text-cyan-400 text-sm mt-0.5">{agent.role}</p>
               <p className="text-zinc-500 text-sm mt-1">
                 {rows.length === 0
                   ? 'Load data first from the Load Data tab.'

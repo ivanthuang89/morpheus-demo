@@ -142,7 +142,7 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
       <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-700 bg-zinc-900 shrink-0">
         <div className="flex items-center gap-2">
           <div className="w-2 h-2 rounded-full bg-violet-400"></div>
-          <span className="text-sm font-semibold text-white">Ivan Bot</span>
+          <span className="text-sm font-semibold text-white">Neo Bot</span>
           <span className="text-xs text-zinc-500">claude-sonnet-4</span>
         </div>
         <div className="flex items-center gap-3">

@@ -41,7 +41,7 @@ const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
   },
   {
     id: 'ivanbot',
-    label: 'Ivan Bot',
+    label: 'Neo Bot',
     icon: <Bot className="w-4 h-4" />,
   },
 ];

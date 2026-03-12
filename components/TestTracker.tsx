@@ -164,7 +164,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
 
   const SortIcon = ({ k }: { k: SortKey }) => {
     if (sortKey !== k) return <span className="text-zinc-600 ml-1">↕</span>;
-    return <span className="text-blue-400 ml-1">{sortDir === 'desc' ? '↓' : '↑'}</span>;
+    return <span className="text-cyan-400 ml-1">{sortDir === 'desc' ? '↓' : '↑'}</span>;
   };
 
   const Th = ({ k, label, right }: { k: SortKey; label: string; right?: boolean }) => (
@@ -225,7 +225,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
               <select
                 value={adViewPreset}
                 onChange={e => { setAdViewPreset(e.target.value); setAdRows([]); }}
-                className="bg-zinc-800 border border-zinc-600 rounded-lg px-2 py-1 text-white text-sm focus:outline-none focus:border-blue-500 cursor-pointer"
+                className="bg-zinc-800 border border-zinc-600 rounded-lg px-2 py-1 text-white text-sm focus:outline-none focus:border-cyan-400 cursor-pointer"
               >
                 <option value="last_7d">Last 7 days</option>
                 <option value="last_14d">Last 14 days</option>
@@ -246,7 +246,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
               value={search}
               onChange={e => setSearch(e.target.value)}
               placeholder="Search ad sets..."
-              className="w-full bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-1.5 text-white text-sm focus:outline-none focus:border-blue-500"
+              className="w-full bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-1.5 text-white text-sm focus:outline-none focus:border-cyan-400"
             />
           </div>
         </div>
@@ -496,7 +496,7 @@ function FilterSelect({ label, value, onChange, options }: {
       <select
         value={value}
         onChange={e => onChange(e.target.value)}
-        className="bg-zinc-800 border border-zinc-600 rounded-lg px-2 py-1 text-white text-sm focus:outline-none focus:border-blue-500 cursor-pointer"
+        className="bg-zinc-800 border border-zinc-600 rounded-lg px-2 py-1 text-white text-sm focus:outline-none focus:border-cyan-400 cursor-pointer"
       >
         {options.map(o => (
           <option key={o} value={o}>{o}</option>

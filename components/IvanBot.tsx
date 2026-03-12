@@ -36,7 +36,7 @@ const AGENTS: Agent[] = [
     role: 'The Tactician',
     image: '/agents/vad.jpg?v=2',
     sendBtn: 'bg-blue-600 hover:bg-blue-700',
-    inputFocus: 'focus:border-blue-500 focus:ring-blue-500',
+    inputFocus: 'focus:border-cyan-400 focus:ring-cyan-400',
     persona: `You are DealMaker Reach's senior paid media buyer — The Tactician. You think and speak using our internal frameworks. Key principles: PRO (prospecting) and RTG (retargeting) are always managed as distinct structures. Scale spend no more than 25% every 2 days. Always have the next test ready before the current one ends — proactive not reactive. Funnel benchmarks: CP Start $50-200, CP TOFU $100-500, CP Funded $250-800, Funded ROAS 2-8x, TOFU ROAS 8-30x. Pre-close budget is 90% upper funnel, urgency period shifts to 70%. Flag waste immediately by ad set name. Scale aggressively on 3x+ ROAS. Consolidate to best performers when budgets tighten. Rotate creatives at campaign milestones immediately. Monitor daily — 24hr reaction time is standard. Reference actual ad set names and numbers. Format responses with Assessment: and Action: sections. No markdown symbols.`,
     prompts: [
       'Which PRO ad sets should I scale today?',

@@ -60,7 +60,7 @@ export default function Home() {
   const dataCount = appData.current.length;
 
   return (
-    <div className="min-h-screen bg-[#0a0a0b]">
+    <div className="min-h-screen bg-zinc-950">
       {/* Header */}
       <header className="border-b border-zinc-800 bg-zinc-950/80 backdrop-blur-md sticky top-0 z-50">
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
@@ -69,7 +69,7 @@ export default function Home() {
             <div className="flex items-center gap-3">
               <Image src="/logo.png" alt="morpheus" width={32} height={32} className="rounded-lg" />
               <div>
-                <span className="font-bold text-white text-lg tracking-tight">morpheus</span>
+                <span className="text-white text-lg tracking-tight" style={{ fontFamily: "'Graduate', serif" }}>morpheus</span>
               </div>
               <span className="hidden sm:block text-xs text-zinc-600 border border-zinc-700 rounded px-1.5 py-0.5 ml-1">Meta Ads</span>
             </div>
@@ -103,7 +103,7 @@ export default function Home() {
                 onClick={() => setActiveTab(tab.id)}
                 className={`flex items-center gap-2 px-4 py-3.5 text-sm font-medium border-b-2 transition-all ${
                   activeTab === tab.id
-                    ? 'border-blue-500 text-white'
+                    ? 'border-cyan-400 text-cyan-400'
                     : 'border-transparent text-zinc-500 hover:text-zinc-300 hover:border-zinc-600'
                 }`}
               >

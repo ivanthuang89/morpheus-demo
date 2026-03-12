@@ -176,7 +176,7 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
               name="account-select"
               value={selectedAccountId}
               onChange={e => setSelectedAccountId(e.target.value)}
-              className="w-full bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 cursor-pointer"
+              className="w-full bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 cursor-pointer"
             >
               {AD_ACCOUNTS.map(account => (
                 <option key={account.id} value={account.id}>{account.name}</option>
@@ -212,7 +212,7 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
                     type="date"
                     value={customStart}
                     onChange={e => setCustomStart(e.target.value)}
-                    className="w-full bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-blue-500"
+                    className="w-full bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-cyan-400"
                     style={{ colorScheme: 'dark' }}
                   />
                 </div>
@@ -224,7 +224,7 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
                     type="date"
                     value={customEnd}
                     onChange={e => setCustomEnd(e.target.value)}
-                    className="w-full bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-blue-500"
+                    className="w-full bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-cyan-400"
                     style={{ colorScheme: 'dark' }}
                   />
                 </div>
@@ -284,7 +284,7 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
 
         <div
           className={`border-2 border-dashed rounded-xl p-8 text-center cursor-pointer transition-colors ${
-            dragOver ? 'border-blue-500 bg-blue-950/30' : 'border-zinc-600 hover:border-zinc-500 hover:bg-zinc-800/50'
+            dragOver ? 'border-cyan-400 bg-cyan-950/30' : 'border-zinc-600 hover:border-zinc-500 hover:bg-zinc-800/50'
           }`}
           onDragOver={e => { e.preventDefault(); setDragOver(true); }}
           onDragLeave={() => setDragOver(false)}
@@ -322,7 +322,7 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
           onChange={e => setPasteText(e.target.value)}
           placeholder="Paste CSV or TSV data here (including header row)..."
           rows={8}
-          className="w-full bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 text-white text-sm font-mono focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 resize-y"
+          className="w-full bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 text-white text-sm font-mono focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 resize-y"
         />
 
         <button

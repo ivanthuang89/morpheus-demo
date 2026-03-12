@@ -13,7 +13,15 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className="dark">
-      <body className="bg-[#0a0a0b] text-zinc-100 antialiased min-h-screen">
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
+        <link
+          href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Graduate&display=swap"
+          rel="stylesheet"
+        />
+      </head>
+      <body className="bg-zinc-950 text-zinc-100 antialiased min-h-screen">
         {children}
       </body>
     </html>

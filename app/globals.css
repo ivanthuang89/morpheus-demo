@@ -1,8 +1,39 @@
 @import "tailwindcss";
 
+/* ── DealMaker color system ────────────────────────────────────────────────── */
+@theme {
+  /* Remap zinc to DealMaker deep-navy palette */
+  --color-zinc-950: #06111a;
+  --color-zinc-900: #0b1e2d;
+  --color-zinc-800: #0f2537;
+  --color-zinc-700: #183448;
+  --color-zinc-600: #1e3a4c;
+  --color-zinc-500: #3a6278;
+  --color-zinc-400: #5a8a9f;
+  --color-zinc-300: #8ab5c8;
+  --color-zinc-200: #b5d3e0;
+  --color-zinc-100: #d8eaf3;
+  --color-zinc-50:  #edf5f9;
+
+  /* DealMaker teal accent — replaces all cyan-* classes */
+  --color-cyan-950: #022926;
+  --color-cyan-900: #04403a;
+  --color-cyan-800: #06554d;
+  --color-cyan-700: #0a7a70;
+  --color-cyan-600: #11a89b;
+  --color-cyan-500: #6eddd4;
+  --color-cyan-400: #8ee8df;
+  --color-cyan-300: #aaede8;
+  --color-cyan-200: #c6f2ef;
+  --color-cyan-100: #e2f9f7;
+
+  /* Graduate for brand/display headings */
+  --font-graduate: 'Graduate', serif;
+}
+
 :root {
-  --background: #0a0a0b;
-  --foreground: #f4f4f5;
+  --background: #06111a;
+  --foreground: #e0edf3;
 }
 
 * {
@@ -12,44 +43,46 @@
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -o-font-smoothing: antialiased;
   min-height: 100vh;
 }
 
-/* Custom scrollbar */
+/* ── Scrollbar — DealMaker navy/teal ──────────────────────────────────────── */
 html {
   scrollbar-width: thin;
-  scrollbar-color: #52525b #18181b;
+  scrollbar-color: #183448 #06111a;
 }
 ::-webkit-scrollbar {
   width: 20px;
   height: 20px;
 }
 ::-webkit-scrollbar-track {
-  background: #18181b;
+  background: #06111a;
   border-radius: 6px;
 }
 ::-webkit-scrollbar-thumb {
-  background: #52525b;
+  background: #1e3a4c;
   border-radius: 6px;
-  border: 2px solid #18181b;
+  border: 3px solid #06111a;
   min-height: 40px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #a1a1aa;
+  background: #8ee8df;
 }
 ::-webkit-scrollbar-corner {
-  background: #18181b;
+  background: #06111a;
 }
 
-/* Focus visible */
+/* ── Focus ring — DealMaker teal ──────────────────────────────────────────── */
 *:focus-visible {
-  outline: 2px solid #3b82f6;
+  outline: 2px solid #8ee8df;
   outline-offset: 2px;
 }
 
-/* Fade-in animation for table data */
+/* ── Fade-in animation ────────────────────────────────────────────────────── */
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(6px); }
   to   { opacity: 1; transform: translateY(0); }
@@ -58,19 +91,19 @@ html {
   animation: fadeIn 0.25s ease-out forwards;
 }
 
-/* Skeleton shimmer */
+/* ── Skeleton shimmer — navy tones ────────────────────────────────────────── */
 @keyframes shimmer {
   0%   { background-position: -400px 0; }
-  100% { background-position: 400px 0; }
+  100% { background-position:  400px 0; }
 }
 .skeleton {
-  background: linear-gradient(90deg, #27272a 25%, #3f3f46 50%, #27272a 75%);
+  background: linear-gradient(90deg, #0b1e2d 25%, #183448 50%, #0b1e2d 75%);
   background-size: 800px 100%;
   animation: shimmer 1.4s infinite linear;
   border-radius: 4px;
 }
 
-/* Print styles — only show the weekly summary */
+/* ── Print styles ─────────────────────────────────────────────────────────── */
 @media print {
   body > * { display: none !important; }
   #print-summary { display: block !important; }

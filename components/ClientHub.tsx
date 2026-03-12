@@ -154,7 +154,7 @@ export default function ClientHub({ data }: ClientHubProps) {
             id="hub-account"
             value={selectedAccountId}
             onChange={e => setSelectedAccountId(e.target.value)}
-            className="bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 cursor-pointer"
+            className="bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 cursor-pointer"
           >
             {AD_ACCOUNTS.map(a => (
               <option key={a.id} value={a.id}>{a.name}</option>

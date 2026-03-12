@@ -14,6 +14,120 @@ interface Message {
   content: string;
 }
 
+// ─── Anomaly Alerts ───────────────────────────────────────────────────────────
+
+type AnomalyType = 'high-cpm' | 'low-roas' | 'zero-purchases' | 'low-ctr';
+
+interface Anomaly {
+  adSetName: string;
+  type: AnomalyType;
+  headline: string;
+  detail: string;
+  severity: 'warning' | 'critical';
+}
+
+function detectAnomalies(rows: AdSetRow[]): Anomaly[] {
+  const anomalies: Anomaly[] = [];
+
+  const rowsWithImpressions = rows.filter(r => r.impressions > 0 && r.spend > 0);
+  const avgCPM = rowsWithImpressions.length > 0
+    ? rowsWithImpressions.reduce((sum, r) => sum + (r.spend / r.impressions * 1000), 0) / rowsWithImpressions.length
+    : 0;
+
+  for (const row of rows) {
+    // CPM spike: > 2x account average
+    if (avgCPM > 0 && row.impressions > 1000) {
+      const cpm = (row.spend / row.impressions) * 1000;
+      if (cpm > avgCPM * 2) {
+        anomalies.push({
+          adSetName: row.adSetName,
+          type: 'high-cpm',
+          headline: `CPM $${cpm.toFixed(2)} — ${(cpm / avgCPM).toFixed(1)}x the account average ($${avgCPM.toFixed(2)})`,
+          detail: 'Delivery costs are running unusually high. Audience may be oversaturated or bid too aggressive.',
+          severity: 'warning',
+        });
+      }
+    }
+
+    // ROAS < 1x with significant spend
+    if (row.spend > 200 && row.roas > 0 && row.roas < 1) {
+      anomalies.push({
+        adSetName: row.adSetName,
+        type: 'low-roas',
+        headline: `${formatROAS(row.roas)} ROAS — returning less than it costs`,
+        detail: `${formatCurrency(row.spend)} spent, ${formatCurrency(row.revenue)} returned. Actively losing money.`,
+        severity: 'critical',
+      });
+    }
+
+    // Significant spend with 0 purchases
+    if (row.spend > 500 && row.purchases === 0) {
+      anomalies.push({
+        adSetName: row.adSetName,
+        type: 'zero-purchases',
+        headline: `${formatCurrency(row.spend)} spent — 0 purchases`,
+        detail: 'No conversion signal at all. Review landing page, audience match, or pause immediately.',
+        severity: 'critical',
+      });
+    }
+
+    // Low CTR with high spend
+    if (row.ctr < 0.005 && row.spend > 300 && row.impressions > 1000) {
+      anomalies.push({
+        adSetName: row.adSetName,
+        type: 'low-ctr',
+        headline: `CTR ${(row.ctr * 100).toFixed(2)}% — creative not connecting`,
+        detail: 'Ad is being served but not clicked. Likely needs a creative refresh or audience realignment.',
+        severity: 'warning',
+      });
+    }
+  }
+
+  return anomalies;
+}
+
+const ANOMALY_STYLES: Record<AnomalyType, { icon: string; bg: string; border: string; badge: string; badgeText: string }> = {
+  'high-cpm':       { icon: '📈', bg: 'bg-amber-950/40',  border: 'border-amber-600/40',  badge: 'bg-amber-800 text-amber-200',  badgeText: 'High CPM' },
+  'low-roas':       { icon: '📉', bg: 'bg-red-950/40',    border: 'border-red-600/40',    badge: 'bg-red-800 text-red-200',      badgeText: 'Low ROAS' },
+  'zero-purchases': { icon: '🚫', bg: 'bg-red-950/40',    border: 'border-red-600/40',    badge: 'bg-red-800 text-red-200',      badgeText: 'No Conversions' },
+  'low-ctr':        { icon: '👁', bg: 'bg-amber-950/40',  border: 'border-amber-600/40',  badge: 'bg-amber-800 text-amber-200',  badgeText: 'Low CTR' },
+};
+
+function AnomalyAlertsPanel({ rows }: { rows: AdSetRow[] }) {
+  const anomalies = detectAnomalies(rows);
+  if (anomalies.length === 0) return null;
+
+  return (
+    <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-4">
+      <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wide mb-3 flex items-center gap-2">
+        <span className="w-2 h-2 rounded-full bg-red-400 inline-block"></span>
+        Anomaly Alerts
+        <span className="ml-1 bg-red-900 text-red-300 text-xs px-1.5 py-0.5 rounded-full font-medium">{anomalies.length}</span>
+      </h3>
+      <div className="space-y-2">
+        {anomalies.map((a, i) => {
+          const s = ANOMALY_STYLES[a.type];
+          return (
+            <div key={i} className={`rounded-lg border px-3 py-2.5 ${s.bg} ${s.border}`}>
+              <div className="flex items-start gap-2">
+                <span className="text-base leading-none mt-0.5">{s.icon}</span>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap mb-0.5">
+                    <span className={`text-xs font-semibold px-1.5 py-0.5 rounded ${s.badge}`}>{s.badgeText}</span>
+                    <span className="text-white text-xs font-medium truncate" title={a.adSetName}>{a.adSetName}</span>
+                  </div>
+                  <p className="text-xs text-zinc-300 font-medium">{a.headline}</p>
+                  <p className="text-xs text-zinc-500 mt-0.5">{a.detail}</p>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 // ─── Winners / Losers Panel ───────────────────────────────────────────────────
 
 function winnerReason(row: AdSetRow) {
@@ -399,6 +513,7 @@ export default function AIAnalysis({ data, thresholds }: AIAnalysisProps) {
       {/* Auto panels — visible when data is loaded */}
       {rows.length > 0 && (
         <>
+          <AnomalyAlertsPanel rows={rows} />
           <WinnersLosersPanel rows={rows} />
           <WeeklySummaryPanel rows={rows} thresholds={thresholds} accountName={data.accountName} dateLabel={data.dateLabel} />
         </>

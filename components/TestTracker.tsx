@@ -2,7 +2,7 @@
 
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import { AdSetRow, OutcomeType, ThresholdSettings, AppData, ConceptRollup } from '@/lib/types';
-import { computeKPIs, rollupConcepts, outcomeColor, roasColor, cpaColor, formatCurrency, formatROAS, formatPercent } from '@/lib/utils';
+import { computeKPIs, computeOutcome, computeNextStep, rollupConcepts, outcomeColor, roasColor, cpaColor, formatCurrency, formatROAS, formatPercent } from '@/lib/utils';
 import KPICards from './KPICards';
 import ThresholdSettingsPanel from './ThresholdSettings';
 
@@ -53,13 +53,19 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
   const rows = data.current;
   const prevRows = data.previous;
 
-  const currentKPIs = useMemo(() => computeKPIs(rows), [rows]);
+  // Recompute outcome + nextStep live whenever thresholds change
+  const liveRows = useMemo(() => rows.map(r => {
+    const outcome = computeOutcome(r, thresholds);
+    return { ...r, outcome, nextStep: computeNextStep(outcome, r.format) };
+  }), [rows, thresholds]);
+
+  const currentKPIs = useMemo(() => computeKPIs(liveRows), [liveRows]);
   const previousKPIs = useMemo(() => (prevRows ? computeKPIs(prevRows) : undefined), [prevRows]);
 
-  const concepts = useMemo(() => rollupConcepts(rows, thresholds), [rows, thresholds]);
+  const concepts = useMemo(() => rollupConcepts(liveRows, thresholds), [liveRows, thresholds]);
 
   const filteredRows = useMemo(() => {
-    let filtered = rows;
+    let filtered = liveRows;
     if (filterFunnel !== 'All') filtered = filtered.filter(r => r.funnel === filterFunnel);
     if (filterFormat !== 'All') filtered = filtered.filter(r => r.format === filterFormat);
     if (filterOutcome !== 'All') filtered = filtered.filter(r => r.outcome === filterOutcome);
@@ -75,7 +81,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
       const cmp = typeof ak === 'string' ? ak.localeCompare(bk as string) : (ak as number) - (bk as number);
       return sortDir === 'desc' ? -cmp : cmp;
     });
-  }, [rows, filterFunnel, filterFormat, filterOutcome, search, sortKey, sortDir]);
+  }, [liveRows, filterFunnel, filterFormat, filterOutcome, search, sortKey, sortDir]);
 
   const filteredConcepts = useMemo(() => {
     let filtered = concepts;
@@ -170,7 +176,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
     </th>
   );
 
-  if (rows.length === 0) {
+  if (liveRows.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center py-20 text-zinc-500">
         <svg className="w-16 h-16 mb-4 opacity-30" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -258,7 +264,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
         <div className="text-xs text-zinc-500">
           {view === 'ad'
             ? (adViewLoading ? 'Loading ads…' : `Showing ${filteredAdRows.length} / ${adRows.length} ads`)
-            : `Showing ${view === 'adset' ? filteredRows.length : filteredConcepts.length} / ${view === 'adset' ? rows.length : concepts.length} ${view === 'adset' ? 'ad sets' : 'concepts'}`}
+            : `Showing ${view === 'adset' ? filteredRows.length : filteredConcepts.length} / ${view === 'adset' ? liveRows.length : concepts.length} ${view === 'adset' ? 'ad sets' : 'concepts'}`}
         </div>
       </div>
 

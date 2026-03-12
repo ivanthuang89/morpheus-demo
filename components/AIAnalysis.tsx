@@ -3,6 +3,7 @@
 import { useState, useRef } from 'react';
 import { AppData, AdSetRow, ThresholdSettings } from '@/lib/types';
 import { formatCurrency, formatROAS, outcomeColor } from '@/lib/utils';
+import { getClientContext } from '@/lib/clientDocs';
 
 interface AIAnalysisProps {
   data: AppData;
@@ -262,10 +263,11 @@ function WinnersLosersPanel({ rows }: { rows: AdSetRow[] }) {
 
 // ─── Weekly Narrative Summary ─────────────────────────────────────────────────
 
-function WeeklySummaryPanel({ rows, thresholds, accountName, dateLabel }: {
+function WeeklySummaryPanel({ rows, thresholds, accountName, accountId, dateLabel }: {
   rows: AdSetRow[];
   thresholds: ThresholdSettings;
   accountName?: string;
+  accountId?: string;
   dateLabel?: string;
 }) {
   const [summary, setSummary] = useState('');
@@ -328,6 +330,7 @@ ${dataBlock}`;
           adSets: rows,
           thresholds,
           systemPrompt,
+          clientContext: getClientContext(accountId),
           messages: [{ role: 'user', content: userPrompt }],
         }),
       });
@@ -451,7 +454,7 @@ export default function AIAnalysis({ data, thresholds }: AIAnalysisProps) {
 
   return (
     <div className="space-y-6">
-      <WeeklySummaryPanel rows={rows} thresholds={thresholds} accountName={data.accountName} dateLabel={data.dateLabel} />
+      <WeeklySummaryPanel rows={rows} thresholds={thresholds} accountName={data.accountName} accountId={data.accountId} dateLabel={data.dateLabel} />
       <WinnersLosersPanel rows={rows} />
       <AnomalyAlertsPanel rows={rows} />
     </div>

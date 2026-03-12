@@ -113,7 +113,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const { adSets, thresholds, messages, systemPrompt: systemPromptOverride } = await req.json();
+    const { adSets, thresholds, messages, systemPrompt: systemPromptOverride, clientContext } = await req.json();
 
     if (!adSets || !Array.isArray(adSets)) {
       return new Response(JSON.stringify({ error: 'Invalid data' }), {
@@ -122,7 +122,8 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const systemPrompt = systemPromptOverride ?? buildSystemPrompt(adSets, thresholds);
+    const basePrompt = systemPromptOverride ?? buildSystemPrompt(adSets, thresholds);
+    const systemPrompt = clientContext ? `${basePrompt}${clientContext}` : basePrompt;
 
     const stream = await client.messages.stream({
       model: 'claude-sonnet-4-20250514',

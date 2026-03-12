@@ -2,14 +2,15 @@
 
 import { useState } from 'react';
 import Image from 'next/image';
-import { Bot } from 'lucide-react';
+import { Bot, BookOpen } from 'lucide-react';
 import { AppData, ThresholdSettings, DEFAULT_THRESHOLDS } from '@/lib/types';
 import LoadData from '@/components/LoadData';
 import TestTracker from '@/components/TestTracker';
 import AIAnalysis from '@/components/AIAnalysis';
 import IvanBot from '@/components/IvanBot';
+import ClientHub from '@/components/ClientHub';
 
-type Tab = 'load' | 'tracker' | 'analysis' | 'ivanbot';
+type Tab = 'load' | 'tracker' | 'analysis' | 'ivanbot' | 'clienthub';
 
 const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
   {
@@ -43,6 +44,11 @@ const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
     id: 'ivanbot',
     label: 'Neo Bot',
     icon: <Bot className="w-4 h-4" />,
+  },
+  {
+    id: 'clienthub',
+    label: 'Client Hub',
+    icon: <BookOpen className="w-4 h-4" />,
   },
 ];
 
@@ -137,6 +143,11 @@ export default function Home() {
           <IvanBot
             data={appData}
             thresholds={thresholds}
+          />
+        )}
+        {activeTab === 'clienthub' && (
+          <ClientHub
+            data={appData}
           />
         )}
       </main>

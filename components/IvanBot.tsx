@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { AppData, ThresholdSettings } from '@/lib/types';
+import { getClientContext } from '@/lib/clientDocs';
 
 interface IvanBotProps {
   data: AppData;
@@ -87,7 +88,7 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: abortRef.current.signal,
-        body: JSON.stringify({ adSets: rows, thresholds, messages: nextMessages }),
+        body: JSON.stringify({ adSets: rows, thresholds, messages: nextMessages, clientContext: getClientContext(data.accountId) }),
       });
 
       if (!res.ok) {

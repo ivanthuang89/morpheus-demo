@@ -85,5 +85,6 @@ export interface AppData {
   loadedAt?: string;
   source?: 'csv' | 'api';
   accountName?: string;
+  accountId?: string;
   dateLabel?: string;
 }

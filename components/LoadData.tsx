@@ -112,6 +112,7 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
           loadedAt: new Date().toISOString(),
           source: 'api',
           accountName: account?.name,
+          accountId: selectedAccountId,
           dateLabel,
         });
         showToast(`Loaded ${rows.length} ad sets from API.`);

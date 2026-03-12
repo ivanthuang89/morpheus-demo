@@ -88,55 +88,135 @@ const ANOMALY_STYLES: Record<AnomalyType, { icon: string; bg: string; border: st
   'low-ctr':        { icon: '👁', bg: 'bg-amber-950/40',  border: 'border-amber-600/40',  badge: 'bg-amber-800 text-amber-200',  badgeText: 'Low CTR' },
 };
 
+const ANOMALY_FILTER_LABELS: Record<AnomalyType, string> = {
+  'high-cpm':       'High CPM',
+  'low-roas':       'Low ROAS',
+  'zero-purchases': 'No Conversions',
+  'low-ctr':        'Low CTR',
+};
+
+const COLLAPSE_AT = 5;
+
 function AnomalyAlertsPanel({ rows }: { rows: AdSetRow[] }) {
-  const anomalies = detectAnomalies(rows);
-  if (anomalies.length === 0) return null;
+  const all = detectAnomalies(rows);
+  const [enabled, setEnabled] = useState<Set<AnomalyType>>(
+    new Set(['high-cpm', 'low-roas', 'zero-purchases', 'low-ctr'])
+  );
+  const [expanded, setExpanded] = useState(false);
+
+  if (all.length === 0) return null;
+
+  const filtered = all.filter(a => enabled.has(a.type));
+  const visible = expanded ? filtered : filtered.slice(0, COLLAPSE_AT);
+
+  const toggle = (t: AnomalyType) =>
+    setEnabled(prev => {
+      const next = new Set(prev);
+      next.has(t) ? next.delete(t) : next.add(t);
+      return next;
+    });
+
+  const activeTypes = Array.from(new Set(all.map(a => a.type))) as AnomalyType[];
 
   return (
     <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-4">
-      <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wide mb-3 flex items-center gap-2">
-        <span className="w-2 h-2 rounded-full bg-red-400 inline-block"></span>
-        Anomaly Alerts
-        <span className="ml-1 bg-red-900 text-red-300 text-xs px-1.5 py-0.5 rounded-full font-medium">{anomalies.length}</span>
-      </h3>
-      <div className="space-y-2">
-        {anomalies.map((a, i) => {
-          const s = ANOMALY_STYLES[a.type];
-          return (
-            <div key={i} className={`rounded-lg border px-3 py-2.5 ${s.bg} ${s.border}`}>
-              <div className="flex items-start gap-2">
-                <span className="text-base leading-none mt-0.5">{s.icon}</span>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap mb-0.5">
-                    <span className={`text-xs font-semibold px-1.5 py-0.5 rounded ${s.badge}`}>{s.badgeText}</span>
-                    <span className="text-white text-xs font-medium truncate" title={a.adSetName}>{a.adSetName}</span>
-                  </div>
-                  <p className="text-xs text-zinc-300 font-medium">{a.headline}</p>
-                  <p className="text-xs text-zinc-500 mt-0.5">{a.detail}</p>
-                </div>
-              </div>
-            </div>
-          );
-        })}
+      <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
+        <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wide flex items-center gap-2">
+          <span className="w-2 h-2 rounded-full bg-red-400 inline-block"></span>
+          Anomaly Alerts
+          <span className="bg-red-900 text-red-300 text-xs px-1.5 py-0.5 rounded-full font-medium">{filtered.length}</span>
+        </h3>
+        <div className="flex items-center gap-3 flex-wrap">
+          {activeTypes.map(t => (
+            <label key={t} className="flex items-center gap-1.5 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={enabled.has(t)}
+                onChange={() => toggle(t)}
+                className="w-3 h-3 accent-red-500 cursor-pointer"
+              />
+              <span className="text-xs text-zinc-400">{ANOMALY_FILTER_LABELS[t]}</span>
+            </label>
+          ))}
+        </div>
       </div>
+
+      {filtered.length === 0 ? (
+        <p className="text-zinc-500 text-sm">No alerts match the selected filters.</p>
+      ) : (
+        <>
+          <div className="space-y-2">
+            {visible.map((a, i) => {
+              const s = ANOMALY_STYLES[a.type];
+              return (
+                <div key={i} className={`rounded-lg border px-3 py-2.5 ${s.bg} ${s.border}`}>
+                  <div className="flex items-start gap-2">
+                    <span className="text-base leading-none mt-0.5">{s.icon}</span>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap mb-0.5">
+                        <span className={`text-xs font-semibold px-1.5 py-0.5 rounded ${s.badge}`}>{s.badgeText}</span>
+                        <span className="text-white text-xs font-medium truncate" title={a.adSetName}>{a.adSetName}</span>
+                      </div>
+                      <p className="text-xs text-zinc-300 font-medium">{a.headline}</p>
+                      <p className="text-xs text-zinc-500 mt-0.5">{a.detail}</p>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {filtered.length > COLLAPSE_AT && (
+            <button
+              onClick={() => setExpanded(e => !e)}
+              className="mt-3 text-xs text-zinc-500 hover:text-zinc-300 transition-colors"
+            >
+              {expanded ? 'Show less' : `Show all ${filtered.length} alerts`}
+            </button>
+          )}
+        </>
+      )}
     </div>
   );
 }
 
 // ─── Winners / Losers Panel ───────────────────────────────────────────────────
 
-function winnerReason(row: AdSetRow) {
-  const parts = [`${formatROAS(row.roas)} ROAS`];
-  if (row.purchases > 0) parts.push(`${row.purchases} purchases`);
-  if (row.cpa > 0) parts.push(`${formatCurrency(row.cpa)} CPA`);
-  return parts.join(' · ');
+function WinnerCard({ row }: { row: AdSetRow }) {
+  return (
+    <div className="bg-green-950/30 border border-green-700/40 rounded-xl p-4 flex flex-col gap-2">
+      <div className="flex items-start justify-between gap-2">
+        <span className={`text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap shrink-0 ${outcomeColor(row.outcome)}`}>
+          {row.outcome}
+        </span>
+        <span className="text-right text-2xl font-bold text-green-400 leading-none">{formatROAS(row.roas)}</span>
+      </div>
+      <p className="text-white text-sm font-semibold leading-snug line-clamp-2" title={row.adSetName}>{row.adSetName}</p>
+      <p className="text-xs text-zinc-400">
+        {row.purchases > 0 ? `${row.purchases} purchases` : ''}
+        {row.purchases > 0 && row.cpa > 0 ? ' · ' : ''}
+        {row.cpa > 0 ? `${formatCurrency(row.cpa)} CPA` : ''}
+        {' · '}{formatCurrency(row.spend)} spent
+      </p>
+    </div>
+  );
 }
 
-function loserReason(row: AdSetRow) {
-  const parts = [`${formatCurrency(row.spend)} spent`];
-  parts.push(`${formatROAS(row.roas)} ROAS`);
-  if (row.cpa > 0) parts.push(`${formatCurrency(row.cpa)} CPA`);
-  return parts.join(' · ');
+function LoserCard({ row }: { row: AdSetRow }) {
+  return (
+    <div className="bg-red-950/30 border border-red-700/40 rounded-xl p-4 flex flex-col gap-2">
+      <div className="flex items-start justify-between gap-2">
+        <span className={`text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap shrink-0 ${outcomeColor(row.outcome)}`}>
+          {row.outcome}
+        </span>
+        <span className="text-right text-2xl font-bold text-red-400 leading-none">{formatCurrency(row.cpa > 0 ? row.cpa : row.spend)}</span>
+      </div>
+      <p className="text-white text-sm font-semibold leading-snug line-clamp-2" title={row.adSetName}>{row.adSetName}</p>
+      <p className="text-xs text-zinc-400">
+        {formatCurrency(row.spend)} spent · {formatROAS(row.roas)} ROAS
+        {row.cpa > 0 ? ` · ${formatCurrency(row.cpa)} CPA` : ''}
+      </p>
+    </div>
+  );
 }
 
 function WinnersLosersPanel({ rows }: { rows: AdSetRow[] }) {
@@ -153,60 +233,29 @@ function WinnersLosersPanel({ rows }: { rows: AdSetRow[] }) {
   if (winners.length === 0 && losers.length === 0) return null;
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-      {/* Winners */}
-      <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-4">
-        <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wide mb-3 flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-green-400 inline-block"></span>
-          Top Winners
-        </h3>
-        {winners.length === 0 ? (
-          <p className="text-zinc-500 text-sm">No winners yet.</p>
-        ) : (
-          <div className="space-y-3">
-            {winners.map(row => (
-              <div key={row.id} className="flex flex-col gap-0.5">
-                <div className="flex items-center gap-2">
-                  <span className={`text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap ${outcomeColor(row.outcome)}`}>
-                    {row.outcome}
-                  </span>
-                  <span className="text-white text-sm font-medium truncate" title={row.adSetName}>
-                    {row.adSetName}
-                  </span>
-                </div>
-                <p className="text-xs text-zinc-500 ml-1">{winnerReason(row)}</p>
-              </div>
-            ))}
+    <div className="space-y-4">
+      {winners.length > 0 && (
+        <div>
+          <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wide mb-3 flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-green-400 inline-block"></span>
+            Top Winners
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {winners.map(row => <WinnerCard key={row.id} row={row} />)}
           </div>
-        )}
-      </div>
-
-      {/* Losers */}
-      <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-4">
-        <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wide mb-3 flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-red-400 inline-block"></span>
-          Top Losers
-        </h3>
-        {losers.length === 0 ? (
-          <p className="text-zinc-500 text-sm">No confirmed losers.</p>
-        ) : (
-          <div className="space-y-3">
-            {losers.map(row => (
-              <div key={row.id} className="flex flex-col gap-0.5">
-                <div className="flex items-center gap-2">
-                  <span className={`text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap ${outcomeColor(row.outcome)}`}>
-                    {row.outcome}
-                  </span>
-                  <span className="text-white text-sm font-medium truncate" title={row.adSetName}>
-                    {row.adSetName}
-                  </span>
-                </div>
-                <p className="text-xs text-zinc-500 ml-1">{loserReason(row)}</p>
-              </div>
-            ))}
+        </div>
+      )}
+      {losers.length > 0 && (
+        <div>
+          <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wide mb-3 flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-red-400 inline-block"></span>
+            Top Losers
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {losers.map(row => <LoserCard key={row.id} row={row} />)}
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -308,60 +357,71 @@ ${dataBlock}`;
   };
 
   return (
-    <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-4">
-      <div className="flex items-center justify-between mb-3">
-        <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wide flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-violet-400 inline-block"></span>
-          Weekly Narrative Summary
-        </h3>
-        <button
-          onClick={generate}
-          className={`text-xs px-3 py-1.5 rounded-lg font-medium transition-colors ${
-            loading
-              ? 'bg-red-700 hover:bg-red-600 text-white'
-              : 'bg-violet-600 hover:bg-violet-700 text-white'
-          }`}
-        >
-          {loading ? 'Stop' : summary ? 'Regenerate' : 'Generate Summary'}
-        </button>
-        {summary && !loading && (
-          <div className="flex items-center gap-2">
-            <button
-              onClick={copyToClipboard}
-              className={`text-xs px-3 py-1.5 rounded-lg font-medium transition-all ${
-                copied ? 'bg-green-700 text-green-100' : 'bg-zinc-700 hover:bg-zinc-600 text-zinc-300'
-              }`}
-            >
-              {copied ? 'Copied!' : 'Copy'}
-            </button>
-            <button
-              onClick={() => window.print()}
-              className="text-xs px-3 py-1.5 rounded-lg font-medium bg-zinc-700 hover:bg-zinc-600 text-zinc-300 transition-colors"
-            >
-              Save as PDF
-            </button>
+    <div className="bg-zinc-900 border border-violet-500/30 rounded-2xl overflow-hidden shadow-lg shadow-violet-950/20">
+      {/* Hero header */}
+      <div className="bg-gradient-to-r from-violet-950/60 to-zinc-900 border-b border-violet-500/20 px-6 py-4 flex items-center justify-between flex-wrap gap-3">
+        <div>
+          <div className="flex items-center gap-2 mb-0.5">
+            <span className="w-2 h-2 rounded-full bg-violet-400 inline-block"></span>
+            <h2 className="text-base font-bold text-white tracking-tight">Weekly Narrative Summary</h2>
+          </div>
+          {(accountName || dateLabel) && (
+            <p className="text-xs text-violet-300/70 ml-4">
+              {accountName}{accountName && dateLabel ? ' · ' : ''}{dateLabel}
+            </p>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          {summary && !loading && (
+            <>
+              <button
+                onClick={copyToClipboard}
+                className={`text-xs px-3 py-1.5 rounded-lg font-medium transition-all ${
+                  copied ? 'bg-green-700 text-green-100' : 'bg-zinc-700 hover:bg-zinc-600 text-zinc-300'
+                }`}
+              >
+                {copied ? 'Copied!' : 'Copy'}
+              </button>
+              <button
+                onClick={() => window.print()}
+                className="text-xs px-3 py-1.5 rounded-lg font-medium bg-zinc-700 hover:bg-zinc-600 text-zinc-300 transition-colors"
+              >
+                Save as PDF
+              </button>
+            </>
+          )}
+          <button
+            onClick={generate}
+            className={`text-sm px-4 py-1.5 rounded-lg font-semibold transition-colors ${
+              loading
+                ? 'bg-red-700 hover:bg-red-600 text-white'
+                : 'bg-violet-600 hover:bg-violet-500 text-white'
+            }`}
+          >
+            {loading ? 'Stop' : summary ? 'Regenerate' : 'Generate Summary'}
+          </button>
+        </div>
+      </div>
+
+      {/* Body */}
+      <div className="px-6 py-5">
+        {error && <p className="text-red-400 text-sm">{error}</p>}
+
+        {!summary && !loading && !error && (
+          <p className="text-zinc-500 text-sm">
+            Generate a client-ready weekly narrative — insights, wins, and next steps from Claude.
+          </p>
+        )}
+
+        {(summary || loading) && (
+          <div className="text-sm text-zinc-100 leading-relaxed whitespace-pre-wrap">
+            {summary}
+            {loading && (
+              <span className="inline-block w-1.5 h-4 bg-violet-400 ml-0.5 animate-pulse rounded-sm align-text-bottom" />
+            )}
           </div>
         )}
       </div>
-
-      {error && (
-        <p className="text-red-400 text-sm">{error}</p>
-      )}
-
-      {!summary && !loading && !error && (
-        <p className="text-zinc-500 text-sm">
-          Click "Generate Summary" to get a client-ready weekly narrative from Claude.
-        </p>
-      )}
-
-      {(summary || loading) && (
-        <div className="text-sm text-zinc-200 leading-relaxed whitespace-pre-wrap">
-          {summary}
-          {loading && (
-            <span className="inline-block w-1.5 h-4 bg-zinc-400 ml-0.5 animate-pulse rounded-sm align-text-bottom" />
-          )}
-        </div>
-      )}
 
       {/* Hidden print target */}
       {summary && (
@@ -390,10 +450,10 @@ export default function AIAnalysis({ data, thresholds }: AIAnalysisProps) {
   }
 
   return (
-    <div className="space-y-4">
-      <AnomalyAlertsPanel rows={rows} />
-      <WinnersLosersPanel rows={rows} />
+    <div className="space-y-6">
       <WeeklySummaryPanel rows={rows} thresholds={thresholds} accountName={data.accountName} dateLabel={data.dateLabel} />
+      <WinnersLosersPanel rows={rows} />
+      <AnomalyAlertsPanel rows={rows} />
     </div>
   );
 }

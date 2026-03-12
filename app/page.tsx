@@ -101,6 +101,7 @@ export default function Home() {
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
+                onMouseDown={e => e.preventDefault()}
                 className={`flex items-center gap-2 px-4 py-3.5 text-sm font-medium border-b-2 transition-all ${
                   activeTab === tab.id
                     ? 'border-cyan-400 text-cyan-400'

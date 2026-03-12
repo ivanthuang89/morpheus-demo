@@ -218,8 +218,9 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeAgentIdRef = useRef<AgentId>('vad');
   const messagesRef = useRef<Message[]>([]);
-  // Start suppressed so initial hydration from localStorage doesn't scroll the page
-  const suppressScrollRef = useRef(true);
+  const suppressScrollRef = useRef(false);
+  // Tracks whether the scroll effect has run at least once — skips the initial mount fire
+  const hasMountedRef = useRef(false);
 
   const rows = data.current;
   const agent = AGENTS.find(a => a.id === activeAgentId)!;
@@ -228,13 +229,14 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
   useEffect(() => { activeAgentIdRef.current = activeAgentId; }, [activeAgentId]);
   useEffect(() => { messagesRef.current = messages; }, [messages]);
 
-  // Release scroll suppression after initial mount — only fires once
+  // Scroll to bottom only on new messages/streaming — never on initial mount or agent switch
   useEffect(() => {
-    suppressScrollRef.current = false;
-  }, []);
-
-  // Scroll to bottom only when a message is sent/received, not on agent switch
-  useEffect(() => {
+    // Skip the very first run (initial mount / history hydration)
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      return;
+    }
+    // Skip when agent switching is in progress
     if (suppressScrollRef.current) return;
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, streaming]);

@@ -16,7 +16,8 @@
     "pdfjs-dist": "^5.5.207",
     "react": "19.2.3",
     "react-dom": "19.2.3",
-    "vercel": "^50.32.1"
+    "vercel": "^50.32.1",
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",

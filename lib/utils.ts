@@ -125,6 +125,11 @@ export function formatCurrency(value: number): string {
   return `$${value.toFixed(0)}`;
 }
 
+/** Full-precision currency with commas — for summary cards, never abbreviated */
+export function formatCurrencyFull(value: number): string {
+  return '$' + Math.round(value).toLocaleString('en-US');
+}
+
 export function formatPercent(value: number): string {
   return `${(value * 100).toFixed(2)}%`;
 }

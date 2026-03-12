@@ -5,6 +5,25 @@ import { AdSetRow, OutcomeType, ThresholdSettings, AppData, ConceptRollup, DateR
 import { computeKPIs, computeOutcome, computeNextStep, rollupConcepts, outcomeColor, roasColor, cpaColor, formatCurrency, formatROAS, formatPercent } from '@/lib/utils';
 import { parseAPIResponse } from '@/lib/parseData';
 import { AD_ACCOUNTS } from '@/lib/accounts';
+
+// ── Export helpers ─────────────────────────────────────────────────────────────
+
+function slugify(s: string) { return s.replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, ''); }
+
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function toCSV(headers: string[], rows: (string | number)[][]): string {
+  const escape = (v: string | number) => {
+    const s = String(v);
+    return s.includes(',') || s.includes('"') || s.includes('\n') ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return [headers, ...rows].map(r => r.map(escape).join(',')).join('\n');
+}
 import KPICards from './KPICards';
 import ThresholdSettingsPanel from './ThresholdSettings';
 
@@ -52,6 +71,18 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
   const [toastMsg, setToastMsg] = useState('');
   const [lastFetched, setLastFetched] = useState<Date | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  const exportRef = useRef<HTMLDivElement>(null);
+
+  // Close export dropdown on outside click
+  useEffect(() => {
+    if (!exportOpen) return;
+    const handler = (e: MouseEvent) => {
+      if (exportRef.current && !exportRef.current.contains(e.target as Node)) setExportOpen(false);
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [exportOpen]);
 
   // ── Table state ──────────────────────────────────────────────────────────
   const [view, setView] = useState<ViewMode>('adset');
@@ -231,6 +262,59 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
     });
   }, [adRows, search, sortKey, sortDir]);
 
+  // ── Export ────────────────────────────────────────────────────────────────
+
+  const exportData = useCallback(async (format: 'csv' | 'xlsx') => {
+    setExportOpen(false);
+    const accountName = slugify(AD_ACCOUNTS.find(a => a.id === selectedAccountId)?.name ?? selectedAccountId);
+    const rangePart = dateRange.type === 'custom' ? `${customStart}_${customEnd}` : dateRange.type.replace('last_', '');
+    const datePart = new Date().toISOString().slice(0, 10);
+    const viewLabel = view === 'adset' ? 'adset' : view === 'concept' ? 'concept' : 'ad';
+    const baseName = `morpheus_${accountName}_${rangePart}_${viewLabel}_${datePart}`;
+
+    let headers: string[];
+    let rowData: (string | number)[][];
+
+    if (view === 'adset') {
+      headers = ['Ad Set Name', 'Campaign', 'Funnel', 'Format', 'Spend', 'Revenue', 'ROAS %', 'Purchases', 'CPA', 'CTR %', 'Outcome', 'Next Step'];
+      rowData = filteredRows.map(r => [
+        r.adSetName, r.campaignName, r.funnel, r.format,
+        r.spend, r.revenue, parseFloat((r.roas * 100).toFixed(0)),
+        r.purchases, r.cpa > 0 ? parseFloat(r.cpa.toFixed(2)) : 0,
+        parseFloat((r.ctr * 100).toFixed(4)),
+        r.outcome, r.nextStep,
+      ]);
+    } else if (view === 'concept') {
+      headers = ['Concept', 'Funnel', 'Format', '# Ad Sets', 'Spend', 'Revenue', 'ROAS %', 'Purchases', 'CPA', 'Avg CTR %', 'Outcome', 'Next Step'];
+      rowData = filteredConcepts.map(c => [
+        c.concept, c.funnel, c.format, c.adSetCount,
+        c.totalSpend, c.totalRevenue, parseFloat((c.roas * 100).toFixed(0)),
+        c.totalPurchases, c.cpa > 0 ? parseFloat(c.cpa.toFixed(2)) : 0,
+        parseFloat((c.avgCtr * 100).toFixed(4)),
+        c.outcome, c.nextStep,
+      ]);
+    } else {
+      headers = ['Ad Name', 'Ad Set', 'Campaign', 'Spend', 'Impressions', 'Clicks', 'Purchases', 'Revenue', 'ROAS %', 'CTR %'];
+      rowData = filteredAdRows.map(r => [
+        r.adName, r.adSetName, r.campaignName,
+        r.spend, r.impressions, r.clicks, r.purchases, r.revenue,
+        parseFloat((r.roas * 100).toFixed(0)),
+        parseFloat((r.ctr * 100).toFixed(4)),
+      ]);
+    }
+
+    if (format === 'csv') {
+      const csv = toCSV(headers, rowData);
+      downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8;' }), `${baseName}.csv`);
+    } else {
+      const XLSX = (await import('xlsx')).default;
+      const ws = XLSX.utils.aoa_to_sheet([headers, ...rowData]);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, viewLabel);
+      XLSX.writeFile(wb, `${baseName}.xlsx`);
+    }
+  }, [view, filteredRows, filteredConcepts, filteredAdRows, selectedAccountId, dateRange, customStart, customEnd]);
+
   const handleSort = (key: SortKey) => {
     if (sortKey === key) setSortDir(d => d === 'asc' ? 'desc' : 'asc');
     else { setSortKey(key); setSortDir('desc'); }
@@ -318,6 +402,42 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
         {fetchLoading && (
           <span className="text-xs text-zinc-500">Fetching…</span>
         )}
+
+        {/* Export button */}
+        <div className="relative" ref={exportRef}>
+          <button
+            onMouseDown={e => e.preventDefault()}
+            onClick={() => setExportOpen(o => !o)}
+            title="Export data"
+            className="p-1.5 rounded-lg text-zinc-500 hover:text-zinc-200 hover:bg-zinc-700 transition-colors"
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+            </svg>
+          </button>
+          {exportOpen && (
+            <div className="absolute right-0 top-full mt-1 z-30 bg-zinc-800 border border-zinc-700 rounded-xl shadow-xl overflow-hidden min-w-[180px]">
+              <button
+                onClick={() => exportData('csv')}
+                className="w-full text-left px-4 py-2.5 text-sm text-zinc-200 hover:bg-zinc-700 flex items-center gap-2 transition-colors"
+              >
+                <svg className="w-4 h-4 text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                </svg>
+                Export as CSV
+              </button>
+              <button
+                onClick={() => exportData('xlsx')}
+                className="w-full text-left px-4 py-2.5 text-sm text-zinc-200 hover:bg-zinc-700 flex items-center gap-2 transition-colors border-t border-zinc-700"
+              >
+                <svg className="w-4 h-4 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h18M3 14h18m-9-4v8m-7 0h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                </svg>
+                Export as Excel (.xlsx)
+              </button>
+            </div>
+          )}
+        </div>
 
         {/* Refresh button */}
         <button

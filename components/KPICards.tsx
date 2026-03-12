@@ -1,7 +1,7 @@
 'use client';
 
 import { KPISummary } from '@/lib/types';
-import { formatCurrency, formatROAS, formatPercent } from '@/lib/utils';
+import { formatCurrency, formatCurrencyFull, formatROAS, formatPercent } from '@/lib/utils';
 
 interface KPICardsProps {
   current: KPISummary;
@@ -23,19 +23,19 @@ export default function KPICards({ current, previous }: KPICardsProps) {
   const cards = [
     {
       label: 'Total Spend',
-      value: formatCurrency(current.totalSpend),
+      value: formatCurrencyFull(current.totalSpend),
       prev: previous?.totalSpend,
       curr: current.totalSpend,
-      format: formatCurrency,
+      format: formatCurrencyFull,
       icon: '💸',
       accent: 'border-blue-800',
     },
     {
       label: 'Total Revenue',
-      value: formatCurrency(current.totalRevenue),
+      value: formatCurrencyFull(current.totalRevenue),
       prev: previous?.totalRevenue,
       curr: current.totalRevenue,
-      format: formatCurrency,
+      format: formatCurrencyFull,
       icon: '💰',
       accent: 'border-green-800',
     },
@@ -59,10 +59,10 @@ export default function KPICards({ current, previous }: KPICardsProps) {
     },
     {
       label: 'Avg CPA',
-      value: current.avgCpa > 0 ? formatCurrency(current.avgCpa) : '—',
+      value: current.avgCpa > 0 ? formatCurrencyFull(current.avgCpa) : '—',
       prev: previous?.avgCpa,
       curr: current.avgCpa,
-      format: formatCurrency,
+      format: formatCurrencyFull,
       icon: '🎯',
       accent: 'border-orange-800',
     },

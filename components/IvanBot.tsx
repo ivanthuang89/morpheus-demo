@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { AppData, ThresholdSettings } from '@/lib/types';
-import { getClientContext, getLearnings, saveLearnings, StoredLearning } from '@/lib/clientDocs';
+import { getClientContext, getLearnings, saveLearnings, getKeyDates, StoredLearning } from '@/lib/clientDocs';
 
 interface IvanBotProps {
   data: AppData;
@@ -308,6 +308,7 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
           systemPersona: agent.persona,
           clientContext: getClientContext(data.accountId),
           accountId: data.accountId,
+          keyDates: data.accountId ? getKeyDates(data.accountId) : undefined,
         }),
       });
 

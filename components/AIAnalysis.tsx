@@ -3,7 +3,7 @@
 import { useState, useRef } from 'react';
 import { AppData, AdSetRow, ThresholdSettings } from '@/lib/types';
 import { formatCurrency, formatROAS, outcomeColor } from '@/lib/utils';
-import { getClientContext } from '@/lib/clientDocs';
+import { getClientContext, getKeyDates } from '@/lib/clientDocs';
 
 interface AIAnalysisProps {
   data: AppData;
@@ -332,6 +332,7 @@ ${dataBlock}`;
           systemPrompt,
           clientContext: getClientContext(accountId),
           accountId,
+          keyDates: accountId ? getKeyDates(accountId) : undefined,
           messages: [{ role: 'user', content: userPrompt }],
         }),
       });

@@ -5,6 +5,7 @@ import { AdSetRow, OutcomeType, ThresholdSettings, AppData, ConceptRollup, DateR
 import { computeKPIs, computeOutcome, computeNextStep, rollupConcepts, outcomeColor, roasColor, cpaColor, formatCurrency, formatROAS, formatPercent } from '@/lib/utils';
 import { parseAPIResponse } from '@/lib/parseData';
 import { AD_ACCOUNTS } from '@/lib/accounts';
+import { getKeyDates } from '@/lib/clientDocs';
 
 // ── Export helpers ─────────────────────────────────────────────────────────────
 
@@ -357,20 +358,32 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
           {AD_ACCOUNTS.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
         </select>
 
-        {/* Close date countdown */}
+        {/* Key date countdown */}
         {(() => {
-          const account = AD_ACCOUNTS.find(a => a.id === selectedAccountId);
-          if (!account?.closeDate) return null;
+          const kd = getKeyDates(selectedAccountId);
+          const entries: { label: string; value: string }[] = [
+            { label: 'Period 1', value: kd.period1 },
+            { label: 'Period 2', value: kd.period2 },
+            { label: 'Period 3', value: kd.period3 },
+            { label: 'End Date', value: kd.endDate },
+          ];
           const today = new Date(); today.setHours(0, 0, 0, 0);
-          const close = new Date(account.closeDate + 'T00:00:00');
-          const days = Math.ceil((close.getTime() - today.getTime()) / 86400000);
-          if (days < 0) {
+          const hasAny = entries.some(e => e.value);
+          if (!hasAny) return null;
+          const upcoming = entries.find(e => {
+            if (!e.value) return false;
+            const d = new Date(e.value + 'T00:00:00');
+            return d.getTime() >= today.getTime();
+          });
+          if (!upcoming) {
             return (
               <span className="flex items-center gap-1.5 text-xs text-zinc-500 bg-zinc-800 border border-zinc-700 rounded-full px-3 py-1">
                 ⏱ Closed
               </span>
             );
           }
+          const close = new Date(upcoming.value + 'T00:00:00');
+          const days = Math.ceil((close.getTime() - today.getTime()) / 86400000);
           const color = days <= 3
             ? 'text-red-300 bg-red-950/50 border-red-700'
             : days <= 7
@@ -378,7 +391,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
             : 'text-cyan-300 bg-cyan-950/50 border-cyan-700';
           return (
             <span className={`flex items-center gap-1.5 text-xs font-medium border rounded-full px-3 py-1 ${color}`}>
-              ⏱ Close Date — {days}d
+              ⏱ {upcoming.label} — {days}d
             </span>
           );
         })()}

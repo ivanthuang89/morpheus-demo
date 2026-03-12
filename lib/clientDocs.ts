@@ -1,3 +1,26 @@
+import { KeyDates, AD_ACCOUNTS } from '@/lib/accounts';
+
+export type { KeyDates };
+
+const EMPTY_KEY_DATES: KeyDates = { period1: '', period2: '', period3: '', endDate: '' };
+const KEY_DATES_PREFIX = 'keyDates:';
+
+export function getKeyDates(accountId: string): KeyDates {
+  if (typeof window === 'undefined') {
+    return AD_ACCOUNTS.find(a => a.id === accountId)?.keyDates ?? { ...EMPTY_KEY_DATES };
+  }
+  try {
+    const stored = localStorage.getItem(KEY_DATES_PREFIX + accountId);
+    if (stored) return { ...EMPTY_KEY_DATES, ...JSON.parse(stored) };
+  } catch {}
+  return AD_ACCOUNTS.find(a => a.id === accountId)?.keyDates ?? { ...EMPTY_KEY_DATES };
+}
+
+export function saveKeyDates(accountId: string, kd: KeyDates): void {
+  if (typeof window === 'undefined') return;
+  localStorage.setItem(KEY_DATES_PREFIX + accountId, JSON.stringify(kd));
+}
+
 export interface StoredDoc {
   id: string;
   filename: string;

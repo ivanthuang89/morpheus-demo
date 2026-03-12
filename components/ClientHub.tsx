@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { AppData } from '@/lib/types';
 import { AD_ACCOUNTS } from '@/lib/accounts';
-import { StoredDoc, getDocs, saveDocs, StoredLearning, getLearnings, saveLearnings } from '@/lib/clientDocs';
+import { StoredDoc, getDocs, saveDocs, StoredLearning, getLearnings, saveLearnings, getKeyDates, saveKeyDates, KeyDates } from '@/lib/clientDocs';
 
 interface ClientHubProps {
   data: AppData;
@@ -15,6 +15,7 @@ export default function ClientHub({ data }: ClientHubProps) {
   );
   const [docs, setDocs] = useState<StoredDoc[]>([]);
   const [learnings, setLearnings] = useState<StoredLearning[]>([]);
+  const [keyDates, setKeyDates] = useState<KeyDates>(() => getKeyDates(data.accountId ?? AD_ACCOUNTS[0].id));
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
@@ -26,12 +27,19 @@ export default function ClientHub({ data }: ClientHubProps) {
     if (data.accountId) setSelectedAccountId(data.accountId);
   }, [data.accountId]);
 
-  // Reload docs and learnings when account changes
+  // Reload docs, learnings, and key dates when account changes
   useEffect(() => {
     setDocs(getDocs(selectedAccountId));
     setLearnings(getLearnings(selectedAccountId));
+    setKeyDates(getKeyDates(selectedAccountId));
     setExpandedIds(new Set());
   }, [selectedAccountId]);
+
+  const updateKeyDate = (field: keyof KeyDates, value: string) => {
+    const updated = { ...keyDates, [field]: value };
+    setKeyDates(updated);
+    saveKeyDates(selectedAccountId, updated);
+  };
 
   const processFile = useCallback(async (file: File) => {
     const ext = file.name.split('.').pop()?.toLowerCase();
@@ -160,6 +168,32 @@ export default function ClientHub({ data }: ClientHubProps) {
               <option key={a.id} value={a.id}>{a.name}</option>
             ))}
           </select>
+        </div>
+      </div>
+
+      {/* Key Dates */}
+      <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-6">
+        <h3 className="text-sm font-semibold text-white mb-4 flex items-center gap-2">
+          <span className="w-2 h-2 bg-amber-400 rounded-full"></span>
+          Key Dates
+        </h3>
+        <div className="space-y-3">
+          {([
+            { field: 'period1' as keyof KeyDates, label: 'Period 1' },
+            { field: 'period2' as keyof KeyDates, label: 'Period 2' },
+            { field: 'period3' as keyof KeyDates, label: 'Period 3' },
+            { field: 'endDate' as keyof KeyDates, label: 'End Date' },
+          ]).map(({ field, label }) => (
+            <div key={field} className="flex items-center gap-4">
+              <span className="text-sm text-zinc-400 w-20 shrink-0">{label}</span>
+              <input
+                type="date"
+                value={keyDates[field]}
+                onChange={e => updateKeyDate(field, e.target.value)}
+                className="bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-1.5 text-white text-sm focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 [color-scheme:dark]"
+              />
+            </div>
+          ))}
         </div>
       </div>
 

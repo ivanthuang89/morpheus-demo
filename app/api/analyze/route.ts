@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
-import { AD_ACCOUNTS } from '@/lib/accounts';
+import { AD_ACCOUNTS, KeyDates } from '@/lib/accounts';
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
@@ -116,7 +116,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const { adSets, thresholds, messages, systemPrompt: systemPromptOverride, systemPersona, clientContext, accountId } = await req.json();
+    const { adSets, thresholds, messages, systemPrompt: systemPromptOverride, systemPersona, clientContext, accountId, keyDates } = await req.json();
 
     if (!adSets || !Array.isArray(adSets)) {
       return new Response(JSON.stringify({ error: 'Invalid data' }), {
@@ -125,22 +125,38 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Build close date context
-    let closeDateContext = '';
-    if (accountId) {
-      const account = AD_ACCOUNTS.find(a => a.id === accountId);
-      if (account?.closeDate) {
-        const today = new Date(); today.setHours(0, 0, 0, 0);
-        const close = new Date(account.closeDate + 'T00:00:00');
-        const days = Math.ceil((close.getTime() - today.getTime()) / 86400000);
-        closeDateContext = days >= 0
-          ? `\n\nCampaign close date: ${account.closeDate} (${days} days remaining)`
-          : `\n\nCampaign close date: ${account.closeDate} (campaign has closed)`;
+    // Build key dates context
+    let keyDatesContext = '';
+    {
+      const today = new Date(); today.setHours(0, 0, 0, 0);
+
+      // Use client-provided keyDates if available, otherwise fall back to account defaults
+      let kd: KeyDates | undefined = keyDates;
+      if (!kd && accountId) {
+        kd = AD_ACCOUNTS.find(a => a.id === accountId)?.keyDates;
+      }
+
+      if (kd) {
+        const entries: { label: string; value: string }[] = [
+          { label: 'Period 1', value: kd.period1 },
+          { label: 'Period 2', value: kd.period2 },
+          { label: 'Period 3', value: kd.period3 },
+          { label: 'End Date', value: kd.endDate },
+        ];
+        const parts = entries.map(({ label, value }) => {
+          if (!value) return `${label}: not set`;
+          const d = new Date(value + 'T00:00:00');
+          const days = Math.ceil((d.getTime() - today.getTime()) / 86400000);
+          return days >= 0
+            ? `${label}: ${value} (${days} day${days !== 1 ? 's' : ''} remaining)`
+            : `${label}: ${value} (passed)`;
+        });
+        keyDatesContext = `\n\nKey campaign dates — ${parts.join(', ')}`;
       }
     }
 
     const basePrompt = systemPromptOverride ?? buildSystemPrompt(adSets, thresholds, systemPersona);
-    const systemPrompt = [basePrompt, closeDateContext, clientContext].filter(Boolean).join('');
+    const systemPrompt = [basePrompt, keyDatesContext, clientContext].filter(Boolean).join('');
 
     const stream = await client.messages.stream({
       model: 'claude-sonnet-4-20250514',

@@ -267,17 +267,34 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
         <div className="overflow-x-auto">
           {view === 'ad' ? (
             adViewLoading ? (
-              <div className="flex items-center justify-center py-16 text-zinc-400">
-                <svg className="animate-spin w-6 h-6 mr-3 text-blue-400" fill="none" viewBox="0 0 24 24">
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
-                </svg>
-                Loading ad data…
+              <div className="p-4 space-y-2">
+                {Array.from({ length: 8 }).map((_, i) => (
+                  <div key={i} className="flex gap-3 items-center py-2">
+                    <div className="skeleton h-4 flex-[3]" />
+                    <div className="skeleton h-4 flex-[2]" />
+                    <div className="skeleton h-4 flex-[2]" />
+                    <div className="skeleton h-4 w-16" />
+                    <div className="skeleton h-4 w-16" />
+                    <div className="skeleton h-4 w-12" />
+                    <div className="skeleton h-4 w-12" />
+                    <div className="skeleton h-4 w-16" />
+                    <div className="skeleton h-4 w-14" />
+                    <div className="skeleton h-4 w-12" />
+                  </div>
+                ))}
               </div>
             ) : adViewError ? (
               <div className="flex items-center justify-center py-16 text-red-400 text-sm">{adViewError}</div>
+            ) : filteredAdRows.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-16 text-zinc-500 gap-3">
+                <svg className="w-10 h-10 opacity-30" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                <p className="text-sm font-medium">No ads found for this date range</p>
+                <p className="text-xs">Try a different date preset or refresh.</p>
+              </div>
             ) : (
-              <table className="w-full text-sm">
+              <table className="w-full text-sm animate-fade-in">
                 <thead className="bg-zinc-800/50 border-b border-zinc-700">
                   <tr>
                     <Th k="adName" label="Ad Name" />
@@ -317,7 +334,16 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
               </table>
             )
           ) : view === 'adset' ? (
-            <table className="w-full text-sm">
+            filteredRows.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-16 text-zinc-500 gap-3">
+                <svg className="w-10 h-10 opacity-30" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                <p className="text-sm font-medium">No ad sets match your filters</p>
+                <p className="text-xs">Try adjusting the search or filter options.</p>
+              </div>
+            ) : (
+            <table className="w-full text-sm animate-fade-in">
               <thead className="bg-zinc-800/50 border-b border-zinc-700">
                 <tr>
                   <th className="px-3 py-3 w-12"></th>
@@ -384,8 +410,18 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
                 ))}
               </tbody>
             </table>
+            )
           ) : (
-            <table className="w-full text-sm">
+            filteredConcepts.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-16 text-zinc-500 gap-3">
+                <svg className="w-10 h-10 opacity-30" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                <p className="text-sm font-medium">No concepts match your filters</p>
+                <p className="text-xs">Try adjusting the search or filter options.</p>
+              </div>
+            ) : (
+            <table className="w-full text-sm animate-fade-in">
               <thead className="bg-zinc-800/50 border-b border-zinc-700">
                 <tr>
                   <Th k="concept" label="Concept" />
@@ -437,6 +473,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
                 ))}
               </tbody>
             </table>
+            )
           )}
         </div>
       </div>

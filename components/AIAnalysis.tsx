@@ -216,14 +216,22 @@ ${dataBlock}`;
           {loading ? 'Stop' : summary ? 'Regenerate' : 'Generate Summary'}
         </button>
         {summary && !loading && (
-          <button
-            onClick={copyToClipboard}
-            className={`text-xs px-3 py-1.5 rounded-lg font-medium transition-all ${
-              copied ? 'bg-green-700 text-green-100' : 'bg-zinc-700 hover:bg-zinc-600 text-zinc-300'
-            }`}
-          >
-            {copied ? 'Copied!' : 'Copy'}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={copyToClipboard}
+              className={`text-xs px-3 py-1.5 rounded-lg font-medium transition-all ${
+                copied ? 'bg-green-700 text-green-100' : 'bg-zinc-700 hover:bg-zinc-600 text-zinc-300'
+              }`}
+            >
+              {copied ? 'Copied!' : 'Copy'}
+            </button>
+            <button
+              onClick={() => window.print()}
+              className="text-xs px-3 py-1.5 rounded-lg font-medium bg-zinc-700 hover:bg-zinc-600 text-zinc-300 transition-colors"
+            >
+              Save as PDF
+            </button>
+          </div>
         )}
       </div>
 
@@ -243,6 +251,14 @@ ${dataBlock}`;
           {loading && (
             <span className="inline-block w-1.5 h-4 bg-zinc-400 ml-0.5 animate-pulse rounded-sm align-text-bottom" />
           )}
+        </div>
+      )}
+
+      {/* Hidden print target */}
+      {summary && (
+        <div id="print-summary" style={{ display: 'none' }}>
+          <h2>Weekly Summary{accountName ? ` — ${accountName}` : ''}{dateLabel ? ` (${dateLabel})` : ''}</h2>
+          {summary}
         </div>
       )}
     </div>

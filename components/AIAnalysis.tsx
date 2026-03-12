@@ -102,6 +102,160 @@ function WinnersLosersPanel({ rows }: { rows: AdSetRow[] }) {
   );
 }
 
+// ─── Morning Brief ────────────────────────────────────────────────────────────
+
+function MorningBriefPanel({ rows, thresholds }: { rows: AdSetRow[]; thresholds: ThresholdSettings }) {
+  const [brief, setBrief] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [copied, setCopied] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const generate = async () => {
+    if (loading) {
+      abortRef.current?.abort();
+      return;
+    }
+    setBrief('');
+    setError('');
+    setCopied(false);
+    setLoading(true);
+    abortRef.current = new AbortController();
+
+    const top30 = [...rows]
+      .sort((a, b) => b.spend - a.spend)
+      .slice(0, 30);
+
+    const dataBlock = top30.map(r =>
+      `${r.adSetName} (${r.campaignName}): spend $${r.spend.toFixed(0)}, revenue $${r.revenue.toFixed(0)}, ROAS ${r.roas.toFixed(2)}x, ${r.purchases} purchases, CPA ${r.cpa > 0 ? '$' + r.cpa.toFixed(0) : 'N/A'}, outcome: ${r.outcome}`
+    ).join('\n');
+
+    const systemPrompt =
+      'You are a senior paid media strategist writing a morning performance brief for a client meeting. Be direct, confident, and consultative. Write in clean prose with labeled sections only. No bullet symbols, no markdown, no jargon.';
+
+    const userPrompt =
+      `Generate a Morning Brief for today's client meeting. Structure it as:
+
+Account Pulse: 2-3 sentences on overall account health and momentum.
+
+What's Working: Specific creatives and audiences gaining traction with real numbers.
+
+What Needs Attention: Specific issues that need action today.
+
+Today's Recommended Actions: 3-4 sharp, specific moves to make today.
+
+Use the actual ad set names, ROAS figures, and spend data provided. Be specific and direct.
+
+Data:
+${dataBlock}`;
+
+    try {
+      const res = await fetch('/api/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: abortRef.current.signal,
+        body: JSON.stringify({
+          adSets: rows,
+          thresholds,
+          systemPrompt,
+          messages: [{ role: 'user', content: userPrompt }],
+        }),
+      });
+
+      if (!res.ok) {
+        const json = await res.json();
+        throw new Error(json.error || `Request failed ${res.status}`);
+      }
+
+      const reader = res.body?.getReader();
+      if (!reader) throw new Error('No response body');
+      const decoder = new TextDecoder();
+      let accumulated = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        accumulated += decoder.decode(value, { stream: true });
+        setBrief(accumulated);
+      }
+    } catch (err) {
+      if ((err as Error).name === 'AbortError') return;
+      setError(err instanceof Error ? err.message : 'Something went wrong');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const copyToClipboard = async () => {
+    await navigator.clipboard.writeText(brief);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  return (
+    <div className="bg-zinc-900 border border-amber-500/30 rounded-xl overflow-hidden">
+      {/* Header bar */}
+      <div className="bg-gradient-to-r from-amber-500/10 to-orange-500/5 border-b border-amber-500/20 px-4 py-3 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <div className="w-8 h-8 rounded-lg bg-amber-500/20 border border-amber-500/30 flex items-center justify-center">
+            <svg className="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 3v1m0 16v1m8.66-13l-.87.5M4.21 17.5l-.87.5M20.66 17.5l-.87-.5M4.21 6.5l-.87-.5M21 12h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707M17.657 17.657l-.707-.707M6.343 6.343l-.707-.707" />
+            </svg>
+          </div>
+          <div>
+            <div className="text-sm font-semibold text-amber-100">Morning Brief</div>
+            <div className="text-xs text-amber-400/60">Client meeting ready</div>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          {brief && !loading && (
+            <button
+              onClick={copyToClipboard}
+              className={`text-xs px-3 py-1.5 rounded-lg font-medium transition-all ${
+                copied
+                  ? 'bg-green-700 text-green-100'
+                  : 'bg-zinc-700 hover:bg-zinc-600 text-zinc-300'
+              }`}
+            >
+              {copied ? 'Copied!' : 'Copy to clipboard'}
+            </button>
+          )}
+          <button
+            onClick={generate}
+            className={`text-xs px-3 py-1.5 rounded-lg font-medium transition-colors ${
+              loading
+                ? 'bg-red-700 hover:bg-red-600 text-white'
+                : 'bg-amber-500 hover:bg-amber-400 text-zinc-900'
+            }`}
+          >
+            {loading ? 'Stop' : brief ? 'Regenerate' : 'Generate Brief'}
+          </button>
+        </div>
+      </div>
+
+      {/* Body */}
+      <div className="p-4">
+        {error && <p className="text-red-400 text-sm">{error}</p>}
+
+        {!brief && !loading && !error && (
+          <p className="text-zinc-500 text-sm">
+            Generate a morning brief to prep for your client meeting — account pulse, wins, issues, and today&apos;s recommended actions.
+          </p>
+        )}
+
+        {(brief || loading) && (
+          <div className="text-sm text-zinc-100 leading-relaxed whitespace-pre-wrap">
+            {brief}
+            {loading && (
+              <span className="inline-block w-1.5 h-4 bg-amber-400 ml-0.5 animate-pulse rounded-sm align-text-bottom" />
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ─── Weekly Narrative Summary ─────────────────────────────────────────────────
 
 function WeeklySummaryPanel({ rows, thresholds }: { rows: AdSetRow[]; thresholds: ThresholdSettings }) {
@@ -357,6 +511,7 @@ export default function AIAnalysis({ data, thresholds }: AIAnalysisProps) {
       {/* Auto panels — visible when data is loaded */}
       {rows.length > 0 && (
         <>
+          <MorningBriefPanel rows={rows} thresholds={thresholds} />
           <WinnersLosersPanel rows={rows} />
           <WeeklySummaryPanel rows={rows} thresholds={thresholds} />
         </>

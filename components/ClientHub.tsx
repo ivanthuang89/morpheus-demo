@@ -130,8 +130,6 @@ export default function ClientHub({ data }: ClientHubProps) {
     });
   };
 
-  const selectedAccount = AD_ACCOUNTS.find(a => a.id === selectedAccountId);
-  const totalChars = docs.reduce((sum, d) => sum + d.text.length, 0);
 
   return (
     <div className="space-y-6">
@@ -148,12 +146,6 @@ export default function ClientHub({ data }: ClientHubProps) {
               Upload strategy briefs, creative decks, and brand docs. Their content is injected as context into every AI analysis for this account.
             </p>
           </div>
-          {docs.length > 0 && (
-            <div className="text-right shrink-0">
-              <div className="text-xs text-zinc-500">Context loaded</div>
-              <div className="text-xs text-zinc-300 font-medium">{docs.length} doc{docs.length !== 1 ? 's' : ''} · {Math.round(totalChars / 1000)}k chars</div>
-            </div>
-          )}
         </div>
 
         <div>
@@ -172,25 +164,25 @@ export default function ClientHub({ data }: ClientHubProps) {
       </div>
 
       {/* Key Dates */}
-      <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-6">
-        <h3 className="text-sm font-semibold text-white mb-4 flex items-center gap-2">
-          <span className="w-2 h-2 bg-amber-400 rounded-full"></span>
-          Key Dates
-        </h3>
-        <div className="space-y-3">
+      <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-4 py-3">
+        <div className="flex items-center gap-5 flex-wrap">
+          <span className="text-xs font-semibold text-white flex items-center gap-1.5 shrink-0">
+            <span className="w-1.5 h-1.5 bg-amber-400 rounded-full"></span>
+            Key Dates
+          </span>
           {([
             { field: 'period1' as keyof KeyDates, label: 'Period 1' },
             { field: 'period2' as keyof KeyDates, label: 'Period 2' },
             { field: 'period3' as keyof KeyDates, label: 'Period 3' },
             { field: 'endDate' as keyof KeyDates, label: 'End Date' },
           ]).map(({ field, label }) => (
-            <div key={field} className="flex items-center gap-4">
-              <span className="text-sm text-zinc-400 w-20 shrink-0">{label}</span>
+            <div key={field} className="flex items-center gap-2">
+              <span className="text-xs text-zinc-500 shrink-0">{label}</span>
               <input
                 type="date"
                 value={keyDates[field]}
                 onChange={e => updateKeyDate(field, e.target.value)}
-                className="bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-1.5 text-white text-sm focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 [color-scheme:dark]"
+                className="bg-zinc-800 border border-zinc-700 rounded-md px-2 py-1 text-white text-xs focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 [color-scheme:dark] w-[130px]"
               />
             </div>
           ))}
@@ -198,42 +190,40 @@ export default function ClientHub({ data }: ClientHubProps) {
       </div>
 
       {/* Upload area */}
-      <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-6">
-        <h3 className="text-sm font-semibold text-white mb-4 flex items-center gap-2">
-          <span className="w-2 h-2 bg-blue-400 rounded-full"></span>
-          Upload Documents
-        </h3>
-
-        <div
-          className={`border-2 border-dashed rounded-xl p-8 text-center cursor-pointer transition-colors ${
-            dragOver
-              ? 'border-amber-500 bg-amber-950/20'
-              : uploading
-              ? 'border-zinc-600 bg-zinc-800/30 cursor-default'
-              : 'border-zinc-600 hover:border-zinc-500 hover:bg-zinc-800/50'
-          }`}
-          onDragOver={e => { e.preventDefault(); if (!uploading) setDragOver(true); }}
-          onDragLeave={() => setDragOver(false)}
-          onDrop={e => { e.preventDefault(); setDragOver(false); if (!uploading) handleFiles(e.dataTransfer.files); }}
-          onClick={() => { if (!uploading) fileInputRef.current?.click(); }}
-        >
+      <div
+        className={`bg-zinc-900 border rounded-xl px-4 py-3 transition-colors ${dragOver ? 'border-cyan-500 bg-cyan-950/10' : 'border-zinc-700'}`}
+        onDragOver={e => { e.preventDefault(); if (!uploading) setDragOver(true); }}
+        onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragOver(false); }}
+        onDrop={e => { e.preventDefault(); setDragOver(false); if (!uploading) handleFiles(e.dataTransfer.files); }}
+      >
+        <div className="flex items-center gap-3">
+          <span className="text-xs font-semibold text-white flex items-center gap-1.5 shrink-0">
+            <span className="w-1.5 h-1.5 bg-blue-400 rounded-full"></span>
+            Documents
+          </span>
           {uploading ? (
-            <div className="flex flex-col items-center gap-2">
-              <svg className="animate-spin h-8 w-8 text-amber-400" viewBox="0 0 24 24" fill="none">
+            <div className="flex items-center gap-2 text-xs text-zinc-400">
+              <svg className="animate-spin h-3.5 w-3.5 text-amber-400 shrink-0" viewBox="0 0 24 24" fill="none">
                 <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                 <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
               </svg>
-              <p className="text-zinc-400 text-sm">Extracting text…</p>
+              Extracting…
             </div>
           ) : (
-            <>
-              <svg className="w-10 h-10 text-zinc-500 mx-auto mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <div className="flex items-center gap-2 text-xs text-zinc-500">
+              <svg className="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
               </svg>
-              <p className="text-zinc-300 font-medium">Drop PDF or Word files here</p>
-              <p className="text-zinc-500 text-sm mt-1">or click to browse &nbsp;·&nbsp; .pdf, .docx</p>
-            </>
+              <span>Upload PDF or Word files</span>
+            </div>
           )}
+          <button
+            onClick={() => { if (!uploading) fileInputRef.current?.click(); }}
+            disabled={uploading}
+            className="ml-auto text-xs bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-zinc-300 px-2.5 py-1 rounded-md transition-colors disabled:opacity-50 shrink-0"
+          >
+            Browse
+          </button>
           <input
             ref={fileInputRef}
             type="file"
@@ -244,8 +234,27 @@ export default function ClientHub({ data }: ClientHubProps) {
           />
         </div>
 
+        {docs.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 mt-2.5">
+            {docs.map(doc => (
+              <span key={doc.id} className="inline-flex items-center gap-1.5 bg-zinc-800 border border-zinc-700 text-zinc-300 text-xs rounded-full pl-2.5 pr-1.5 py-0.5">
+                <span className="truncate max-w-[180px]">{doc.filename}</span>
+                <button
+                  onClick={() => deleteDoc(doc.id)}
+                  className="text-zinc-500 hover:text-red-400 transition-colors shrink-0"
+                  title="Remove"
+                >
+                  <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
         {uploadError && (
-          <div className="mt-3 text-red-400 text-sm bg-red-950 border border-red-800 rounded-lg px-4 py-2.5">
+          <div className="mt-2 text-red-400 text-xs bg-red-950/50 border border-red-800 rounded-md px-3 py-1.5">
             {uploadError}
           </div>
         )}
@@ -308,50 +317,6 @@ export default function ClientHub({ data }: ClientHubProps) {
         )}
       </div>
 
-      {/* Document list */}
-      <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-6">
-        <h3 className="text-sm font-semibold text-white mb-4 flex items-center gap-2">
-          <span className="w-2 h-2 bg-green-400 rounded-full"></span>
-          {selectedAccount?.name ?? selectedAccountId}
-          <span className="text-zinc-500 font-normal text-xs ml-1">{docs.length} document{docs.length !== 1 ? 's' : ''}</span>
-        </h3>
-
-        {docs.length === 0 ? (
-          <p className="text-zinc-500 text-sm">
-            No documents uploaded yet. PDFs and Word docs you upload will be stored in your browser and automatically included as context in Neo Bot chats and Weekly Summaries for this account.
-          </p>
-        ) : (
-          <div className="space-y-2">
-            {docs.map(doc => (
-              <div key={doc.id} className="flex items-center justify-between bg-zinc-800 border border-zinc-700 rounded-lg px-4 py-3 gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-8 h-8 rounded-lg bg-zinc-700 flex items-center justify-center shrink-0">
-                    <svg className="w-4 h-4 text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
-                    </svg>
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-white text-sm font-medium truncate">{doc.filename}</p>
-                    <p className="text-zinc-500 text-xs">
-                      {new Date(doc.uploadedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
-                      &nbsp;·&nbsp;{Math.round(doc.text.length / 1000)}k chars extracted
-                    </p>
-                  </div>
-                </div>
-                <button
-                  onClick={() => deleteDoc(doc.id)}
-                  className="text-zinc-600 hover:text-red-400 transition-colors shrink-0"
-                  title="Delete document"
-                >
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                  </svg>
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
 
     </div>
   );

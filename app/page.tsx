@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Image from 'next/image';
 import { AppData, ThresholdSettings, DEFAULT_THRESHOLDS } from '@/lib/types';
 import LoadData from '@/components/LoadData';
 import TestTracker from '@/components/TestTracker';
@@ -53,9 +54,7 @@ export default function Home() {
           <div className="flex items-center justify-between h-14">
             {/* Logo */}
             <div className="flex items-center gap-3">
-              <div className="w-8 h-8 bg-gradient-to-br from-blue-500 to-violet-600 rounded-lg flex items-center justify-center text-white font-bold text-sm">
-                M
-              </div>
+              <Image src="/logo.png" alt="Morpheus" width={32} height={32} className="rounded-lg" />
               <div>
                 <span className="font-bold text-white text-lg tracking-tight">Morpheus</span>
               </div>

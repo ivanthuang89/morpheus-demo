@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Morpheus — Meta Paid Media Performance",
+  title: "morpheus — Meta Paid Media Performance",
   description: "Creative performance and test tracker for Meta paid media campaigns",
 };
 

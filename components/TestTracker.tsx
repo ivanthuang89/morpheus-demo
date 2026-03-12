@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { AdSetRow, OutcomeType, ThresholdSettings, AppData, ConceptRollup } from '@/lib/types';
 import { computeKPIs, computeOutcome, computeNextStep, rollupConcepts, outcomeColor, roasColor, cpaColor, formatCurrency, formatROAS, formatPercent } from '@/lib/utils';
 import KPICards from './KPICards';
@@ -49,6 +49,8 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
   const [adViewPreset, setAdViewPreset] = useState('last_14d');
   const [adViewLoading, setAdViewLoading] = useState(false);
   const [adViewError, setAdViewError] = useState('');
+  const [colWidths, setColWidths] = useState<Record<string, number>>({});
+  const resizeRef = useRef<{ col: string; startX: number; startW: number } | null>(null);
 
   const rows = data.current;
   const prevRows = data.previous;
@@ -139,6 +141,25 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
     }
   }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const startResize = useCallback((col: string, startX: number, startW: number) => {
+    resizeRef.current = { col, startX, startW };
+  }, []);
+
+  useEffect(() => {
+    const onMove = (e: MouseEvent) => {
+      if (!resizeRef.current) return;
+      const { col, startX, startW } = resizeRef.current;
+      setColWidths(prev => ({ ...prev, [col]: Math.max(40, startW + (e.clientX - startX)) }));
+    };
+    const onUp = () => { resizeRef.current = null; };
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+    return () => {
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+    };
+  }, []);
+
   const filteredAdRows = useMemo(() => {
     let filtered = adRows;
     if (search) {
@@ -167,14 +188,31 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
     return <span className="text-blue-400 ml-1">{sortDir === 'desc' ? '↓' : '↑'}</span>;
   };
 
-  const Th = ({ k, label, right }: { k: SortKey; label: string; right?: boolean }) => (
-    <th
-      onClick={() => handleSort(k)}
-      className={`px-3 py-3 text-xs font-semibold text-zinc-400 uppercase tracking-wide cursor-pointer hover:text-white transition-colors whitespace-nowrap ${right ? 'text-right' : 'text-left'}`}
-    >
-      {label}<SortIcon k={k} />
-    </th>
-  );
+  const DEFAULT_WIDTHS: Record<string, number> = {
+    _thumb: 48, adSetName: 220, funnel: 80, format: 80, spend: 100, revenue: 100,
+    purchases: 72, roas: 80, cpa: 100, ctr: 70, outcome: 140, nextStep: 180,
+    concept: 220, adSetCount: 72, totalSpend: 100, totalRevenue: 100,
+    totalPurchases: 72, avgCtr: 70,
+    adName: 220, campaignName: 180, impressions: 90, clicks: 80,
+  };
+  const cw = (key: string) => colWidths[key] ?? DEFAULT_WIDTHS[key] ?? 100;
+
+  const Th = ({ k, label, right }: { k: SortKey; label: string; right?: boolean }) => {
+    const w = cw(String(k));
+    return (
+      <th
+        onClick={() => handleSort(k)}
+        style={{ width: w }}
+        className={`relative px-3 py-3 text-xs font-semibold text-zinc-400 uppercase tracking-wide cursor-pointer hover:text-white transition-colors whitespace-nowrap select-none ${right ? 'text-right' : 'text-left'}`}
+      >
+        {label}<SortIcon k={k} />
+        <div
+          className="absolute inset-y-0 right-0 w-1 cursor-col-resize hover:bg-blue-400/50 transition-colors z-10"
+          onMouseDown={e => { e.stopPropagation(); e.preventDefault(); startResize(String(k), e.clientX, w); }}
+        />
+      </th>
+    );
+  };
 
   if (liveRows.length === 0) {
     return (
@@ -300,7 +338,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
                 <p className="text-xs">Try a different date preset or refresh.</p>
               </div>
             ) : (
-              <table className="w-full text-sm animate-fade-in">
+              <table className="text-sm animate-fade-in" style={{ tableLayout: 'fixed', width: 'max-content', minWidth: '100%' }}>
                 <thead className="bg-zinc-800/50 border-b border-zinc-700">
                   <tr>
                     <Th k="adName" label="Ad Name" />
@@ -349,10 +387,12 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
                 <p className="text-xs">Try adjusting the search or filter options.</p>
               </div>
             ) : (
-            <table className="w-full text-sm animate-fade-in">
+            <table className="text-sm animate-fade-in" style={{ tableLayout: 'fixed', width: 'max-content', minWidth: '100%' }}>
               <thead className="bg-zinc-800/50 border-b border-zinc-700">
                 <tr>
-                  <th className="px-3 py-3 w-12"></th>
+                  <th style={{ width: cw('_thumb') }} className="relative px-3 py-3">
+                    <div className="absolute inset-y-0 right-0 w-1 cursor-col-resize hover:bg-blue-400/50 transition-colors z-10" onMouseDown={e => { e.stopPropagation(); e.preventDefault(); startResize('_thumb', e.clientX, cw('_thumb')); }} />
+                  </th>
                   <Th k="adSetName" label="Ad Set Name" />
                   <Th k="funnel" label="Funnel" />
                   <Th k="format" label="Format" />
@@ -363,7 +403,10 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
                   <Th k="cpa" label="CPA" right />
                   <Th k="ctr" label="CTR" right />
                   <Th k="outcome" label="Outcome" />
-                  <th className="px-3 py-3 text-left text-xs font-semibold text-zinc-400 uppercase tracking-wide">Next Step</th>
+                  <th style={{ width: cw('nextStep') }} className="relative px-3 py-3 text-left text-xs font-semibold text-zinc-400 uppercase tracking-wide select-none">
+                    Next Step
+                    <div className="absolute inset-y-0 right-0 w-1 cursor-col-resize hover:bg-blue-400/50 transition-colors z-10" onMouseDown={e => { e.stopPropagation(); e.preventDefault(); startResize('nextStep', e.clientX, cw('nextStep')); }} />
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800">
@@ -427,7 +470,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
                 <p className="text-xs">Try adjusting the search or filter options.</p>
               </div>
             ) : (
-            <table className="w-full text-sm animate-fade-in">
+            <table className="text-sm animate-fade-in" style={{ tableLayout: 'fixed', width: 'max-content', minWidth: '100%' }}>
               <thead className="bg-zinc-800/50 border-b border-zinc-700">
                 <tr>
                   <Th k="concept" label="Concept" />
@@ -441,7 +484,10 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
                   <Th k="cpa" label="CPA" right />
                   <Th k="avgCtr" label="CTR" right />
                   <Th k="outcome" label="Outcome" />
-                  <th className="px-3 py-3 text-left text-xs font-semibold text-zinc-400 uppercase tracking-wide">Next Step</th>
+                  <th style={{ width: cw('nextStep') }} className="relative px-3 py-3 text-left text-xs font-semibold text-zinc-400 uppercase tracking-wide select-none">
+                    Next Step
+                    <div className="absolute inset-y-0 right-0 w-1 cursor-col-resize hover:bg-blue-400/50 transition-colors z-10" onMouseDown={e => { e.stopPropagation(); e.preventDefault(); startResize('nextStep', e.clientX, cw('nextStep')); }} />
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800">

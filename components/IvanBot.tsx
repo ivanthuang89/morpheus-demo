@@ -218,6 +218,7 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeAgentIdRef = useRef<AgentId>('vad');
   const messagesRef = useRef<Message[]>([]);
+  const suppressScrollRef = useRef(false);
 
   const rows = data.current;
   const agent = AGENTS.find(a => a.id === activeAgentId)!;
@@ -226,8 +227,9 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
   useEffect(() => { activeAgentIdRef.current = activeAgentId; }, [activeAgentId]);
   useEffect(() => { messagesRef.current = messages; }, [messages]);
 
-  // Scroll to bottom on new messages or stream updates
+  // Scroll to bottom only when a message is sent/received, not on agent switch
   useEffect(() => {
+    if (suppressScrollRef.current) return;
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, streaming]);
 
@@ -250,9 +252,10 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
     setError('');
     setStreaming(false);
     setSavedIds(new Set());
+    suppressScrollRef.current = true;
     setActiveAgentId(id);
-    // Scroll to bottom after state settles
-    setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'instant' as ScrollBehavior }), 50);
+    // Clear the suppression flag after the render cycle completes
+    setTimeout(() => { suppressScrollRef.current = false; }, 100);
   };
 
   const saveLearning = (text: string, idx: number) => {

@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
+import { AD_ACCOUNTS } from '@/lib/accounts';
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
@@ -115,7 +116,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const { adSets, thresholds, messages, systemPrompt: systemPromptOverride, systemPersona, clientContext } = await req.json();
+    const { adSets, thresholds, messages, systemPrompt: systemPromptOverride, systemPersona, clientContext, accountId } = await req.json();
 
     if (!adSets || !Array.isArray(adSets)) {
       return new Response(JSON.stringify({ error: 'Invalid data' }), {
@@ -124,8 +125,22 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    // Build close date context
+    let closeDateContext = '';
+    if (accountId) {
+      const account = AD_ACCOUNTS.find(a => a.id === accountId);
+      if (account?.closeDate) {
+        const today = new Date(); today.setHours(0, 0, 0, 0);
+        const close = new Date(account.closeDate + 'T00:00:00');
+        const days = Math.ceil((close.getTime() - today.getTime()) / 86400000);
+        closeDateContext = days >= 0
+          ? `\n\nCampaign close date: ${account.closeDate} (${days} days remaining)`
+          : `\n\nCampaign close date: ${account.closeDate} (campaign has closed)`;
+      }
+    }
+
     const basePrompt = systemPromptOverride ?? buildSystemPrompt(adSets, thresholds, systemPersona);
-    const systemPrompt = clientContext ? `${basePrompt}${clientContext}` : basePrompt;
+    const systemPrompt = [basePrompt, closeDateContext, clientContext].filter(Boolean).join('');
 
     const stream = await client.messages.stream({
       model: 'claude-sonnet-4-20250514',

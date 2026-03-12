@@ -307,6 +307,7 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
           messages: nextMessages,
           systemPersona: agent.persona,
           clientContext: getClientContext(data.accountId),
+          accountId: data.accountId,
         }),
       });
 

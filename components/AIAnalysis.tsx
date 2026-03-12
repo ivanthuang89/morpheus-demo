@@ -331,6 +331,7 @@ ${dataBlock}`;
           thresholds,
           systemPrompt,
           clientContext: getClientContext(accountId),
+          accountId,
           messages: [{ role: 'user', content: userPrompt }],
         }),
       });

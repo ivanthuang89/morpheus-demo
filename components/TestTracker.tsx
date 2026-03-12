@@ -357,6 +357,32 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
           {AD_ACCOUNTS.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
         </select>
 
+        {/* Close date countdown */}
+        {(() => {
+          const account = AD_ACCOUNTS.find(a => a.id === selectedAccountId);
+          if (!account?.closeDate) return null;
+          const today = new Date(); today.setHours(0, 0, 0, 0);
+          const close = new Date(account.closeDate + 'T00:00:00');
+          const days = Math.ceil((close.getTime() - today.getTime()) / 86400000);
+          if (days < 0) {
+            return (
+              <span className="flex items-center gap-1.5 text-xs text-zinc-500 bg-zinc-800 border border-zinc-700 rounded-full px-3 py-1">
+                ⏱ Closed
+              </span>
+            );
+          }
+          const color = days <= 3
+            ? 'text-red-300 bg-red-950/50 border-red-700'
+            : days <= 7
+            ? 'text-amber-300 bg-amber-950/50 border-amber-700'
+            : 'text-cyan-300 bg-cyan-950/50 border-cyan-700';
+          return (
+            <span className={`flex items-center gap-1.5 text-xs font-medium border rounded-full px-3 py-1 ${color}`}>
+              ⏱ Close Date — {days}d
+            </span>
+          );
+        })()}
+
         {/* Date range buttons */}
         <div className="flex bg-zinc-800 rounded-lg p-0.5 gap-0.5">
           {(['last_7d', 'last_14d', 'last_30d', 'custom'] as const).map(type => (

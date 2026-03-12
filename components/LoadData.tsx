@@ -4,6 +4,7 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 import { AppData, DateRange } from '@/lib/types';
 import { parseCSVOrTSV, parseAPIResponse } from '@/lib/parseData';
 import { DEFAULT_THRESHOLDS, ThresholdSettings } from '@/lib/types';
+import { AD_ACCOUNTS } from '@/lib/accounts';
 
 interface LoadDataProps {
   onDataLoaded: (data: AppData) => void;
@@ -12,6 +13,7 @@ interface LoadDataProps {
 
 export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
   const [apiUrl, setApiUrl] = useState('/api/meta');
+  const [selectedAccountId, setSelectedAccountId] = useState(AD_ACCOUNTS[0].id);
   const [dateRange, setDateRange] = useState<DateRange>({ type: 'last_7d' });
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
@@ -72,6 +74,7 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
 
     try {
       const params = new URLSearchParams();
+      params.set('account_id', selectedAccountId);
       if (dateRange.type === 'custom' && customStart && customEnd) {
         params.set('since', customStart);
         params.set('until', customEnd);
@@ -99,7 +102,7 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
     } finally {
       setLoading(false);
     }
-  }, [apiUrl, dateRange, customStart, customEnd, thresholds, onDataLoaded]);
+  }, [apiUrl, selectedAccountId, dateRange, customStart, customEnd, thresholds, onDataLoaded]);
 
   // Keep ref in sync so the auto-refresh interval always calls the latest version
   useEffect(() => { fetchFromAPIRef.current = fetchFromAPI; }, [fetchFromAPI]);
@@ -142,6 +145,21 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
               placeholder="/api/meta"
               className="w-full bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
             />
+          </div>
+
+          <div>
+            <label htmlFor="account-select" className="block text-sm text-zinc-400 mb-1.5">Ad Account</label>
+            <select
+              id="account-select"
+              name="account-select"
+              value={selectedAccountId}
+              onChange={e => setSelectedAccountId(e.target.value)}
+              className="w-full bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 cursor-pointer"
+            >
+              {AD_ACCOUNTS.map(account => (
+                <option key={account.id} value={account.id}>{account.name}</option>
+              ))}
+            </select>
           </div>
 
           <div>

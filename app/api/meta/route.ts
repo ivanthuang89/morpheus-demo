@@ -96,7 +96,9 @@ export async function GET(req: NextRequest) {
       }));
     }
 
-    const accountId = adAccountId.startsWith('act_') ? adAccountId : `act_${adAccountId}`;
+    // Use account_id from query param if provided, fall back to env var
+    const rawAccountId = incoming.get('account_id') || adAccountId;
+    const accountId = rawAccountId.startsWith('act_') ? rawAccountId : `act_${rawAccountId}`;
     const allRows: ReturnType<typeof transformRow>[] = [];
 
     // Fetch all pages

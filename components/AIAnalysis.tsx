@@ -120,8 +120,19 @@ function WeeklySummaryPanel({ rows, thresholds }: { rows: AdSetRow[]; thresholds
     setLoading(true);
     abortRef.current = new AbortController();
 
-    const prompt =
-      'Write a 3-5 bullet client-ready weekly summary of this ad account. Cover: (1) what is working and should scale, (2) what is underperforming and should be paused or fixed, (3) what to prioritize next week. Be concise and actionable. Use plain language suitable for a client report. Start each bullet with •.';
+    const top20 = [...rows]
+      .sort((a, b) => b.spend - a.spend)
+      .slice(0, 20);
+
+    const dataBlock = top20.map(r =>
+      `${r.adSetName} (${r.campaignName}): spend $${r.spend.toFixed(0)}, revenue $${r.revenue.toFixed(0)}, ROAS ${r.roas.toFixed(2)}x, ${r.purchases} purchases, CPA ${r.cpa > 0 ? '$' + r.cpa.toFixed(0) : 'N/A'}, outcome: ${r.outcome}`
+    ).join('\n');
+
+    const systemPrompt =
+      'You are a senior strategist at a premium media agency writing a weekly performance update for an executive client. Your tone is confident, clear, and consultative — like a trusted advisor, not a data analyst. No bullet symbols, no markdown, no technical jargon. Write in short paragraphs. Tell a story.';
+
+    const userPrompt =
+      `Based on this week's Meta Ads performance data, write a 3-4 paragraph executive summary for our client. Cover: (1) overall performance narrative and what the data is telling us, (2) what's working and why, (3) what isn't working and why, (4) what we recommend doing next week and why. Be specific but speak in business outcomes, not media metrics.\n\nData:\n${dataBlock}`;
 
     try {
       const res = await fetch('/api/analyze', {
@@ -131,7 +142,8 @@ function WeeklySummaryPanel({ rows, thresholds }: { rows: AdSetRow[]; thresholds
         body: JSON.stringify({
           adSets: rows,
           thresholds,
-          messages: [{ role: 'user', content: prompt }],
+          systemPrompt,
+          messages: [{ role: 'user', content: userPrompt }],
         }),
       });
 

@@ -4,24 +4,14 @@ import { useState } from 'react';
 import Image from 'next/image';
 import { Bot, BookOpen } from 'lucide-react';
 import { AppData, ThresholdSettings, DEFAULT_THRESHOLDS } from '@/lib/types';
-import LoadData from '@/components/LoadData';
 import TestTracker from '@/components/TestTracker';
 import AIAnalysis from '@/components/AIAnalysis';
 import IvanBot from '@/components/IvanBot';
 import ClientHub from '@/components/ClientHub';
 
-type Tab = 'load' | 'tracker' | 'analysis' | 'ivanbot' | 'clienthub';
+type Tab = 'tracker' | 'analysis' | 'ivanbot' | 'clienthub';
 
 const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
-  {
-    id: 'load',
-    label: 'Load Data',
-    icon: (
-      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
-      </svg>
-    ),
-  },
   {
     id: 'tracker',
     label: 'Ads Tracker',
@@ -53,7 +43,7 @@ const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
 ];
 
 export default function Home() {
-  const [activeTab, setActiveTab] = useState<Tab>('load');
+  const [activeTab, setActiveTab] = useState<Tab>('tracker');
   const [appData, setAppData] = useState<AppData>({ current: [] });
   const [thresholds, setThresholds] = useState<ThresholdSettings>(DEFAULT_THRESHOLDS);
 
@@ -121,17 +111,12 @@ export default function Home() {
 
       {/* Main Content */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
-        {activeTab === 'load' && (
-          <LoadData
-            onDataLoaded={setAppData}
-            thresholds={thresholds}
-          />
-        )}
         {activeTab === 'tracker' && (
           <TestTracker
             data={appData}
             thresholds={thresholds}
             onThresholdsChange={setThresholds}
+            onDataLoaded={setAppData}
           />
         )}
         {activeTab === 'analysis' && (

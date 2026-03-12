@@ -1,8 +1,10 @@
 'use client';
 
-import { useState, useMemo, useEffect, useCallback } from 'react';
-import { AdSetRow, OutcomeType, ThresholdSettings, AppData, ConceptRollup } from '@/lib/types';
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import { AdSetRow, OutcomeType, ThresholdSettings, AppData, ConceptRollup, DateRange } from '@/lib/types';
 import { computeKPIs, computeOutcome, computeNextStep, rollupConcepts, outcomeColor, roasColor, cpaColor, formatCurrency, formatROAS, formatPercent } from '@/lib/utils';
+import { parseAPIResponse } from '@/lib/parseData';
+import { AD_ACCOUNTS } from '@/lib/accounts';
 import KPICards from './KPICards';
 import ThresholdSettingsPanel from './ThresholdSettings';
 
@@ -10,6 +12,7 @@ interface TestTrackerProps {
   data: AppData;
   thresholds: ThresholdSettings;
   onThresholdsChange: (t: ThresholdSettings) => void;
+  onDataLoaded: (data: AppData) => void;
 }
 
 interface AdRow {
@@ -37,7 +40,20 @@ const OUTCOME_OPTIONS: OutcomeType[] = [
   'Average / Needs Data',
 ];
 
-export default function TestTracker({ data, thresholds, onThresholdsChange }: TestTrackerProps) {
+export default function TestTracker({ data, thresholds, onThresholdsChange, onDataLoaded }: TestTrackerProps) {
+  // ── Toolbar / fetch state ────────────────────────────────────────────────
+  const [selectedAccountId, setSelectedAccountId] = useState(data.accountId ?? AD_ACCOUNTS[0].id);
+  const [dateRange, setDateRange] = useState<DateRange>({ type: 'last_30d' });
+  const [customStart, setCustomStart] = useState('');
+  const [customEnd, setCustomEnd] = useState('');
+  const [fetchLoading, setFetchLoading] = useState(false);
+  const [fetchError, setFetchError] = useState('');
+  const [toastVisible, setToastVisible] = useState(false);
+  const [toastMsg, setToastMsg] = useState('');
+  const [lastFetched, setLastFetched] = useState<Date | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // ── Table state ──────────────────────────────────────────────────────────
   const [view, setView] = useState<ViewMode>('adset');
   const [filterFunnel, setFilterFunnel] = useState<string>('All');
   const [filterFormat, setFilterFormat] = useState<string>('All');
@@ -139,6 +155,64 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
     }
   }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // ── Main data fetch ──────────────────────────────────────────────────────
+
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    setToastVisible(true);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToastVisible(false), 3000);
+  }, []);
+
+  const fetchData = useCallback(async (accountId: string, range: DateRange, start: string, end: string) => {
+    setFetchLoading(true);
+    setFetchError('');
+    try {
+      const params = new URLSearchParams();
+      params.set('account_id', accountId);
+      if (range.type === 'custom' && start && end) {
+        params.set('since', start);
+        params.set('until', end);
+      } else {
+        params.set('date_preset', range.type);
+      }
+      const res = await fetch(`/api/meta?${params.toString()}`);
+      if (!res.ok) throw new Error(`API returned ${res.status}: ${res.statusText}`);
+      const json = await res.json();
+      const rows = parseAPIResponse(json, thresholds);
+      if (rows.length === 0) {
+        setFetchError('No ad sets returned for this account and date range.');
+      } else {
+        const account = AD_ACCOUNTS.find(a => a.id === accountId);
+        const dateLabel =
+          range.type === 'last_7d'  ? 'the last 7 days' :
+          range.type === 'last_14d' ? 'the last 14 days' :
+          range.type === 'last_30d' ? 'the last 30 days' :
+          (start && end) ? `${start} to ${end}` : 'the selected period';
+        onDataLoaded({
+          current: rows,
+          loadedAt: new Date().toISOString(),
+          source: 'api',
+          accountName: account?.name,
+          accountId,
+          dateLabel,
+        });
+        setLastFetched(new Date());
+        showToast(`Loaded ${rows.length} ad sets.`);
+      }
+    } catch (err) {
+      setFetchError(err instanceof Error ? err.message : 'Failed to fetch data');
+    } finally {
+      setFetchLoading(false);
+    }
+  }, [thresholds, onDataLoaded, showToast]);
+
+  // Auto-fetch on mount and when account or date range changes
+  useEffect(() => {
+    if (dateRange.type === 'custom' && (!customStart || !customEnd)) return;
+    fetchData(selectedAccountId, dateRange, customStart, customEnd);
+  }, [selectedAccountId, dateRange.type, customStart, customEnd]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const filteredAdRows = useMemo(() => {
     let filtered = adRows;
     if (search) {
@@ -176,20 +250,138 @@ export default function TestTracker({ data, thresholds, onThresholdsChange }: Te
     </th>
   );
 
-  if (liveRows.length === 0) {
+  const toolbar = (
+    <>
+      {/* Toast */}
+      <div className={`fixed top-6 left-1/2 -translate-x-1/2 z-[9999] transition-all duration-300 ${toastVisible ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-2 pointer-events-none'}`}>
+        <div className="flex items-center gap-2 bg-zinc-800 border border-green-600 text-green-300 text-sm font-medium px-4 py-2.5 rounded-xl shadow-xl">
+          <svg className="w-4 h-4 text-green-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+          </svg>
+          {toastMsg}
+        </div>
+      </div>
+
+      {/* Toolbar */}
+      <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-4 py-3 flex flex-wrap items-center gap-3">
+        {/* Account selector */}
+        <select
+          value={selectedAccountId}
+          onChange={e => setSelectedAccountId(e.target.value)}
+          className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-1.5 text-white text-sm focus:outline-none focus:border-cyan-400 cursor-pointer"
+        >
+          {AD_ACCOUNTS.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+        </select>
+
+        {/* Date range buttons */}
+        <div className="flex bg-zinc-800 rounded-lg p-0.5 gap-0.5">
+          {(['last_7d', 'last_14d', 'last_30d', 'custom'] as const).map(type => (
+            <button
+              key={type}
+              onMouseDown={e => e.preventDefault()}
+              onClick={() => setDateRange({ type })}
+              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                dateRange.type === type ? 'bg-cyan-700/50 text-cyan-300 border border-cyan-700' : 'text-zinc-400 hover:text-white'
+              }`}
+            >
+              {type === 'last_7d' ? '7d' : type === 'last_14d' ? '14d' : type === 'last_30d' ? '30d' : 'Custom'}
+            </button>
+          ))}
+        </div>
+
+        {/* Custom date inputs */}
+        {dateRange.type === 'custom' && (
+          <div className="flex items-center gap-2">
+            <input type="date" value={customStart} onChange={e => setCustomStart(e.target.value)}
+              className="bg-zinc-800 border border-zinc-700 rounded-lg px-2 py-1.5 text-white text-xs focus:outline-none focus:border-cyan-400"
+              style={{ colorScheme: 'dark' }} />
+            <span className="text-zinc-500 text-xs">→</span>
+            <input type="date" value={customEnd} onChange={e => setCustomEnd(e.target.value)}
+              className="bg-zinc-800 border border-zinc-700 rounded-lg px-2 py-1.5 text-white text-xs focus:outline-none focus:border-cyan-400"
+              style={{ colorScheme: 'dark' }} />
+          </div>
+        )}
+
+        {/* Spacer */}
+        <div className="flex-1" />
+
+        {/* Status */}
+        {rows.length > 0 && !fetchLoading && (
+          <div className="flex items-center gap-1.5 text-sm">
+            <div className="w-2 h-2 bg-green-400 rounded-full animate-pulse" />
+            <span className="text-zinc-400 text-xs">{rows.length} ad sets</span>
+            {lastFetched && (
+              <span className="text-zinc-600 text-xs hidden sm:inline">· {lastFetched.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+            )}
+          </div>
+        )}
+        {fetchLoading && (
+          <span className="text-xs text-zinc-500">Fetching…</span>
+        )}
+
+        {/* Refresh button */}
+        <button
+          onMouseDown={e => e.preventDefault()}
+          onClick={() => fetchData(selectedAccountId, dateRange, customStart, customEnd)}
+          disabled={fetchLoading || (dateRange.type === 'custom' && (!customStart || !customEnd))}
+          title="Refresh data"
+          className="p-1.5 rounded-lg text-zinc-500 hover:text-zinc-200 hover:bg-zinc-700 disabled:opacity-40 transition-colors"
+        >
+          <svg className={`w-4 h-4 ${fetchLoading ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+        </button>
+      </div>
+
+      {/* Fetch error */}
+      {fetchError && (
+        <div className="bg-red-950 border border-red-700 rounded-xl px-4 py-3 text-red-300 text-sm">
+          {fetchError}
+        </div>
+      )}
+    </>
+  );
+
+  if (fetchLoading && liveRows.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 text-zinc-500">
-        <svg className="w-16 h-16 mb-4 opacity-30" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-        </svg>
-        <p className="text-lg font-medium">No data loaded</p>
-        <p className="text-sm mt-1">Load data from the Load Data tab to see your ad set performance.</p>
+      <div className="space-y-5">
+        {toolbar}
+        <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-8">
+          <div className="space-y-3">
+            {Array.from({ length: 8 }).map((_, i) => (
+              <div key={i} className="flex gap-3 items-center py-1">
+                <div className="skeleton h-4 flex-[3]" />
+                <div className="skeleton h-4 flex-[2]" />
+                <div className="skeleton h-4 w-16" />
+                <div className="skeleton h-4 w-16" />
+                <div className="skeleton h-4 w-12" />
+                <div className="skeleton h-4 w-20" />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!fetchLoading && liveRows.length === 0) {
+    return (
+      <div className="space-y-5">
+        {toolbar}
+        <div className="flex flex-col items-center justify-center py-20 text-zinc-500">
+          <svg className="w-16 h-16 mb-4 opacity-30" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+          </svg>
+          <p className="text-lg font-medium">No data found</p>
+          <p className="text-sm mt-1">Try a different account or date range.</p>
+        </div>
       </div>
     );
   }
 
   return (
     <div className="space-y-5">
+      {toolbar}
       {/* KPI Cards */}
       <KPICards current={currentKPIs} previous={previousKPIs} />
 

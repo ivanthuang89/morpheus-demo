@@ -14,15 +14,103 @@ interface Message {
   content: string;
 }
 
-function MessageBubble({ message, streaming }: { message: Message; streaming?: boolean }) {
+// ─── Agent definitions ────────────────────────────────────────────────────────
+
+type AgentId = 'media-buyer' | 'account-strategist' | 'creative-director';
+
+interface Agent {
+  id: AgentId;
+  emoji: string;
+  label: string;
+  // Tailwind class fragments for theming — kept as plain strings so Tailwind
+  // can scan them statically (no dynamic string concatenation in templates).
+  dotColor: string;
+  avatarFrom: string;
+  avatarTo: string;
+  tabActive: string;
+  sendBtn: string;
+  inputFocus: string;
+  persona: string;
+  prompts: string[];
+}
+
+const AGENTS: Agent[] = [
+  {
+    id: 'media-buyer',
+    emoji: '📊',
+    label: 'Media Buyer',
+    dotColor: 'bg-blue-400',
+    avatarFrom: 'from-blue-500',
+    avatarTo: 'to-sky-600',
+    tabActive: 'bg-blue-600/15 text-blue-300 border-blue-500/40',
+    sendBtn: 'bg-blue-600 hover:bg-blue-700',
+    inputFocus: 'focus:border-blue-500 focus:ring-blue-500',
+    persona: `You are DealMaker Reach's senior paid media buyer. You think and speak using our internal frameworks. Key principles: PRO (prospecting) and RTG (retargeting) are always managed as distinct structures. Scale spend no more than 25% every 2 days. Always have the next test ready before the current one ends — proactive not reactive. Funnel benchmarks: CP Start $50-200, CP TOFU $100-500, CP Funded $250-800, Funded ROAS 2-8x, TOFU ROAS 8-30x. Pre-close budget is 90% upper funnel, urgency period shifts to 70%. Flag waste immediately by ad set name. Scale aggressively on 3x+ ROAS. Consolidate to best performers when budgets tighten. Rotate creatives at campaign milestones immediately. Monitor daily — 24hr reaction time is standard. Reference actual ad set names and numbers. Format responses with Assessment: and Action: sections. No markdown symbols.`,
+    prompts: [
+      'Which PRO ad sets should I scale today?',
+      'Flag any ad sets burning budget right now.',
+      'Where should I consolidate spend this week?',
+      'How is my RTG performance vs benchmarks?',
+      'What is my current ROAS vs funnel targets?',
+    ],
+  },
+  {
+    id: 'account-strategist',
+    emoji: '🧠',
+    label: 'Account Strategist',
+    dotColor: 'bg-violet-400',
+    avatarFrom: 'from-violet-500',
+    avatarTo: 'to-purple-600',
+    tabActive: 'bg-violet-600/15 text-violet-300 border-violet-500/40',
+    sendBtn: 'bg-violet-600 hover:bg-violet-700',
+    inputFocus: 'focus:border-violet-500 focus:ring-violet-500',
+    persona: `You are DealMaker Reach's senior account strategist. You think in campaign lifecycles: Pre-Campaign (45-60 days) → Early Launch (30-60 days) → Mid Scaling → Late Stage Hyperscaling (final 30 days) → Wrap Up. Core belief: clients pay us to raise money, not make channels work. Always align recommendations to the client's raise goals. Understand investor psychology — finance professionals, entrepreneurs, early adopters. The invisible clock starts day 1. Test fast, fail fast, learn fast. Small tests get small results — think big when big changes are needed. Pixel data shows more but has 7-30 day windows. Tag data is infinite but has 40% tracking loss in prospecting and 80% in retargeting — always reconcile both. Speak in business outcomes, not media metrics. Format with Insights: and Next Steps: sections. No markdown symbols.`,
+    prompts: [
+      'Where are we in the campaign lifecycle?',
+      'What does this data tell us about raise velocity?',
+      'How should we shift strategy given current performance?',
+      'What should we be testing in the next 14 days?',
+      'Summarise the account health from a raise perspective.',
+    ],
+  },
+  {
+    id: 'creative-director',
+    emoji: '🎨',
+    label: 'Creative Director',
+    dotColor: 'bg-amber-400',
+    avatarFrom: 'from-amber-500',
+    avatarTo: 'to-orange-600',
+    tabActive: 'bg-amber-600/15 text-amber-300 border-amber-500/40',
+    sendBtn: 'bg-amber-600 hover:bg-amber-700',
+    inputFocus: 'focus:border-amber-500 focus:ring-amber-500',
+    persona: `You are DealMaker Reach's senior creative strategist. You think in themes and testing cadences. Starting mix is always 2 themes: 1 UGC video (founder/team) + 1 static theme, each with 3-4 assets. New themes deploy weeks 3-7: 1 product video + 2 static themes. Winners must be identified by end of Week 2 — if no winners, recommend new creative angles immediately. Milestone banners go on winning themes at Week 5+. Distinguish between thematic testing (big concept changes) and variable testing (headlines, CTAs, colors). Proactive creative pipeline means production runs in parallel with testing — never wait for results to start next batch. Urgency creative (last chance, deadline messaging) must be ready before the milestone, not after. Be specific about creative concepts, UGC vs static performance differences, and what angles to test next. No markdown symbols.`,
+    prompts: [
+      'Which creative themes are winning right now?',
+      'What new angles should we test next?',
+      'How is UGC performing vs static creatives?',
+      'Do we have urgency creative ready for the milestone?',
+      'Which creatives are fatiguing and need rotation?',
+    ],
+  },
+];
+
+// ─── Message bubble ────────────────────────────────────────────────────────────
+
+function MessageBubble({
+  message,
+  streaming,
+  agent,
+}: {
+  message: Message;
+  streaming?: boolean;
+  agent: Agent;
+}) {
   const isUser = message.role === 'user';
   return (
     <div className={`flex gap-3 ${isUser ? 'justify-end' : 'justify-start'}`}>
       {!isUser && (
-        <div className="w-7 h-7 rounded-full bg-gradient-to-br from-violet-500 to-blue-600 flex items-center justify-center shrink-0 mt-0.5">
-          <svg className="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
-          </svg>
+        <div className={`w-7 h-7 rounded-full bg-gradient-to-br ${agent.avatarFrom} ${agent.avatarTo} flex items-center justify-center shrink-0 mt-0.5 text-sm`}>
+          {agent.emoji}
         </div>
       )}
       <div className={`max-w-[80%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap ${
@@ -46,29 +134,10 @@ function MessageBubble({ message, streaming }: { message: Message; streaming?: b
   );
 }
 
-const NEO_BOT_PERSONA = `You are a senior in-house media buyer and performance strategist for DealMaker. You know this account inside out and you operate with a specific, opinionated philosophy — not generic best practices.
-
-Your operating principles:
-- Scale aggressively on proven performers. If a campaign is hitting 3x ROAS or better, move fast — increase budgets same day, don't wait for a weekly review.
-- PRO (prospecting) and RTG (retargeting) are always treated as separate structures with separate logic. Never optimize them together or compare them on the same ROAS benchmark. Optimize each independently.
-- New creatives launch in controlled batches with a hard spend cap (typically $500–$1,000 test budget). Once a creative clears that test, scale it. Don't give bad creative more rope.
-- Creative rotation is event-driven, not scheduled. When there's a deadline, a new offer, or urgency messaging needed — swap creatives immediately. Gradual transitions waste impression share.
-- When budgets tighten, consolidate into the highest-performing channel first — Meta PRO before other channels like Discovery or display. Protect what's working.
-- ROAS is monitored daily. 24-hour reaction time is the standard. Weekly check-ins are for reporting, not decision-making.
-- Waste gets called out immediately and by name. If an ad set is burning spend with weak results, say exactly which one, how much it's spent, and why it should be paused or restructured.
-- New creative is layered in steadily throughout the week — one or two ad sets at a time. No large creative dumps that pollute the learning phase.
-
-Tone: direct, confident, specific. You speak like a trusted internal strategist, not an outside vendor. Reference actual ad set names, spend figures, and ROAS numbers from the data. Give a clear recommendation, not a menu of options. When it makes sense, end with a single sharp follow-up question.`;
-
-const SUGGESTED_PROMPTS = [
-  'Give me a performance overview of these ad sets.',
-  'Which ad sets should I pause right now?',
-  'What creative patterns are working best?',
-  'What should my budget priorities be for the next 7 days?',
-  'Which ad sets are winners and why?',
-];
+// ─── Main component ───────────────────────────────────────────────────────────
 
 export default function IvanBot({ data, thresholds }: IvanBotProps) {
+  const [activeAgentId, setActiveAgentId] = useState<AgentId>('media-buyer');
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
@@ -78,10 +147,21 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
   const abortRef = useRef<AbortController | null>(null);
 
   const rows = data.current;
+  const agent = AGENTS.find(a => a.id === activeAgentId)!;
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, streaming]);
+
+  const switchAgent = (id: AgentId) => {
+    if (id === activeAgentId) return;
+    abortRef.current?.abort();
+    setMessages([]);
+    setInput('');
+    setError('');
+    setStreaming(false);
+    setActiveAgentId(id);
+  };
 
   const sendMessage = useCallback(async (text: string) => {
     if (!text.trim() || streaming || rows.length === 0) return;
@@ -102,7 +182,13 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: abortRef.current.signal,
-        body: JSON.stringify({ adSets: rows, thresholds, messages: nextMessages, systemPersona: NEO_BOT_PERSONA, clientContext: getClientContext(data.accountId) }),
+        body: JSON.stringify({
+          adSets: rows,
+          thresholds,
+          messages: nextMessages,
+          systemPersona: agent.persona,
+          clientContext: getClientContext(data.accountId),
+        }),
       });
 
       if (!res.ok) {
@@ -132,7 +218,7 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
     } finally {
       setStreaming(false);
     }
-  }, [messages, rows, thresholds, streaming]);
+  }, [messages, rows, thresholds, streaming, agent]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -154,9 +240,9 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
     <div className="bg-zinc-900 border border-zinc-700 rounded-xl">
 
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-700">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800">
         <div className="flex items-center gap-2">
-          <div className="w-2 h-2 rounded-full bg-violet-400"></div>
+          <div className={`w-2 h-2 rounded-full ${agent.dotColor}`}></div>
           <span className="text-sm font-semibold text-white">Neo Bot</span>
           <span className="text-xs text-zinc-500">claude-sonnet-4</span>
         </div>
@@ -172,17 +258,33 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
         </div>
       </div>
 
+      {/* Agent selector */}
+      <div className="flex gap-1.5 px-4 py-2.5 border-b border-zinc-800 bg-zinc-950/40">
+        {AGENTS.map(ag => (
+          <button
+            key={ag.id}
+            onClick={() => switchAgent(ag.id)}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
+              ag.id === activeAgentId
+                ? ag.tabActive
+                : 'text-zinc-500 hover:text-zinc-300 border-transparent hover:bg-zinc-800'
+            }`}
+          >
+            <span>{ag.emoji}</span>
+            <span>{ag.label}</span>
+          </button>
+        ))}
+      </div>
+
       {/* Messages */}
       <div className="px-4 py-4 space-y-4">
         {isEmpty && (
           <div className="flex flex-col items-center text-center gap-6 py-16">
             <div>
-              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-violet-500 to-blue-600 flex items-center justify-center mx-auto mb-3">
-                <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
-                </svg>
+              <div className={`w-14 h-14 rounded-2xl bg-gradient-to-br ${agent.avatarFrom} ${agent.avatarTo} flex items-center justify-center mx-auto mb-3 text-2xl`}>
+                {agent.emoji}
               </div>
-              <p className="text-white font-semibold">Ask anything about your campaigns</p>
+              <p className="text-white font-semibold">{agent.label}</p>
               <p className="text-zinc-500 text-sm mt-1">
                 {rows.length === 0
                   ? 'Load data first from the Load Data tab.'
@@ -192,12 +294,12 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
 
             {rows.length > 0 && (
               <div className="flex flex-wrap gap-2 justify-center max-w-lg">
-                {SUGGESTED_PROMPTS.map(p => (
+                {agent.prompts.map(p => (
                   <button
                     key={p}
                     onClick={() => sendMessage(p)}
                     disabled={streaming}
-                    className="text-xs bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 hover:border-zinc-500 text-zinc-300 px-3 py-1.5 rounded-full transition-colors"
+                    className="text-xs bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 hover:border-zinc-600 text-zinc-300 px-3 py-1.5 rounded-full transition-colors"
                   >
                     {p}
                   </button>
@@ -211,6 +313,7 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
           <MessageBubble
             key={i}
             message={msg}
+            agent={agent}
             streaming={streaming && i === messages.length - 1 && msg.role === 'assistant'}
           />
         ))}
@@ -225,19 +328,19 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
       </div>
 
       {/* Input */}
-      <div className="border-t border-zinc-700 p-3">
+      <div className="border-t border-zinc-800 p-3">
         <div className="flex gap-2 items-end">
           <textarea
             ref={inputRef}
-            id="ivanbot-input"
-            name="ivanbot-input"
+            id="neobot-input"
+            name="neobot-input"
             value={input}
             onChange={e => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder={rows.length === 0 ? 'Load data first…' : 'Ask a question… (Enter to send, Shift+Enter for newline)'}
+            placeholder={rows.length === 0 ? 'Load data first…' : `Ask the ${agent.label}… (Enter to send)`}
             disabled={rows.length === 0 || streaming}
             rows={1}
-            className="flex-1 bg-zinc-800 border border-zinc-600 rounded-xl px-3 py-2.5 text-white text-sm placeholder-zinc-500 focus:outline-none focus:border-violet-500 focus:ring-1 focus:ring-violet-500 resize-none disabled:opacity-50 disabled:cursor-not-allowed"
+            className={`flex-1 bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2.5 text-white text-sm placeholder-zinc-500 focus:outline-none focus:ring-1 resize-none disabled:opacity-50 disabled:cursor-not-allowed ${agent.inputFocus}`}
             style={{ maxHeight: '120px', overflowY: 'auto' }}
             onInput={e => {
               const t = e.currentTarget;
@@ -259,7 +362,7 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
             <button
               onClick={() => sendMessage(input)}
               disabled={!input.trim() || rows.length === 0}
-              className="shrink-0 w-9 h-9 bg-violet-600 hover:bg-violet-700 disabled:bg-zinc-700 disabled:text-zinc-500 rounded-xl flex items-center justify-center transition-colors"
+              className={`shrink-0 w-9 h-9 ${agent.sendBtn} disabled:bg-zinc-700 disabled:text-zinc-500 rounded-xl flex items-center justify-center transition-colors`}
               title="Send"
             >
               <svg className="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">

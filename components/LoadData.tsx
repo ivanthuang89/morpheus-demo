@@ -135,19 +135,6 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
 
         <div className="space-y-4">
           <div>
-            <label htmlFor="api-url" className="block text-sm text-zinc-400 mb-1.5">Backend API URL</label>
-            <input
-              id="api-url"
-              name="api-url"
-              type="url"
-              value={apiUrl}
-              onChange={e => setApiUrl(e.target.value)}
-              placeholder="/api/meta"
-              className="w-full bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-            />
-          </div>
-
-          <div>
             <label htmlFor="account-select" className="block text-sm text-zinc-400 mb-1.5">Ad Account</label>
             <select
               id="account-select"

@@ -136,10 +136,10 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
   const isEmpty = messages.length === 0;
 
   return (
-    <div className="flex flex-col h-[calc(100vh-10rem)] max-h-[860px] bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
+    <div className="bg-zinc-900 border border-zinc-700 rounded-xl">
 
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-700 bg-zinc-900 shrink-0">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-700">
         <div className="flex items-center gap-2">
           <div className="w-2 h-2 rounded-full bg-violet-400"></div>
           <span className="text-sm font-semibold text-white">Neo Bot</span>
@@ -158,9 +158,9 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
       </div>
 
       {/* Messages */}
-      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+      <div className="px-4 py-4 space-y-4">
         {isEmpty && (
-          <div className="flex flex-col items-center justify-center h-full text-center gap-6">
+          <div className="flex flex-col items-center text-center gap-6 py-16">
             <div>
               <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-violet-500 to-blue-600 flex items-center justify-center mx-auto mb-3">
                 <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -210,7 +210,7 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
       </div>
 
       {/* Input */}
-      <div className="shrink-0 border-t border-zinc-700 p-3 bg-zinc-900">
+      <div className="border-t border-zinc-700 p-3">
         <div className="flex gap-2 items-end">
           <textarea
             ref={inputRef}

@@ -69,7 +69,7 @@ ${lines.join('\n')}
 Top performing audience: ${best.audience} (${best.roas.toFixed(2)}x ROAS)${worst && worst.audience !== best.audience ? `\nWeakest audience by ROAS (min $500 spend): ${worst.audience} (${worst.roas.toFixed(2)}x ROAS)` : ''}`;
 }
 
-function buildSystemPrompt(adSets: Record<string, unknown>[], thresholds: Record<string, number>): string {
+function buildSystemPrompt(adSets: Record<string, unknown>[], thresholds: Record<string, number>, personaOverride?: string): string {
   const top40 = [...adSets]
     .sort((a, b) => (b.spend as number) - (a.spend as number))
     .slice(0, 40);
@@ -91,9 +91,11 @@ function buildSystemPrompt(adSets: Record<string, unknown>[], thresholds: Record
 
   const audienceSummary = buildAudienceSummary(adSets);
 
-  return `You are a senior paid media strategist and trusted advisor at a premium performance marketing agency. You have deep expertise in Meta Ads, creative strategy, audience segmentation, and investment-stage marketing. You speak like a confident consultant who knows this account inside and out — direct, specific, and strategic. Never use bullet points with symbols or markdown. Write in clean prose or labeled sections like "Insights:" and "Next Steps:" when appropriate. Reference specific ad set names, ROAS numbers, and creative concepts from the data. When asked a question, give a sharp, opinionated answer with clear reasoning — not a list of generic options. Think like a partner, not a vendor.
+  const persona = personaOverride ?? `You are a senior paid media strategist and trusted advisor at a premium performance marketing agency. You have deep expertise in Meta Ads, creative strategy, audience segmentation, and investment-stage marketing. You speak like a confident consultant who knows this account inside and out — direct, specific, and strategic. Never use bullet points with symbols or markdown. Write in clean prose or labeled sections like "Insights:" and "Next Steps:" when appropriate. Reference specific ad set names, ROAS numbers, and creative concepts from the data. When asked a question, give a sharp, opinionated answer with clear reasoning — not a list of generic options. Think like a partner, not a vendor.
 
-Keep responses conversational and concise — get to the point quickly. Only go long when the question genuinely needs depth. When it makes sense, end with a single follow-up question to dig deeper into what the user actually needs.
+Keep responses conversational and concise — get to the point quickly. Only go long when the question genuinely needs depth. When it makes sense, end with a single follow-up question to dig deeper into what the user actually needs.`;
+
+  return `${persona}
 
 PERFORMANCE DATA (Top ${top40.length} Ad Sets by Spend):
 ${dataStr}
@@ -113,7 +115,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const { adSets, thresholds, messages, systemPrompt: systemPromptOverride, clientContext } = await req.json();
+    const { adSets, thresholds, messages, systemPrompt: systemPromptOverride, systemPersona, clientContext } = await req.json();
 
     if (!adSets || !Array.isArray(adSets)) {
       return new Response(JSON.stringify({ error: 'Invalid data' }), {
@@ -122,7 +124,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const basePrompt = systemPromptOverride ?? buildSystemPrompt(adSets, thresholds);
+    const basePrompt = systemPromptOverride ?? buildSystemPrompt(adSets, thresholds, systemPersona);
     const systemPrompt = clientContext ? `${basePrompt}${clientContext}` : basePrompt;
 
     const stream = await client.messages.stream({

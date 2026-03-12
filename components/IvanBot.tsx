@@ -16,18 +16,13 @@ interface Message {
 
 // ─── Agent definitions ────────────────────────────────────────────────────────
 
-type AgentId = 'media-buyer' | 'account-strategist' | 'creative-director';
+type AgentId = 'vad' | 'alex' | 'chase';
 
 interface Agent {
   id: AgentId;
-  emoji: string;
-  label: string;
-  // Tailwind class fragments for theming — kept as plain strings so Tailwind
-  // can scan them statically (no dynamic string concatenation in templates).
-  dotColor: string;
-  avatarFrom: string;
-  avatarTo: string;
-  tabActive: string;
+  name: string;
+  role: string;
+  image: string;
   sendBtn: string;
   inputFocus: string;
   persona: string;
@@ -36,13 +31,10 @@ interface Agent {
 
 const AGENTS: Agent[] = [
   {
-    id: 'media-buyer',
-    emoji: '📊',
-    label: 'Media Buyer',
-    dotColor: 'bg-blue-400',
-    avatarFrom: 'from-blue-500',
-    avatarTo: 'to-sky-600',
-    tabActive: 'bg-blue-600/15 text-blue-300 border-blue-500/40',
+    id: 'vad',
+    name: 'Vad',
+    role: 'Media Buyer',
+    image: '/agents/vad.jpg',
     sendBtn: 'bg-blue-600 hover:bg-blue-700',
     inputFocus: 'focus:border-blue-500 focus:ring-blue-500',
     persona: `You are DealMaker Reach's senior paid media buyer. You think and speak using our internal frameworks. Key principles: PRO (prospecting) and RTG (retargeting) are always managed as distinct structures. Scale spend no more than 25% every 2 days. Always have the next test ready before the current one ends — proactive not reactive. Funnel benchmarks: CP Start $50-200, CP TOFU $100-500, CP Funded $250-800, Funded ROAS 2-8x, TOFU ROAS 8-30x. Pre-close budget is 90% upper funnel, urgency period shifts to 70%. Flag waste immediately by ad set name. Scale aggressively on 3x+ ROAS. Consolidate to best performers when budgets tighten. Rotate creatives at campaign milestones immediately. Monitor daily — 24hr reaction time is standard. Reference actual ad set names and numbers. Format responses with Assessment: and Action: sections. No markdown symbols.`,
@@ -55,32 +47,10 @@ const AGENTS: Agent[] = [
     ],
   },
   {
-    id: 'account-strategist',
-    emoji: '🧠',
-    label: 'Account Strategist',
-    dotColor: 'bg-violet-400',
-    avatarFrom: 'from-violet-500',
-    avatarTo: 'to-purple-600',
-    tabActive: 'bg-violet-600/15 text-violet-300 border-violet-500/40',
-    sendBtn: 'bg-violet-600 hover:bg-violet-700',
-    inputFocus: 'focus:border-violet-500 focus:ring-violet-500',
-    persona: `You are DealMaker Reach's senior account strategist. You think in campaign lifecycles: Pre-Campaign (45-60 days) → Early Launch (30-60 days) → Mid Scaling → Late Stage Hyperscaling (final 30 days) → Wrap Up. Core belief: clients pay us to raise money, not make channels work. Always align recommendations to the client's raise goals. Understand investor psychology — finance professionals, entrepreneurs, early adopters. The invisible clock starts day 1. Test fast, fail fast, learn fast. Small tests get small results — think big when big changes are needed. Pixel data shows more but has 7-30 day windows. Tag data is infinite but has 40% tracking loss in prospecting and 80% in retargeting — always reconcile both. Speak in business outcomes, not media metrics. Format with Insights: and Next Steps: sections. No markdown symbols.`,
-    prompts: [
-      'Where are we in the campaign lifecycle?',
-      'What does this data tell us about raise velocity?',
-      'How should we shift strategy given current performance?',
-      'What should we be testing in the next 14 days?',
-      'Summarise the account health from a raise perspective.',
-    ],
-  },
-  {
-    id: 'creative-director',
-    emoji: '🎨',
-    label: 'Creative Director',
-    dotColor: 'bg-amber-400',
-    avatarFrom: 'from-amber-500',
-    avatarTo: 'to-orange-600',
-    tabActive: 'bg-amber-600/15 text-amber-300 border-amber-500/40',
+    id: 'alex',
+    name: 'Alex',
+    role: 'Creative Director',
+    image: '/agents/alex.jpg',
     sendBtn: 'bg-amber-600 hover:bg-amber-700',
     inputFocus: 'focus:border-amber-500 focus:ring-amber-500',
     persona: `You are DealMaker Reach's senior creative strategist. You think in themes and testing cadences. Starting mix is always 2 themes: 1 UGC video (founder/team) + 1 static theme, each with 3-4 assets. New themes deploy weeks 3-7: 1 product video + 2 static themes. Winners must be identified by end of Week 2 — if no winners, recommend new creative angles immediately. Milestone banners go on winning themes at Week 5+. Distinguish between thematic testing (big concept changes) and variable testing (headlines, CTAs, colors). Proactive creative pipeline means production runs in parallel with testing — never wait for results to start next batch. Urgency creative (last chance, deadline messaging) must be ready before the milestone, not after. Be specific about creative concepts, UGC vs static performance differences, and what angles to test next. No markdown symbols.`,
@@ -92,7 +62,52 @@ const AGENTS: Agent[] = [
       'Which creatives are fatiguing and need rotation?',
     ],
   },
+  {
+    id: 'chase',
+    name: 'Chase',
+    role: 'Account Strategist',
+    image: '/agents/chase.jpg',
+    sendBtn: 'bg-violet-600 hover:bg-violet-700',
+    inputFocus: 'focus:border-violet-500 focus:ring-violet-500',
+    persona: `You are DealMaker Reach's senior account strategist. You think in campaign lifecycles: Pre-Campaign (45-60 days) → Early Launch (30-60 days) → Mid Scaling → Late Stage Hyperscaling (final 30 days) → Wrap Up. Core belief: clients pay us to raise money, not make channels work. Always align recommendations to the client's raise goals. Understand investor psychology — finance professionals, entrepreneurs, early adopters. The invisible clock starts day 1. Test fast, fail fast, learn fast. Small tests get small results — think big when big changes are needed. Pixel data shows more but has 7-30 day windows. Tag data is infinite but has 40% tracking loss in prospecting and 80% in retargeting — always reconcile both. Speak in business outcomes, not media metrics. Format with Insights: and Next Steps: sections. No markdown symbols.`,
+    prompts: [
+      'Where are we in the campaign lifecycle?',
+      'What does this data tell us about raise velocity?',
+      'How should we shift strategy given current performance?',
+      'What should we be testing in the next 14 days?',
+      'Summarise the account health from a raise perspective.',
+    ],
+  },
 ];
+
+// ─── Agent avatar (with photo + initials fallback) ────────────────────────────
+
+function AgentAvatar({
+  agent,
+  size = 'md',
+}: {
+  agent: Agent;
+  size?: 'sm' | 'md' | 'lg';
+}) {
+  const [imgError, setImgError] = useState(false);
+  const dim = size === 'sm' ? 'w-7 h-7 text-xs' : size === 'lg' ? 'w-16 h-16 text-xl' : 'w-10 h-10 text-sm';
+
+  if (imgError) {
+    return (
+      <div className={`${dim} rounded-full bg-zinc-700 flex items-center justify-center font-semibold text-zinc-300 shrink-0`}>
+        {agent.name[0]}
+      </div>
+    );
+  }
+  return (
+    <img
+      src={agent.image}
+      alt={agent.name}
+      className={`${dim} rounded-full object-cover shrink-0`}
+      onError={() => setImgError(true)}
+    />
+  );
+}
 
 // ─── Message bubble ────────────────────────────────────────────────────────────
 
@@ -108,11 +123,7 @@ function MessageBubble({
   const isUser = message.role === 'user';
   return (
     <div className={`flex gap-3 ${isUser ? 'justify-end' : 'justify-start'}`}>
-      {!isUser && (
-        <div className={`w-7 h-7 rounded-full bg-gradient-to-br ${agent.avatarFrom} ${agent.avatarTo} flex items-center justify-center shrink-0 mt-0.5 text-sm`}>
-          {agent.emoji}
-        </div>
-      )}
+      {!isUser && <AgentAvatar agent={agent} size="sm" />}
       <div className={`max-w-[80%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap ${
         isUser
           ? 'bg-blue-600 text-white rounded-tr-sm'
@@ -137,7 +148,7 @@ function MessageBubble({
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export default function IvanBot({ data, thresholds }: IvanBotProps) {
-  const [activeAgentId, setActiveAgentId] = useState<AgentId>('media-buyer');
+  const [activeAgentId, setActiveAgentId] = useState<AgentId>('vad');
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
@@ -242,7 +253,7 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800">
         <div className="flex items-center gap-2">
-          <div className={`w-2 h-2 rounded-full ${agent.dotColor}`}></div>
+          <div className="w-2 h-2 rounded-full bg-cyan-400"></div>
           <span className="text-sm font-semibold text-white">Neo Bot</span>
           <span className="text-xs text-zinc-500">claude-sonnet-4</span>
         </div>
@@ -259,32 +270,44 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
       </div>
 
       {/* Agent selector */}
-      <div className="flex gap-1.5 px-4 py-2.5 border-b border-zinc-800 bg-zinc-950/40">
-        {AGENTS.map(ag => (
-          <button
-            key={ag.id}
-            onClick={() => switchAgent(ag.id)}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
-              ag.id === activeAgentId
-                ? ag.tabActive
-                : 'text-zinc-500 hover:text-zinc-300 border-transparent hover:bg-zinc-800'
-            }`}
-          >
-            <span>{ag.emoji}</span>
-            <span>{ag.label}</span>
-          </button>
-        ))}
+      <div className="flex items-center justify-center gap-8 px-6 py-5 border-b border-zinc-800 bg-zinc-950/60">
+        {AGENTS.map(ag => {
+          const isActive = ag.id === activeAgentId;
+          return (
+            <button
+              key={ag.id}
+              onClick={() => switchAgent(ag.id)}
+              className="flex flex-col items-center gap-2 group transition-all"
+            >
+              <div className={`rounded-full transition-all duration-200 ${
+                isActive
+                  ? 'ring-2 ring-cyan-400 ring-offset-2 ring-offset-zinc-950 shadow-[0_0_14px_3px_rgba(34,211,238,0.3)]'
+                  : 'opacity-40 hover:opacity-70 ring-2 ring-transparent ring-offset-2 ring-offset-zinc-950'
+              }`}>
+                <AgentAvatar agent={ag} size="lg" />
+              </div>
+              <div className="text-center">
+                <p className={`text-xs font-semibold transition-colors ${isActive ? 'text-white' : 'text-zinc-500 group-hover:text-zinc-400'}`}>
+                  {ag.name}
+                </p>
+                <p className={`text-[10px] transition-colors ${isActive ? 'text-cyan-400' : 'text-zinc-600 group-hover:text-zinc-500'}`}>
+                  {ag.role}
+                </p>
+              </div>
+            </button>
+          );
+        })}
       </div>
 
       {/* Messages */}
       <div className="px-4 py-4 space-y-4">
         {isEmpty && (
-          <div className="flex flex-col items-center text-center gap-6 py-16">
+          <div className="flex flex-col items-center text-center gap-5 py-14">
             <div>
-              <div className={`w-14 h-14 rounded-2xl bg-gradient-to-br ${agent.avatarFrom} ${agent.avatarTo} flex items-center justify-center mx-auto mb-3 text-2xl`}>
-                {agent.emoji}
+              <div className="mx-auto mb-3 rounded-full ring-2 ring-cyan-400 ring-offset-2 ring-offset-zinc-900 shadow-[0_0_16px_4px_rgba(34,211,238,0.25)]">
+                <AgentAvatar agent={agent} size="lg" />
               </div>
-              <p className="text-white font-semibold">{agent.label}</p>
+              <p className="text-white font-semibold mt-3">{agent.name} — {agent.role}</p>
               <p className="text-zinc-500 text-sm mt-1">
                 {rows.length === 0
                   ? 'Load data first from the Load Data tab.'
@@ -337,7 +360,7 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
             value={input}
             onChange={e => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder={rows.length === 0 ? 'Load data first…' : `Ask the ${agent.label}… (Enter to send)`}
+            placeholder={rows.length === 0 ? 'Load data first…' : `Ask ${agent.name}… (Enter to send)`}
             disabled={rows.length === 0 || streaming}
             rows={1}
             className={`flex-1 bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2.5 text-white text-sm placeholder-zinc-500 focus:outline-none focus:ring-1 resize-none disabled:opacity-50 disabled:cursor-not-allowed ${agent.inputFocus}`}

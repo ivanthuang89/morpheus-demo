@@ -57,7 +57,7 @@ function buildAudienceSummary(adSets: Record<string, unknown>[]): string {
   if (rows.length === 0) return '';
 
   const lines = rows.map(r =>
-    `  ${r.audience}: ${r.count} ad set${r.count > 1 ? 's' : ''}, $${r.spend.toFixed(0)} spend, ${r.roas.toFixed(2)}x ROAS, ${r.purchases} purchases`
+    `  ${r.audience}: ${r.count} ad set${r.count > 1 ? 's' : ''}, $${r.spend.toFixed(0)} spend, ${(r.roas * 100).toFixed(0)}% ROAS, ${r.purchases} purchases`
   );
 
   const best  = [...rows].sort((a, b) => b.roas - a.roas)[0];
@@ -66,7 +66,7 @@ function buildAudienceSummary(adSets: Record<string, unknown>[]): string {
   return `AUDIENCE SEGMENT PERFORMANCE (by spend):
 ${lines.join('\n')}
 
-Top performing audience: ${best.audience} (${best.roas.toFixed(2)}x ROAS)${worst && worst.audience !== best.audience ? `\nWeakest audience by ROAS (min $500 spend): ${worst.audience} (${worst.roas.toFixed(2)}x ROAS)` : ''}`;
+Top performing audience: ${best.audience} (${(best.roas * 100).toFixed(0)}% ROAS)${worst && worst.audience !== best.audience ? `\nWeakest audience by ROAS (min $500 spend): ${worst.audience} (${(worst.roas * 100).toFixed(0)}% ROAS)` : ''}`;
 }
 
 function buildSystemPrompt(adSets: Record<string, unknown>[], thresholds: Record<string, number>, personaOverride?: string): string {
@@ -77,13 +77,13 @@ function buildSystemPrompt(adSets: Record<string, unknown>[], thresholds: Record
   const dataStr = top40.map((r) => {
     const spend = (r.spend as number).toFixed(2);
     const revenue = (r.revenue as number).toFixed(2);
-    const roas = (r.roas as number).toFixed(2);
+    const roas = ((r.roas as number) * 100).toFixed(0) + '%';
     const cpa = (r.cpa as number) > 0 ? '$' + (r.cpa as number).toFixed(2) : 'N/A';
     const ctr = ((r.ctr as number) * 100).toFixed(2);
     return `AD SET: ${r.adSetName}
   Campaign: ${r.campaignName}
   Funnel: ${r.funnel} | Format: ${r.format}
-  Spend: $${spend} | Revenue: $${revenue} | ROAS: ${roas}x
+  Spend: $${spend} | Revenue: $${revenue} | ROAS: ${roas}
   Purchases: ${r.purchases} | CPA: ${cpa} | CTR: ${ctr}%
   Outcome: ${r.outcome}
   Next Step: ${r.nextStep}`;
@@ -101,8 +101,8 @@ PERFORMANCE DATA (Top ${top40.length} Ad Sets by Spend):
 ${dataStr}
 ${audienceSummary ? `\n${audienceSummary}\n` : ''}
 Threshold Settings:
-- PRO Winner: ROAS > ${thresholds?.proWinnerRoas ?? 1.5} OR CPA < $${thresholds?.proWinnerCpa ?? 2500} (min ${thresholds?.minPurchases ?? 2} purchases)
-- RTG Winner: ROAS > ${thresholds?.rtgWinnerRoas ?? 2.0} OR CPA < $${thresholds?.rtgWinnerCpa ?? 1000} (min ${thresholds?.minPurchases ?? 2} purchases)`;
+- PRO Winner: ROAS > ${((thresholds?.proWinnerRoas ?? 1.5) * 100).toFixed(0)}% OR CPA < $${thresholds?.proWinnerCpa ?? 2500} (min ${thresholds?.minPurchases ?? 2} purchases)
+- RTG Winner: ROAS > ${((thresholds?.rtgWinnerRoas ?? 2.0) * 100).toFixed(0)}% OR CPA < $${thresholds?.rtgWinnerCpa ?? 1000} (min ${thresholds?.minPurchases ?? 2} purchases)`;
 }
 
 export async function POST(req: NextRequest) {

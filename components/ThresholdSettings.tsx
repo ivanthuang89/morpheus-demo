@@ -38,9 +38,9 @@ export default function ThresholdSettingsPanel({ thresholds, onChange }: Thresho
       {open && (
         <div className="px-4 pb-4 border-t border-zinc-700">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-4">
-            <Field label="PRO Winner ROAS" value={thresholds.proWinnerRoas} onChange={v => update('proWinnerRoas', v)} step={0.1} />
+            <Field label="PRO Winner ROAS (×)" value={thresholds.proWinnerRoas} onChange={v => update('proWinnerRoas', v)} step={0.1} />
             <Field label="PRO Winner CPA ($)" value={thresholds.proWinnerCpa} onChange={v => update('proWinnerCpa', v)} step={100} />
-            <Field label="RTG Winner ROAS" value={thresholds.rtgWinnerRoas} onChange={v => update('rtgWinnerRoas', v)} step={0.1} />
+            <Field label="RTG Winner ROAS (×)" value={thresholds.rtgWinnerRoas} onChange={v => update('rtgWinnerRoas', v)} step={0.1} />
             <Field label="RTG Winner CPA ($)" value={thresholds.rtgWinnerCpa} onChange={v => update('rtgWinnerCpa', v)} step={100} />
             <Field label="PRO Loser Spend ($)" value={thresholds.proLoserSpend} onChange={v => update('proLoserSpend', v)} step={100} />
             <Field label="RTG Loser Spend ($)" value={thresholds.rtgLoserSpend} onChange={v => update('rtgLoserSpend', v)} step={100} />

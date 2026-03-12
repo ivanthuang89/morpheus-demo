@@ -130,7 +130,7 @@ export function formatPercent(value: number): string {
 }
 
 export function formatROAS(value: number): string {
-  return `${value.toFixed(2)}x`;
+  return `${(value * 100).toFixed(0)}%`;
 }
 
 export function roasColor(roas: number, funnel: 'PRO' | 'RTG' | 'Unknown', t: ThresholdSettings = DEFAULT_THRESHOLDS): string {

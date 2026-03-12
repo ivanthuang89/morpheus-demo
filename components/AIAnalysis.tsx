@@ -45,7 +45,7 @@ function detectAnomalies(rows: AdSetRow[]): Anomaly[] {
       }
     }
 
-    // ROAS < 1x with significant spend
+    // ROAS < 100% with significant spend
     if (row.spend > 200 && row.roas > 0 && row.roas < 1) {
       anomalies.push({
         adSetName: row.adSetName,

@@ -129,10 +129,21 @@ function WeeklySummaryPanel({ rows, thresholds }: { rows: AdSetRow[]; thresholds
     ).join('\n');
 
     const systemPrompt =
-      'You are a senior strategist at a premium media agency writing a weekly performance update for an executive client. Your tone is confident, clear, and consultative — like a trusted advisor, not a data analyst. No bullet symbols, no markdown, no technical jargon. Write in short paragraphs. Tell a story.';
+      'You are a senior strategist at a boutique performance media agency. You know this account deeply. Your voice is confident, direct, and insider — like a smart colleague writing a quick brief, not a consultant writing a report. No asterisks, no markdown, no corporate language. Use plain text only. The two section labels are "Insights:" and "Next Steps:" — nothing else gets a label or header.';
 
     const userPrompt =
-      `Based on this week's Meta Ads performance data, write a 3-4 paragraph executive summary for our client. Cover: (1) overall performance narrative and what the data is telling us, (2) what's working and why, (3) what isn't working and why, (4) what we recommend doing next week and why. Be specific but speak in business outcomes, not media metrics.\n\nData:\n${dataBlock}`;
+      `Write a weekly performance update for this Meta Ads account using exactly this structure:
+
+Insights:
+Write a Campaign Summary of 2-3 sentences covering overall performance, where spend is going, and what the data is signaling at a high level. Then write 2-3 sub-points (plain text, one per line, starting with a dash) on specific creative or audience wins, standout observations, or patterns worth noting. Use real ad set names and ROAS numbers from the data.
+
+Next Steps:
+Write 3-5 specific action items (plain text, one per line, starting with a dash) based directly on what the data shows. Be concrete — name the ad sets, state what to do, and say why.
+
+Tone: smart, insider agency voice. No jargon, no corporate language, no symbols other than dashes for list items.
+
+Data:
+${dataBlock}`;
 
     try {
       const res = await fetch('/api/analyze', {

@@ -191,6 +191,7 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
                     value={customStart}
                     onChange={e => setCustomStart(e.target.value)}
                     className="w-full bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-blue-500"
+                    style={{ colorScheme: 'dark' }}
                   />
                 </div>
                 <div className="flex-1">
@@ -202,6 +203,7 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
                     value={customEnd}
                     onChange={e => setCustomEnd(e.target.value)}
                     className="w-full bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-blue-500"
+                    style={{ colorScheme: 'dark' }}
                   />
                 </div>
               </div>

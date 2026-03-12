@@ -3,6 +3,72 @@ import Anthropic from '@anthropic-ai/sdk';
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
+// Audience segment patterns to extract from ad set names
+const AUDIENCE_PATTERNS: { label: string; pattern: RegExp }[] = [
+  { label: 'LLA 1%',          pattern: /LLA\s*1%/i },
+  { label: 'LLA 2%',          pattern: /LLA\s*2%/i },
+  { label: 'LLA 3%',          pattern: /LLA\s*3%/i },
+  { label: 'LLA 5%',          pattern: /LLA\s*5%/i },
+  { label: 'LLA 10%',         pattern: /LLA\s*10%/i },
+  { label: 'Int-Investing',    pattern: /Int[-_\s]*Invest/i },
+  { label: 'Int-Finance',      pattern: /Int[-_\s]*Financ/i },
+  { label: 'WV-Community',     pattern: /WV[-_\s]*Community/i },
+  { label: 'WV-Visitors',      pattern: /WV[-_\s]*(Visitor|Site)/i },
+  { label: 'EnteredFunnel',    pattern: /Entered[-_\s]*Funnel/i },
+  { label: 'Funded',           pattern: /\bFunded\b/i },
+  { label: 'Funnel',           pattern: /\bFunnel\b/i },
+  { label: 'Broad',            pattern: /\bBroad\b/i },
+  { label: 'Retargeting',      pattern: /\b(RTG|Retarget)/i },
+  { label: 'Prospecting',      pattern: /\b(PRO|Prosp)/i },
+];
+
+function extractAudience(adSetName: string): string {
+  for (const { label, pattern } of AUDIENCE_PATTERNS) {
+    if (pattern.test(adSetName)) return label;
+  }
+  // Fallback: grab first capitalised token that looks like a segment
+  const match = adSetName.match(/\b([A-Z][A-Za-z0-9%-]{2,})\b/);
+  return match ? match[1] : 'Other';
+}
+
+function buildAudienceSummary(adSets: Record<string, unknown>[]): string {
+  const map: Record<string, { spend: number; revenue: number; purchases: number; count: number }> = {};
+
+  for (const r of adSets) {
+    const audience = extractAudience((r.adSetName as string) ?? '');
+    if (!map[audience]) map[audience] = { spend: 0, revenue: 0, purchases: 0, count: 0 };
+    map[audience].spend     += (r.spend as number) || 0;
+    map[audience].revenue   += (r.revenue as number) || 0;
+    map[audience].purchases += (r.purchases as number) || 0;
+    map[audience].count     += 1;
+  }
+
+  const rows = Object.entries(map)
+    .map(([audience, d]) => ({
+      audience,
+      spend: d.spend,
+      roas: d.spend > 0 ? d.revenue / d.spend : 0,
+      purchases: d.purchases,
+      count: d.count,
+    }))
+    .filter(r => r.spend > 0)
+    .sort((a, b) => b.spend - a.spend);
+
+  if (rows.length === 0) return '';
+
+  const lines = rows.map(r =>
+    `  ${r.audience}: ${r.count} ad set${r.count > 1 ? 's' : ''}, $${r.spend.toFixed(0)} spend, ${r.roas.toFixed(2)}x ROAS, ${r.purchases} purchases`
+  );
+
+  const best  = [...rows].sort((a, b) => b.roas - a.roas)[0];
+  const worst = [...rows].filter(r => r.spend > 500).sort((a, b) => a.roas - b.roas)[0];
+
+  return `AUDIENCE SEGMENT PERFORMANCE (by spend):
+${lines.join('\n')}
+
+Top performing audience: ${best.audience} (${best.roas.toFixed(2)}x ROAS)${worst && worst.audience !== best.audience ? `\nWeakest audience by ROAS (min $500 spend): ${worst.audience} (${worst.roas.toFixed(2)}x ROAS)` : ''}`;
+}
+
 function buildSystemPrompt(adSets: Record<string, unknown>[], thresholds: Record<string, number>): string {
   const top40 = [...adSets]
     .sort((a, b) => (b.spend as number) - (a.spend as number))
@@ -23,13 +89,15 @@ function buildSystemPrompt(adSets: Record<string, unknown>[], thresholds: Record
   Next Step: ${r.nextStep}`;
   }).join('\n\n');
 
+  const audienceSummary = buildAudienceSummary(adSets);
+
   return `You are a senior paid media strategist and trusted advisor at a premium performance marketing agency. You have deep expertise in Meta Ads, creative strategy, audience segmentation, and investment-stage marketing. You speak like a confident consultant who knows this account inside and out — direct, specific, and strategic. Never use bullet points with symbols or markdown. Write in clean prose or labeled sections like "Insights:" and "Next Steps:" when appropriate. Reference specific ad set names, ROAS numbers, and creative concepts from the data. When asked a question, give a sharp, opinionated answer with clear reasoning — not a list of generic options. Think like a partner, not a vendor.
 
 Keep responses conversational and concise — get to the point quickly. Only go long when the question genuinely needs depth. When it makes sense, end with a single follow-up question to dig deeper into what the user actually needs.
 
 PERFORMANCE DATA (Top ${top40.length} Ad Sets by Spend):
 ${dataStr}
-
+${audienceSummary ? `\n${audienceSummary}\n` : ''}
 Threshold Settings:
 - PRO Winner: ROAS > ${thresholds?.proWinnerRoas ?? 1.5} OR CPA < $${thresholds?.proWinnerCpa ?? 2500} (min ${thresholds?.minPurchases ?? 2} purchases)
 - RTG Winner: ROAS > ${thresholds?.rtgWinnerRoas ?? 2.0} OR CPA < $${thresholds?.rtgWinnerCpa ?? 1000} (min ${thresholds?.minPurchases ?? 2} purchases)`;

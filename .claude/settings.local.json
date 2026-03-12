@@ -23,7 +23,12 @@
       "Bash(export PATH=\"/Library/Developer/CommandLineTools/usr/bin:$PATH\" && git remote -v 2>&1)",
       "Bash(export PATH=\"/Library/Developer/CommandLineTools/usr/bin:$PATH\" && git push origin main 2>&1)",
       "Bash(export PATH=\"/Library/Developer/CommandLineTools/usr/bin:$PATH\" && git remote get-url origin 2>&1)",
-      "Bash(export PATH=\"/Library/Developer/CommandLineTools/usr/bin:$PATH\" && git add components/LoadData.tsx && git commit -m \"$\\(cat <<'EOF'\nAdd auto-refresh every 2 hours and last-updated timestamp\n\n- Fetch runs automatically every 2 hours while the app is open\n- Shows \"Last updated: X minutes ago\" next to the Fetch button\n- Clock ticks every minute to keep the timestamp current\n- Displays \"Auto-refreshes every 2 hours\" hint after first fetch\n\nCo-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>\nEOF\n\\)\" 2>&1)"
+      "Bash(export PATH=\"/Library/Developer/CommandLineTools/usr/bin:$PATH\" && git add components/LoadData.tsx && git commit -m \"$\\(cat <<'EOF'\nAdd auto-refresh every 2 hours and last-updated timestamp\n\n- Fetch runs automatically every 2 hours while the app is open\n- Shows \"Last updated: X minutes ago\" next to the Fetch button\n- Clock ticks every minute to keep the timestamp current\n- Displays \"Auto-refreshes every 2 hours\" hint after first fetch\n\nCo-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>\nEOF\n\\)\" 2>&1)",
+      "WebFetch(domain:www.dealmaker.tech)",
+      "WebFetch(domain:cdn.prod.website-files.com)",
+      "Bash(cd ~/miso-tracker && sed -i '' 's/focus:border-blue-500/focus:border-cyan-400/g; s/focus:ring-blue-500/focus:ring-cyan-400/g' components/ThresholdSettings.tsx components/LoadData.tsx)",
+      "Bash(cd ~/miso-tracker && sed -i '' \"s/border-blue-500 bg-blue-950\\\\/30/border-cyan-400 bg-cyan-950\\\\/30/g\" components/LoadData.tsx)",
+      "Bash(cd ~/miso-tracker && sed -i '' 's/focus:border-amber-500 focus:ring-1 focus:ring-amber-500/focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/g' components/ClientHub.tsx)"
     ]
   }
 }

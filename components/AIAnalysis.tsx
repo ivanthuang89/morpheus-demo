@@ -199,7 +199,7 @@ function WinnerCard({ row }: { row: AdSetRow }) {
       <div className="flex items-center gap-1.5 flex-wrap mt-1">
         <span className={`text-xs font-medium px-1.5 py-0.5 rounded-full ${outcomeColor(row.outcome)}`}>{row.outcome}</span>
         <span className="text-xs text-zinc-500">
-          {row.purchases > 0 ? `${row.purchases} purchases · ` : ''}{formatCurrency(row.spend)} spent
+          {row.purchases > 0 ? `${row.purchases} purchases · ` : ''}{formatCurrency(row.spend)} spent{row.revenue > 0 ? ` · ${formatCurrency(row.revenue)} revenue` : ''}
         </span>
       </div>
     </div>
@@ -221,7 +221,7 @@ function LoserCard({ row }: { row: AdSetRow }) {
       <div className="flex items-center gap-1.5 flex-wrap mt-1">
         <span className={`text-xs font-medium px-1.5 py-0.5 rounded-full ${outcomeColor(row.outcome)}`}>{row.outcome}</span>
         <span className="text-xs text-zinc-500">
-          {formatCurrency(row.spend)} spent{row.cpa > 0 ? ` · ${formatCurrency(row.cpa)} CPA` : ''}
+          {formatCurrency(row.spend)} spent{row.revenue > 0 ? ` · ${formatCurrency(row.revenue)} revenue` : ''}{row.cpa > 0 ? ` · ${formatCurrency(row.cpa)} CPA` : ''}
         </span>
       </div>
     </div>

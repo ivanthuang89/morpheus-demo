@@ -90,6 +90,11 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
   const [filterFunnel, setFilterFunnel] = useState<string>('All');
   const [filterFormat, setFilterFormat] = useState<string>('All');
   const [filterOutcome, setFilterOutcome] = useState<string>('All');
+  const [filterAdSetName, setFilterAdSetName] = useState<string>('All');
+  const [filterCampaign, setFilterCampaign] = useState<string>('All');
+  const [filterConceptName, setFilterConceptName] = useState<string>('All');
+  const [filterAdName, setFilterAdName] = useState<string>('All');
+  const [filterAdCampaign, setFilterAdCampaign] = useState<string>('All');
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('spend');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
@@ -112,11 +117,42 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
 
   const concepts = useMemo(() => rollupConcepts(liveRows, thresholds), [liveRows, thresholds]);
 
+  // ── Dynamic filter options ────────────────────────────────────────────────
+  const adSetNameOptions = useMemo(() =>
+    ['All', ...Array.from(new Set(liveRows.map(r => r.adSetName))).sort()], [liveRows]);
+  const campaignOptions = useMemo(() =>
+    ['All', ...Array.from(new Set(liveRows.map(r => r.campaignName).filter(Boolean))).sort()], [liveRows]);
+  const conceptNameOptions = useMemo(() =>
+    ['All', ...Array.from(new Set(concepts.map(c => c.concept))).sort()], [concepts]);
+  const adNameOptions = useMemo(() =>
+    ['All', ...Array.from(new Set(adRows.map(r => r.adName).filter(Boolean))).sort()], [adRows]);
+  const adCampaignOptions = useMemo(() =>
+    ['All', ...Array.from(new Set(adRows.map(r => r.campaignName).filter(Boolean))).sort()], [adRows]);
+
+  const hasActiveFilters =
+    filterFunnel !== 'All' || filterFormat !== 'All' || filterOutcome !== 'All' ||
+    filterAdSetName !== 'All' || filterCampaign !== 'All' || filterConceptName !== 'All' ||
+    filterAdName !== 'All' || filterAdCampaign !== 'All' || !!search;
+
+  const clearFilters = () => {
+    setFilterFunnel('All'); setFilterFormat('All'); setFilterOutcome('All');
+    setFilterAdSetName('All'); setFilterCampaign('All'); setFilterConceptName('All');
+    setFilterAdName('All'); setFilterAdCampaign('All'); setSearch('');
+  };
+
+  const switchView = (newView: ViewMode) => {
+    if (newView === view) return;
+    setView(newView);
+    clearFilters();
+  };
+
   const filteredRows = useMemo(() => {
     let filtered = liveRows;
     if (filterFunnel !== 'All') filtered = filtered.filter(r => r.funnel === filterFunnel);
     if (filterFormat !== 'All') filtered = filtered.filter(r => r.format === filterFormat);
     if (filterOutcome !== 'All') filtered = filtered.filter(r => r.outcome === filterOutcome);
+    if (filterAdSetName !== 'All') filtered = filtered.filter(r => r.adSetName === filterAdSetName);
+    if (filterCampaign !== 'All') filtered = filtered.filter(r => r.campaignName === filterCampaign);
     if (search) {
       const s = search.toLowerCase();
       filtered = filtered.filter(r =>
@@ -129,13 +165,13 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
       const cmp = typeof ak === 'string' ? ak.localeCompare(bk as string) : (ak as number) - (bk as number);
       return sortDir === 'desc' ? -cmp : cmp;
     });
-  }, [liveRows, filterFunnel, filterFormat, filterOutcome, search, sortKey, sortDir]);
+  }, [liveRows, filterFunnel, filterFormat, filterOutcome, filterAdSetName, filterCampaign, search, sortKey, sortDir]);
 
   const filteredConcepts = useMemo(() => {
     let filtered = concepts;
-    if (filterFunnel !== 'All') filtered = filtered.filter(r => r.funnel === filterFunnel);
     if (filterFormat !== 'All') filtered = filtered.filter(r => r.format === filterFormat);
     if (filterOutcome !== 'All') filtered = filtered.filter(r => r.outcome === filterOutcome);
+    if (filterConceptName !== 'All') filtered = filtered.filter(r => r.concept === filterConceptName);
     if (search) {
       const s = search.toLowerCase();
       filtered = filtered.filter(r => r.concept.toLowerCase().includes(s));
@@ -146,7 +182,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
       const cmp = typeof ak === 'string' ? ak.localeCompare(bk as string) : (ak as number) - (bk as number);
       return sortDir === 'desc' ? -cmp : cmp;
     });
-  }, [concepts, filterFunnel, filterFormat, filterOutcome, search, sortKey, sortDir]);
+  }, [concepts, filterFormat, filterOutcome, filterConceptName, search, sortKey, sortDir]);
 
   const fetchAdView = useCallback(async (preset: string) => {
     setAdViewLoading(true);
@@ -247,6 +283,8 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
 
   const filteredAdRows = useMemo(() => {
     let filtered = adRows;
+    if (filterAdName !== 'All') filtered = filtered.filter(r => r.adName === filterAdName);
+    if (filterAdCampaign !== 'All') filtered = filtered.filter(r => r.campaignName === filterAdCampaign);
     if (search) {
       const s = search.toLowerCase();
       filtered = filtered.filter(r =>
@@ -261,7 +299,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
       const cmp = typeof ak === 'string' ? ak.localeCompare(bk as string) : (ak as number) - (bk as number);
       return sortDir === 'desc' ? -cmp : cmp;
     });
-  }, [adRows, search, sortKey, sortDir]);
+  }, [adRows, filterAdName, filterAdCampaign, search, sortKey, sortDir]);
 
   // ── Export ────────────────────────────────────────────────────────────────
 
@@ -542,6 +580,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
     <div className="space-y-5">
       {toolbar}
       <KPICards current={currentKPIs} previous={previousKPIs} />
+      <WinnersLosersPanel rows={liveRows} />
 
       {/* Threshold Settings */}
       <ThresholdSettingsPanel thresholds={thresholds} onChange={onThresholdsChange} />
@@ -552,19 +591,19 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
         <div className="flex items-center gap-3 flex-wrap">
           <div className="flex bg-zinc-800 rounded-lg p-1 gap-1">
             <button
-              onClick={() => setView('adset')}
+              onClick={() => switchView('adset')}
               className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${view === 'adset' ? 'bg-zinc-600 text-white' : 'text-zinc-400 hover:text-white'}`}
             >
               Ad Set View
             </button>
             <button
-              onClick={() => setView('concept')}
+              onClick={() => switchView('concept')}
               className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${view === 'concept' ? 'bg-zinc-600 text-white' : 'text-zinc-400 hover:text-white'}`}
             >
               Concept Rollup
             </button>
             <button
-              onClick={() => setView('ad')}
+              onClick={() => switchView('ad')}
               className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${view === 'ad' ? 'bg-zinc-600 text-white' : 'text-zinc-400 hover:text-white'}`}
             >
               Ad View
@@ -601,20 +640,47 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
           </div>
         </div>
 
-        {/* Filters */}
-        <div className="flex gap-3 flex-wrap">
-          <FilterSelect label="Funnel" value={filterFunnel} onChange={setFilterFunnel}
-            options={['All', 'PRO', 'RTG', 'Unknown']} />
-          <FilterSelect label="Format" value={filterFormat} onChange={setFilterFormat}
-            options={['All', 'Video', 'Static', 'Mixed', 'Unknown']} />
-          <FilterSelect label="Outcome" value={filterOutcome} onChange={setFilterOutcome}
-            options={['All', ...OUTCOME_OPTIONS]} />
+        {/* View-specific contextual filters */}
+        <div className="flex gap-2 flex-wrap items-center">
+          {view === 'adset' && (<>
+            <FilterSelect label="Funnel" value={filterFunnel} onChange={setFilterFunnel}
+              options={['All', 'PRO', 'RTG', 'Unknown']} />
+            <FilterSelect label="Format" value={filterFormat} onChange={setFilterFormat}
+              options={['All', 'Video', 'Static', 'Mixed', 'Unknown']} />
+            <FilterSelect label="Outcome" value={filterOutcome} onChange={setFilterOutcome}
+              options={['All', ...OUTCOME_OPTIONS]} />
+            <SearchableSelect label="Ad Set" value={filterAdSetName} onChange={setFilterAdSetName}
+              options={adSetNameOptions} />
+            <SearchableSelect label="Campaign" value={filterCampaign} onChange={setFilterCampaign}
+              options={campaignOptions} />
+          </>)}
+          {view === 'concept' && (<>
+            <FilterSelect label="Format" value={filterFormat} onChange={setFilterFormat}
+              options={['All', 'Video', 'Static', 'Mixed', 'Unknown']} />
+            <FilterSelect label="Outcome" value={filterOutcome} onChange={setFilterOutcome}
+              options={['All', ...OUTCOME_OPTIONS]} />
+            <SearchableSelect label="Concept" value={filterConceptName} onChange={setFilterConceptName}
+              options={conceptNameOptions} />
+          </>)}
+          {view === 'ad' && (<>
+            <SearchableSelect label="Ad Name" value={filterAdName} onChange={setFilterAdName}
+              options={adNameOptions} />
+            <SearchableSelect label="Campaign" value={filterAdCampaign} onChange={setFilterAdCampaign}
+              options={adCampaignOptions} />
+          </>)}
         </div>
 
-        <div className="text-xs text-zinc-500">
-          {view === 'ad'
-            ? (adViewLoading ? 'Loading ads…' : `Showing ${filteredAdRows.length} / ${adRows.length} ads`)
-            : `Showing ${view === 'adset' ? filteredRows.length : filteredConcepts.length} / ${view === 'adset' ? liveRows.length : concepts.length} ${view === 'adset' ? 'ad sets' : 'concepts'}`}
+        <div className="flex items-center justify-between">
+          <div className="text-xs text-zinc-500">
+            {view === 'ad'
+              ? (adViewLoading ? 'Loading ads…' : `Showing ${filteredAdRows.length} / ${adRows.length} ads`)
+              : `Showing ${view === 'adset' ? filteredRows.length : filteredConcepts.length} / ${view === 'adset' ? liveRows.length : concepts.length} ${view === 'adset' ? 'ad sets' : 'concepts'}`}
+          </div>
+          {hasActiveFilters && (
+            <button onClick={clearFilters} className="text-xs text-cyan-400 hover:text-cyan-300 transition-colors">
+              Clear filters
+            </button>
+          )}
         </div>
       </div>
 
@@ -832,6 +898,107 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
             )
           )}
         </div>
+      </div>
+    </div>
+  );
+}
+
+function WinnerCard({ row }: { row: AdSetRow }) {
+  const primaryLabel = row.adName || row.adSetName;
+  const secondaryLabel = row.adName ? row.adSetName : undefined;
+  return (
+    <div className="bg-green-950/30 border border-green-700/40 rounded-xl px-3 py-2.5">
+      <div className="flex items-start justify-between gap-2 mb-1">
+        <div className="flex-1 min-w-0">
+          <p className="text-white text-xs font-semibold leading-snug line-clamp-2" title={primaryLabel}>{primaryLabel}</p>
+          {secondaryLabel && <p className="text-zinc-500 text-xs truncate mt-0.5" title={secondaryLabel}>{secondaryLabel}</p>}
+        </div>
+        <span className="text-base font-bold text-green-400 leading-none shrink-0">{formatROAS(row.roas)}</span>
+      </div>
+      <div className="flex items-center gap-1.5 flex-wrap mt-1">
+        <span className={`text-xs font-medium px-1.5 py-0.5 rounded-full ${outcomeColor(row.outcome)}`}>{row.outcome}</span>
+        <span className="text-xs text-zinc-500">
+          {row.purchases > 0 ? `${row.purchases} purchases · ` : ''}{formatCurrency(row.spend)} spent{row.revenue > 0 ? ` · ${formatCurrency(row.revenue)} revenue` : ''}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function LoserCard({ row }: { row: AdSetRow }) {
+  const primaryLabel = row.adName || row.adSetName;
+  const secondaryLabel = row.adName ? row.adSetName : undefined;
+  return (
+    <div className="bg-red-950/30 border border-red-700/40 rounded-xl px-3 py-2.5">
+      <div className="flex items-start justify-between gap-2 mb-1">
+        <div className="flex-1 min-w-0">
+          <p className="text-white text-xs font-semibold leading-snug line-clamp-2" title={primaryLabel}>{primaryLabel}</p>
+          {secondaryLabel && <p className="text-zinc-500 text-xs truncate mt-0.5" title={secondaryLabel}>{secondaryLabel}</p>}
+        </div>
+        <span className="text-base font-bold text-red-400 leading-none shrink-0">{formatROAS(row.roas)}</span>
+      </div>
+      <div className="flex items-center gap-1.5 flex-wrap mt-1">
+        <span className={`text-xs font-medium px-1.5 py-0.5 rounded-full ${outcomeColor(row.outcome)}`}>{row.outcome}</span>
+        <span className="text-xs text-zinc-500">
+          {formatCurrency(row.spend)} spent{row.revenue > 0 ? ` · ${formatCurrency(row.revenue)} revenue` : ''}{row.cpa > 0 ? ` · ${formatCurrency(row.cpa)} CPA` : ''}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function WinnersLosersPanel({ rows }: { rows: AdSetRow[] }) {
+  const winners = rows
+    .filter(r => r.outcome === 'PRO Winner' || r.outcome === 'RTG Winner')
+    .sort((a, b) => b.roas - a.roas)
+    .slice(0, 5);
+  const losers = rows
+    .filter(r => r.outcome === 'Loser - High CPA')
+    .sort((a, b) => b.spend - a.spend)
+    .slice(0, 5);
+  if (winners.length === 0 && losers.length === 0) return null;
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      {winners.length > 0 && (
+        <div>
+          <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wide mb-3 flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-green-400 inline-block"></span>Top Winners
+          </h3>
+          <div className="space-y-2">{winners.map(row => <WinnerCard key={row.id} row={row} />)}</div>
+        </div>
+      )}
+      {losers.length > 0 && (
+        <div>
+          <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wide mb-3 flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-red-400 inline-block"></span>Top Losers
+          </h3>
+          <div className="space-y-2">{losers.map(row => <LoserCard key={row.id} row={row} />)}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SearchableSelect({ label, value, onChange, options }: {
+  label: string; value: string; onChange: (v: string) => void; options: string[];
+}) {
+  const listId = `sl-${label.replace(/\s+/g, '-')}`;
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-xs text-zinc-500">{label}:</span>
+      <div className="relative">
+        <input
+          type="text"
+          list={listId}
+          value={value === 'All' ? '' : value}
+          onChange={e => onChange(e.target.value || 'All')}
+          onBlur={e => { if (!options.includes(e.target.value)) onChange('All'); }}
+          placeholder={`All`}
+          className="bg-zinc-800 border border-zinc-600 rounded-lg px-2 py-1 text-white text-sm focus:outline-none focus:border-cyan-400 w-[160px] placeholder:text-zinc-500"
+        />
+        <datalist id={listId}>
+          {options.filter(o => o !== 'All').map(o => <option key={o} value={o} />)}
+        </datalist>
       </div>
     </div>
   );

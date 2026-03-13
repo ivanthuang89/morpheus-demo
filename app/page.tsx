@@ -5,12 +5,11 @@ import Image from 'next/image';
 import { Bot, BookOpen } from 'lucide-react';
 import { AppData, ThresholdSettings, DEFAULT_THRESHOLDS } from '@/lib/types';
 import TestTracker from '@/components/TestTracker';
-import AIAnalysis from '@/components/AIAnalysis';
 import IvanBot from '@/components/IvanBot';
 import ClientHub from '@/components/ClientHub';
 import ActionsQueue from '@/components/ActionsQueue';
 
-type Tab = 'tracker' | 'actions' | 'analysis' | 'ivanbot' | 'clienthub';
+type Tab = 'tracker' | 'actions' | 'ivanbot' | 'clienthub';
 
 const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
   {
@@ -32,15 +31,6 @@ const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
     ),
   },
   {
-    id: 'analysis',
-    label: 'AI Snapshot',
-    icon: (
-      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
-      </svg>
-    ),
-  },
-  {
     id: 'ivanbot',
     label: 'Neo Bot',
     icon: <Bot className="w-4 h-4" />,
@@ -56,7 +46,6 @@ export default function Home() {
   const [activeTab, setActiveTab] = useState<Tab>('tracker');
   const [appData, setAppData] = useState<AppData>({ current: [] });
   const [thresholds, setThresholds] = useState<ThresholdSettings>(DEFAULT_THRESHOLDS);
-  const [weeklyNarrative, setWeeklyNarrative] = useState('');
 
   const dataCount = appData.current.length;
 
@@ -136,14 +125,6 @@ export default function Home() {
             thresholds={thresholds}
           />
         )}
-        {activeTab === 'analysis' && (
-          <AIAnalysis
-            data={appData}
-            thresholds={thresholds}
-            weeklyNarrative={weeklyNarrative}
-            onWeeklyNarrativeChange={setWeeklyNarrative}
-          />
-        )}
         {activeTab === 'ivanbot' && (
           <IvanBot
             data={appData}
@@ -153,6 +134,7 @@ export default function Home() {
         {activeTab === 'clienthub' && (
           <ClientHub
             data={appData}
+            thresholds={thresholds}
           />
         )}
       </main>

@@ -1,15 +1,24 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { AppData } from '@/lib/types';
+import { AppData, ThresholdSettings, DEFAULT_THRESHOLDS } from '@/lib/types';
 import { AD_ACCOUNTS } from '@/lib/accounts';
-import { StoredDoc, getDocs, saveDocs, StoredLearning, getLearnings, saveLearnings, getKeyDates, saveKeyDates, KeyDates, getUserPreferences, saveUserPreferences } from '@/lib/clientDocs';
+import { StoredDoc, getDocs, saveDocs, StoredLearning, getLearnings, saveLearnings, getKeyDates, saveKeyDates, KeyDates, getUserPreferences, saveUserPreferences, getClientContext } from '@/lib/clientDocs';
+
+function renderMd(text: string): string {
+  return text
+    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+    .split('\n\n')
+    .map(p => `<p class="mb-2 last:mb-0">${p.replace(/\n/g, '<br>')}</p>`)
+    .join('');
+}
 
 interface ClientHubProps {
   data: AppData;
+  thresholds?: ThresholdSettings;
 }
 
-export default function ClientHub({ data }: ClientHubProps) {
+export default function ClientHub({ data, thresholds = DEFAULT_THRESHOLDS }: ClientHubProps) {
   const [selectedAccountId, setSelectedAccountId] = useState(
     data.accountId ?? AD_ACCOUNTS[0].id
   );
@@ -43,6 +52,82 @@ export default function ClientHub({ data }: ClientHubProps) {
     const updated = { ...keyDates, [field]: value };
     setKeyDates(updated);
     saveKeyDates(selectedAccountId, updated);
+  };
+
+  // ── Client Report state ───────────────────────────────────────────────────
+  const [reportText, setReportText] = useState('');
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportError, setReportError] = useState('');
+  const [reportCopied, setReportCopied] = useState(false);
+  const reportAbortRef = useRef<AbortController | null>(null);
+
+  const generateReport = async () => {
+    if (data.current.length === 0) return;
+    if (reportLoading) { reportAbortRef.current?.abort(); return; }
+    setReportText('');
+    setReportError('');
+    setReportCopied(false);
+    setReportLoading(true);
+    reportAbortRef.current = new AbortController();
+
+    const sorted = [...data.current].sort((a, b) => b.spend - a.spend);
+    const dataBlock = sorted.map(r =>
+      `${r.adSetName} (${r.campaignName}): spend $${r.spend.toFixed(0)}, revenue $${r.revenue.toFixed(0)}, ROAS ${(r.roas * 100).toFixed(0)}%, ${r.purchases} purchases, CPA ${r.cpa > 0 ? '$' + r.cpa.toFixed(0) : 'N/A'}, outcome: ${r.outcome}`
+    ).join('\n');
+
+    const accountLine = data.accountName ? ` for ${data.accountName}` : '';
+    const dateLine = data.dateLabel ? ` over ${data.dateLabel}` : '';
+
+    const systemPrompt =
+      `You are a professional digital marketing strategist preparing a performance report for a client. Write a structured, client-facing narrative designed to be copy-pasted into a client email or deck. Professional but accessible tone. Specific numbers throughout. Formatting rules without exception: zero asterisks anywhere, no bullet points, no bold text, no dashes, no markdown of any kind. Write in clean prose paragraphs. No preamble, no sign-off phrases. Structure the report as four paragraphs in this exact order: (1) Opening summary — 2-3 sentences covering overall period performance with total spend, ROAS, and top-level result. (2) What is working — highlight the 2-3 best-performing ad sets by name with their numbers, explain why they are succeeding. (3) What needs attention — call out 1-3 underperformers with specific numbers, be direct but constructive. (4) Recommended next steps — 2-3 clear actions for the coming period. Start directly with the opening summary, no title or header.`;
+
+    const userPrompt =
+      `Write a client performance report${accountLine}${dateLine}. Use real ad set names and exact numbers from the data below.\n\nData:\n${dataBlock}`;
+
+    try {
+      const res = await fetch('/api/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: reportAbortRef.current.signal,
+        body: JSON.stringify({
+          adSets: data.current,
+          thresholds,
+          systemPrompt,
+          clientContext: getClientContext(selectedAccountId),
+          accountId: selectedAccountId,
+          accountName: data.accountName,
+          dateLabel: data.dateLabel,
+          keyDates: getKeyDates(selectedAccountId),
+          userPreferences: getUserPreferences(selectedAccountId) || undefined,
+          messages: [{ role: 'user', content: userPrompt }],
+        }),
+      });
+      if (!res.ok) {
+        const j = await res.json();
+        throw new Error(j.error ?? `Request failed ${res.status}`);
+      }
+      const reader = res.body?.getReader();
+      if (!reader) throw new Error('No response body');
+      const decoder = new TextDecoder();
+      let accumulated = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        accumulated += decoder.decode(value, { stream: true });
+        setReportText(accumulated);
+      }
+    } catch (err) {
+      if ((err as Error).name === 'AbortError') return;
+      setReportError(err instanceof Error ? err.message : 'Something went wrong');
+    } finally {
+      setReportLoading(false);
+    }
+  };
+
+  const copyReport = async () => {
+    await navigator.clipboard.writeText(reportText);
+    setReportCopied(true);
+    setTimeout(() => setReportCopied(false), 2000);
   };
 
   const savePreferences = () => {
@@ -298,6 +383,68 @@ export default function ClientHub({ data }: ClientHubProps) {
             {uploadError}
           </div>
         )}
+      </div>
+
+      {/* Client Report */}
+      <div className="bg-zinc-900 border border-violet-500/30 rounded-xl overflow-hidden">
+        <div className="bg-gradient-to-r from-violet-950/40 to-zinc-900 border-b border-violet-500/20 px-4 py-3 flex items-center justify-between flex-wrap gap-2">
+          <div>
+            <span className="text-xs font-semibold text-white flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 bg-violet-400 rounded-full"></span>
+              Client Report
+            </span>
+            {data.current.length > 0 && (
+              <p className="text-xs text-zinc-500 mt-0.5 ml-3">
+                {data.current.length} ad sets{data.accountName ? ` · ${data.accountName}` : ''}{data.dateLabel ? ` · ${data.dateLabel}` : ''}
+              </p>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            {reportText && !reportLoading && (
+              <>
+                <button
+                  onClick={copyReport}
+                  className={`text-xs px-3 py-1.5 rounded-lg font-medium transition-all ${reportCopied ? 'bg-green-700 text-green-100' : 'bg-zinc-700 hover:bg-zinc-600 text-zinc-300'}`}
+                >
+                  {reportCopied ? 'Copied!' : 'Copy'}
+                </button>
+                <button
+                  onClick={() => window.print()}
+                  className="text-xs px-3 py-1.5 rounded-lg font-medium bg-zinc-700 hover:bg-zinc-600 text-zinc-300 transition-colors"
+                >
+                  Export PDF
+                </button>
+              </>
+            )}
+            <button
+              onClick={generateReport}
+              disabled={data.current.length === 0}
+              className={`text-sm px-4 py-1.5 rounded-lg font-semibold transition-colors disabled:opacity-50 ${
+                reportLoading ? 'bg-red-700 hover:bg-red-600 text-white' : 'bg-violet-600 hover:bg-violet-500 text-white'
+              }`}
+            >
+              {reportLoading ? 'Stop' : reportText ? 'Regenerate' : 'Generate Report'}
+            </button>
+          </div>
+        </div>
+        <div className="px-4 py-4">
+          {reportError && <p className="text-red-400 text-sm">{reportError}</p>}
+          {!reportText && !reportLoading && !reportError && (
+            <p className="text-zinc-500 text-sm">
+              {data.current.length === 0
+                ? 'Load data in the Ads Tracker tab first.'
+                : 'Generate a client-facing performance narrative ready to copy into an email or deck.'}
+            </p>
+          )}
+          {(reportText || reportLoading) && (
+            <div className="text-sm text-zinc-100 leading-relaxed">
+              <div dangerouslySetInnerHTML={{ __html: renderMd(reportText) }} />
+              {reportLoading && (
+                <span className="inline-block w-1.5 h-4 bg-violet-400 ml-0.5 animate-pulse rounded-sm align-text-bottom" />
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Learnings */}

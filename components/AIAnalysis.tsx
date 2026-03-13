@@ -313,10 +313,10 @@ function WeeklySummaryPanel({ rows, thresholds, accountName, accountId, dateLabe
     const dateLine = dateLabel ? ` over ${dateLabel}` : '';
 
     const systemPrompt =
-      'You are a senior strategist at a boutique performance media agency. You know this account inside out. Write like a smart colleague thinking out loud — direct, specific, opinionated. No markdown, no asterisks, no bold text, no bullet points, no dashes, no section headers or labels of any kind. Pure flowing prose only. Drop ad set names and ROAS numbers naturally into your sentences. Weave observations and recommendations together rather than separating them into labeled blocks. Say what you actually think — name the problems, name the wins, say what needs to happen. Write like a person, not a report.';
+      'You are a senior strategist at a boutique performance media agency. You know this account inside out. Write like a sharp colleague sending a Slack message — direct, specific, opinionated. Formatting rules without exception: zero asterisks anywhere, no bullet points, no dashes, no bold text, no section headers or labels, no markdown of any kind. Write in short punchy prose paragraphs, 2-4 sentences each. No preamble, no sign-off phrases. Drop ad set names and exact numbers naturally into sentences. Make the point, back it with a number, move on.';
 
     const userPrompt =
-      `Write a weekly performance narrative${accountLine}${dateLine}. Cover what the data is actually saying — where spend is going, what's working and why, what's wasting budget, and what the priorities are going into next week. Use real ad set names and numbers from the data. Keep it to two or three tight paragraphs. No structure, no labels, no lists — just write.
+      `Write a weekly performance narrative${accountLine}${dateLine}. Cover what the data is actually saying — where spend is concentrated, what is working and why, what is wasting budget, and the one or two priorities for next week. Use real ad set names and numbers. Two or three tight paragraphs, no more.
 
 Data:
 ${dataBlock}`;

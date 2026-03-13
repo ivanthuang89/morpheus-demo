@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { AppData, ThresholdSettings } from '@/lib/types';
-import { getClientContext, getKeyDates } from '@/lib/clientDocs';
+import { getClientContext, getKeyDates, getUserPreferences } from '@/lib/clientDocs';
 
 interface Action {
   priority: 'URGENT' | 'HIGH' | 'MEDIUM';
@@ -124,6 +124,7 @@ export default function ActionsQueue({ data, thresholds }: ActionsQueueProps) {
           thresholds,
           keyDates: accountId ? getKeyDates(accountId) : undefined,
           clientContext: getClientContext(accountId),
+          userPreferences: accountId ? getUserPreferences(accountId) || undefined : undefined,
           accountName: data.accountName,
           dateLabel: data.dateLabel,
         }),

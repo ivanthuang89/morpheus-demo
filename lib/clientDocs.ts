@@ -66,6 +66,20 @@ export function saveLearnings(accountId: string, learnings: StoredLearning[]): v
   localStorage.setItem(LEARNINGS_PREFIX + accountId, JSON.stringify(learnings));
 }
 
+const USER_PREFS_PREFIX = 'userPreferences:';
+
+export function getUserPreferences(accountId: string): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return localStorage.getItem(USER_PREFS_PREFIX + accountId) ?? '';
+  } catch { return ''; }
+}
+
+export function saveUserPreferences(accountId: string, prefs: string): void {
+  if (typeof window === 'undefined') return;
+  localStorage.setItem(USER_PREFS_PREFIX + accountId, prefs);
+}
+
 export function getClientContext(accountId: string | undefined): string {
   if (!accountId) return '';
   const docs = getDocs(accountId);

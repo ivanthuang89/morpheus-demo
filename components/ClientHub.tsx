@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { AppData } from '@/lib/types';
 import { AD_ACCOUNTS } from '@/lib/accounts';
-import { StoredDoc, getDocs, saveDocs, StoredLearning, getLearnings, saveLearnings, getKeyDates, saveKeyDates, KeyDates } from '@/lib/clientDocs';
+import { StoredDoc, getDocs, saveDocs, StoredLearning, getLearnings, saveLearnings, getKeyDates, saveKeyDates, KeyDates, getUserPreferences, saveUserPreferences } from '@/lib/clientDocs';
 
 interface ClientHubProps {
   data: AppData;
@@ -21,17 +21,21 @@ export default function ClientHub({ data }: ClientHubProps) {
   const [uploadError, setUploadError] = useState('');
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [userPrefs, setUserPrefs] = useState(() => getUserPreferences(data.accountId ?? AD_ACCOUNTS[0].id));
+  const [prefsSaved, setPrefsSaved] = useState(false);
+  const prefsSavedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Follow the loaded account when app data changes
   useEffect(() => {
     if (data.accountId) setSelectedAccountId(data.accountId);
   }, [data.accountId]);
 
-  // Reload docs, learnings, and key dates when account changes
+  // Reload docs, learnings, key dates, and prefs when account changes
   useEffect(() => {
     setDocs(getDocs(selectedAccountId));
     setLearnings(getLearnings(selectedAccountId));
     setKeyDates(getKeyDates(selectedAccountId));
+    setUserPrefs(getUserPreferences(selectedAccountId));
     setExpandedIds(new Set());
   }, [selectedAccountId]);
 
@@ -39,6 +43,13 @@ export default function ClientHub({ data }: ClientHubProps) {
     const updated = { ...keyDates, [field]: value };
     setKeyDates(updated);
     saveKeyDates(selectedAccountId, updated);
+  };
+
+  const savePreferences = () => {
+    saveUserPreferences(selectedAccountId, userPrefs);
+    setPrefsSaved(true);
+    if (prefsSavedTimerRef.current) clearTimeout(prefsSavedTimerRef.current);
+    prefsSavedTimerRef.current = setTimeout(() => setPrefsSaved(false), 2500);
   };
 
   const processFile = useCallback(async (file: File) => {
@@ -187,6 +198,35 @@ export default function ClientHub({ data }: ClientHubProps) {
             </div>
           ))}
         </div>
+      </div>
+
+      {/* User Preferences */}
+      <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-4 py-3">
+        <div className="flex items-center justify-between mb-2.5">
+          <span className="text-xs font-semibold text-white flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 bg-violet-400 rounded-full"></span>
+            User Preferences
+          </span>
+          <div className="flex items-center gap-2">
+            {prefsSaved && (
+              <span className="text-xs text-green-400 transition-opacity duration-200">Preferences saved</span>
+            )}
+            <button
+              onClick={savePreferences}
+              className="text-xs bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-zinc-300 px-2.5 py-1 rounded-md transition-colors"
+            >
+              Save
+            </button>
+          </div>
+        </div>
+        <textarea
+          value={userPrefs}
+          onChange={e => setUserPrefs(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) savePreferences(); }}
+          placeholder="Tell the agents how you want them to communicate with you. E.g. 'Keep responses concise and punchy', 'Always give me a bottom line up front', 'Explain things like I'm not a media buyer', 'Use simple language, avoid jargon'"
+          rows={3}
+          className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-white text-xs leading-relaxed placeholder:text-zinc-600 focus:outline-none focus:border-violet-500 focus:ring-1 focus:ring-violet-500 resize-none"
+        />
       </div>
 
       {/* Upload area */}

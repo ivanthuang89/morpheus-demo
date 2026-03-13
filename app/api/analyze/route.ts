@@ -139,7 +139,7 @@ export async function POST(req: NextRequest) {
       adSets, thresholds, messages,
       systemPrompt: systemPromptOverride, systemPersona,
       clientContext, accountId, keyDates,
-      accountName, dateLabel,
+      accountName, dateLabel, userPreferences,
     } = await req.json();
 
     if (!adSets || !Array.isArray(adSets)) {
@@ -177,8 +177,12 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    const userPrefsBlock = userPreferences?.trim()
+      ? `\n\nUser communication preferences — follow these instructions for every response: ${userPreferences.trim()}`
+      : '';
+
     const basePrompt = systemPromptOverride ?? buildSystemPrompt(adSets, thresholds, systemPersona);
-    const systemPrompt = [basePrompt, groundTruth, keyDatesContext, clientContext].filter(Boolean).join('');
+    const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, clientContext].filter(Boolean).join('');
 
     const stream = await client.messages.stream({
       model: 'claude-sonnet-4-20250514',

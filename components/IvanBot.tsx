@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { AppData, ThresholdSettings } from '@/lib/types';
-import { getClientContext, getLearnings, saveLearnings, getKeyDates, StoredLearning } from '@/lib/clientDocs';
+import { getClientContext, getLearnings, saveLearnings, getKeyDates, getUserPreferences, StoredLearning } from '@/lib/clientDocs';
 
 function renderMd(text: string): string {
   return text
@@ -335,6 +335,7 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
           accountName: data.accountName,
           dateLabel: data.dateLabel,
           keyDates: data.accountId ? getKeyDates(data.accountId) : undefined,
+          userPreferences: data.accountId ? getUserPreferences(data.accountId) || undefined : undefined,
         }),
       });
 

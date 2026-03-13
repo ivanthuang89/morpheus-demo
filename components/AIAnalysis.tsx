@@ -3,7 +3,7 @@
 import { useState, useRef } from 'react';
 import { AppData, AdSetRow, ThresholdSettings } from '@/lib/types';
 import { formatCurrency, formatROAS, outcomeColor } from '@/lib/utils';
-import { getClientContext, getKeyDates } from '@/lib/clientDocs';
+import { getClientContext, getKeyDates, getUserPreferences } from '@/lib/clientDocs';
 
 function renderMd(text: string): string {
   return text
@@ -343,6 +343,7 @@ ${dataBlock}`;
           accountName,
           dateLabel,
           keyDates: accountId ? getKeyDates(accountId) : undefined,
+          userPreferences: accountId ? getUserPreferences(accountId) || undefined : undefined,
           messages: [{ role: 'user', content: userPrompt }],
         }),
       });

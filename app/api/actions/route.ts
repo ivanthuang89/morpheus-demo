@@ -13,7 +13,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const { adSets, thresholds, keyDates, clientContext, accountName, dateLabel } = await req.json();
+    const { adSets, thresholds, keyDates, clientContext, accountName, dateLabel, userPreferences } = await req.json();
 
     if (!adSets || !Array.isArray(adSets)) {
       return new Response(JSON.stringify({ error: 'Invalid data' }), {
@@ -73,7 +73,11 @@ export async function POST(req: NextRequest) {
       ? `PRO ROAS target: ${((thresholds.proWinnerRoas ?? 1.5) * 100).toFixed(0)}%, PRO CPA target: $${thresholds.proWinnerCpa ?? 2500}, RTG ROAS target: ${((thresholds.rtgWinnerRoas ?? 2.0) * 100).toFixed(0)}%, RTG CPA target: $${thresholds.rtgWinnerCpa ?? 1000}, min purchases for winner: ${thresholds.minPurchases ?? 2}`
       : 'PRO ROAS target: 150%, RTG ROAS target: 200%';
 
-    const systemPrompt = `You are DealMaker Reach's senior paid media analyst. Analyze the following ad set data against our internal benchmarks and generate a prioritized list of specific recommended actions. Each action must reference the exact ad set name and specific numbers from the data. Categorize each as Scale, Pause, Test, Rotate, or Flag. Order by urgency — immediate threats to budget efficiency first, then scaling opportunities, then testing recommendations. Return ONLY a valid JSON array with no markdown, no preamble, and no trailing text. Each object must have exactly these fields: priority (string: "URGENT", "HIGH", or "MEDIUM"), category (string: "Scale", "Pause", "Test", "Rotate", or "Flag"), title (string: one clear sentence stating what to do), reasoning (string: 2-3 sentences explaining why, citing exact ad set names and numbers).
+    const userPrefsBlock = userPreferences?.trim()
+      ? `User communication preferences — follow these instructions for every response: ${userPreferences.trim()}\n\n`
+      : '';
+
+    const systemPrompt = `${userPrefsBlock}You are DealMaker Reach's senior paid media analyst. Analyze the following ad set data against our internal benchmarks and generate a prioritized list of specific recommended actions. Each action must reference the exact ad set name and specific numbers from the data. Categorize each as Scale, Pause, Test, Rotate, or Flag. Order by urgency — immediate threats to budget efficiency first, then scaling opportunities, then testing recommendations. Return ONLY a valid JSON array with no markdown, no preamble, and no trailing text. Each object must have exactly these fields: priority (string: "URGENT", "HIGH", or "MEDIUM"), category (string: "Scale", "Pause", "Test", "Rotate", or "Flag"), title (string: one clear sentence stating what to do), reasoning (string: 2-3 sentences explaining why, citing exact ad set names and numbers).
 
 Benchmarks: CP Start ≤$200, CP TOFU ≤$400, CP Funded ≤$1500, PRO ROAS ≥100%, RTG ROAS ≥200%
 Account thresholds: ${thresholdStr}${keyDatesStr}

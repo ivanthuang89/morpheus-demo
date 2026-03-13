@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
 import { AD_ACCOUNTS, KeyDates } from '@/lib/accounts';
+import { parseAdSetName } from '@/lib/parseData';
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
@@ -102,7 +103,7 @@ function buildSystemPrompt(adSets: Record<string, unknown>[], thresholds: Record
     const roas = ((r.roas as number) * 100).toFixed(0) + '%';
     const cpa = (r.cpa as number) > 0 ? '$' + (r.cpa as number).toFixed(2) : 'N/A';
     const ctr = ((r.ctr as number) * 100).toFixed(2);
-    return `AD SET: ${r.adSetName}
+    return `AD SET: ${parseAdSetName(r.adSetName as string)}
   Campaign: ${r.campaignName}
   Funnel: ${r.funnel} | Format: ${r.format}
   Spend: $${spend} | Revenue: $${revenue} | ROAS: ${roas}

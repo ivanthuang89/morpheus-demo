@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { AppData, AdSetRow, ThresholdSettings } from '@/lib/types';
 import { getClientContext, getKeyDates, getUserPreferences } from '@/lib/clientDocs';
 import { formatCurrency, formatROAS } from '@/lib/utils';
+import { parseAdSetName } from '@/lib/parseData';
 
 // ── Markdown renderer ─────────────────────────────────────────────────────────
 
@@ -67,7 +68,7 @@ function detectAnomalyActions(rows: AdSetRow[]): ActionItem[] {
         id: `anomaly-${row.adSetName}-budgetwaste-high`,
         priority: 'URGENT',
         category: 'BudgetWaste',
-        title: `${row.adSetName} — ${formatCurrency(row.spend)} spent with 0 purchases`,
+        title: `${parseAdSetName(row.adSetName)} — ${formatCurrency(row.spend)} spent with 0 purchases`,
         reasoning: 'No conversion signal at all at this spend level. Review landing page, audience match, or pause immediately.',
         level: 'Ad Set',
         source: 'anomaly',
@@ -82,7 +83,7 @@ function detectAnomalyActions(rows: AdSetRow[]): ActionItem[] {
         priority: 'HIGH',
         category: 'BudgetWaste',
         level: 'Ad Set',
-        title: `${row.adSetName} — ${formatCurrency(row.spend)} spent, 0 purchases`,
+        title: `${parseAdSetName(row.adSetName)} — ${formatCurrency(row.spend)} spent, 0 purchases`,
         reasoning: 'No conversions recorded. Monitor closely and pause if spend continues without results.',
         source: 'anomaly',
       });
@@ -95,7 +96,7 @@ function detectAnomalyActions(rows: AdSetRow[]): ActionItem[] {
         priority: 'HIGH',
         category: 'Underperforming',
         level: 'Ad Set',
-        title: `${row.adSetName} — ${formatROAS(row.roas)} ROAS, returning less than it costs`,
+        title: `${parseAdSetName(row.adSetName)} — ${formatROAS(row.roas)} ROAS, returning less than it costs`,
         reasoning: `${formatCurrency(row.spend)} spent, ${formatCurrency(row.revenue)} returned. Actively losing money — adjust creative, audience, or pause.`,
         source: 'anomaly',
       });
@@ -108,7 +109,7 @@ function detectAnomalyActions(rows: AdSetRow[]): ActionItem[] {
         priority: 'MEDIUM',
         category: 'CreativeFatigue',
         level: 'Ad Set',
-        title: `${row.adSetName} — ${(row.ctr * 100).toFixed(2)}% CTR, creative not connecting`,
+        title: `${parseAdSetName(row.adSetName)} — ${(row.ctr * 100).toFixed(2)}% CTR, creative not connecting`,
         reasoning: 'Ad is being served but not clicked. Audience may have seen it too many times — needs a creative refresh or audience realignment.',
         source: 'anomaly',
       });
@@ -121,7 +122,7 @@ function detectAnomalyActions(rows: AdSetRow[]): ActionItem[] {
         priority: 'HIGH',
         category: 'ScaleOpportunity',
         level: 'Ad Set',
-        title: `${row.adSetName} — ${formatROAS(row.roas)} ROAS, ready to scale`,
+        title: `${parseAdSetName(row.adSetName)} — ${formatROAS(row.roas)} ROAS, ready to scale`,
         reasoning: `${row.purchases} purchases at ${formatCurrency(row.spend)} spend with strong return. Consider increasing budget 20-25% and monitoring closely.`,
         source: 'anomaly',
       });

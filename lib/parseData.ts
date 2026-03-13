@@ -1,6 +1,65 @@
 import { AdSetRow, ThresholdSettings, DEFAULT_THRESHOLDS } from './types';
 import { detectFunnel, detectFormat, computeOutcome, computeNextStep } from './utils';
 
+// ── Naming parsers ─────────────────────────────────────────────────────────────
+// These parse the internal naming convention used in ad and ad set names.
+// Raw names are kept in the data for filtering and matching; parsers are applied
+// at display and prompt-generation time only.
+
+const FORMAT_KEYWORDS = new Set(['static', 'video', 'ugc', 'image', 'carousel']);
+const ADSET_STOP_WORDS = new Set(['all', 'manual', 'auto', 'higvol', 'lowvol', 'x']);
+
+function splitCamelCase(s: string): string {
+  return s.replace(/([a-z])([A-Z])/g, '$1 $2');
+}
+
+/**
+ * Extracts a human-readable ad name.
+ * Splits by '_', skips the leading date segment (index 0), collects
+ * subsequent segments until a format keyword (Static, Video, UGC, etc.),
+ * then replaces hyphens with spaces.
+ *
+ * "021826_200k-Hours"          → "200k Hours"
+ * "021826_200k-Hours_V31-M42"  → "200k Hours"  (stops before format/end)
+ */
+export function parseAdName(rawName: string): string {
+  if (!rawName) return rawName;
+  const parts = rawName.split('_');
+  if (parts.length < 2) return rawName;
+  const taken: string[] = [];
+  for (let i = 1; i < parts.length; i++) {
+    if (FORMAT_KEYWORDS.has(parts[i].toLowerCase())) break;
+    taken.push(parts[i]);
+  }
+  if (taken.length === 0) return rawName;
+  return taken.join(' ').replace(/-/g, ' ');
+}
+
+/**
+ * Extracts the audience/targeting label from an ad set name.
+ * Finds the 'US' segment, takes everything after it until a stop word
+ * (All, Manual, Auto, HigVol, LowVol, x), splits camelCase, and
+ * replaces hyphens with spaces.
+ *
+ * "031126_First-Mover_Static_US_EnteredFunnel_18+_All_Manual_..."  → "Entered Funnel 18+"
+ * "031126_Problem-Solution_Static_US_Funded_18+_All_..."           → "Funded 18+"
+ *
+ * Falls back to the raw name if 'US' is not found.
+ */
+export function parseAdSetName(rawName: string): string {
+  if (!rawName) return rawName;
+  const parts = rawName.split('_');
+  const usIdx = parts.findIndex(p => p === 'US');
+  if (usIdx === -1) return rawName;
+  const taken: string[] = [];
+  for (let i = usIdx + 1; i < parts.length; i++) {
+    if (ADSET_STOP_WORDS.has(parts[i].toLowerCase())) break;
+    taken.push(parts[i]);
+  }
+  if (taken.length === 0) return rawName;
+  return splitCamelCase(taken.join(' ').replace(/-/g, ' '));
+}
+
 function parseNumber(val: string | undefined): number {
   if (!val) return 0;
   const cleaned = val.replace(/[$,%]/g, '').trim();

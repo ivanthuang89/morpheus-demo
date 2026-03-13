@@ -111,13 +111,23 @@ export function rollupConcepts(rows: AdSetRow[], thresholds: ThresholdSettings =
 }
 
 function extractConcept(adSetName: string): string {
-  // Remove common suffixes like " - V1", " v2", " | 01", date patterns, etc.
-  return adSetName
-    .replace(/[\s_-]+v\d+$/i, '')
-    .replace(/[\s_|-]+\d{1,3}$/i, '')
-    .replace(/\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\s*\d{0,4}$/i, '')
-    .replace(/\s*\|\s*\d+$/, '')
-    .trim();
+  // For the MMDDYY_Concept_Format_US_... naming convention: take segments
+  // from index 1 until hitting a format keyword, replace hyphens with spaces.
+  const FORMAT_KW = new Set(['static', 'video', 'ugc', 'image', 'carousel']);
+  const parts = adSetName.split('_');
+  const taken: string[] = [];
+  for (let i = 1; i < parts.length; i++) {
+    if (FORMAT_KW.has(parts[i].toLowerCase())) break;
+    taken.push(parts[i]);
+  }
+  if (taken.length === 0) {
+    // Fallback: strip version/number suffixes from raw name
+    return adSetName
+      .replace(/[\s_-]+v\d+$/i, '')
+      .replace(/[\s_|-]+\d{1,3}$/i, '')
+      .trim();
+  }
+  return taken.join(' ').replace(/-/g, ' ').trim();
 }
 
 export function formatCurrency(value: number): string {

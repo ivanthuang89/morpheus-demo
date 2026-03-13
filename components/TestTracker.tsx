@@ -3,7 +3,7 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { AdSetRow, OutcomeType, ThresholdSettings, AppData, ConceptRollup, DateRange } from '@/lib/types';
 import { computeKPIs, computeOutcome, computeNextStep, rollupConcepts, outcomeColor, roasColor, cpaColor, formatCurrency, formatROAS, formatPercent } from '@/lib/utils';
-import { parseAPIResponse } from '@/lib/parseData';
+import { parseAPIResponse, parseAdName, parseAdSetName } from '@/lib/parseData';
 import { AD_ACCOUNTS } from '@/lib/accounts';
 import { getKeyDates } from '@/lib/clientDocs';
 
@@ -119,13 +119,13 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
 
   // ── Dynamic filter options ────────────────────────────────────────────────
   const adSetNameOptions = useMemo(() =>
-    ['All', ...Array.from(new Set(liveRows.map(r => r.adSetName))).sort()], [liveRows]);
+    ['All', ...Array.from(new Set(liveRows.map(r => parseAdSetName(r.adSetName)))).sort()], [liveRows]);
   const campaignOptions = useMemo(() =>
     ['All', ...Array.from(new Set(liveRows.map(r => r.campaignName).filter(Boolean))).sort()], [liveRows]);
   const conceptNameOptions = useMemo(() =>
     ['All', ...Array.from(new Set(concepts.map(c => c.concept))).sort()], [concepts]);
   const adNameOptions = useMemo(() =>
-    ['All', ...Array.from(new Set(adRows.map(r => r.adName).filter(Boolean))).sort()], [adRows]);
+    ['All', ...Array.from(new Set(adRows.map(r => parseAdName(r.adName)).filter(Boolean))).sort()], [adRows]);
   const adCampaignOptions = useMemo(() =>
     ['All', ...Array.from(new Set(adRows.map(r => r.campaignName).filter(Boolean))).sort()], [adRows]);
 
@@ -151,7 +151,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
     if (filterFunnel !== 'All') filtered = filtered.filter(r => r.funnel === filterFunnel);
     if (filterFormat !== 'All') filtered = filtered.filter(r => r.format === filterFormat);
     if (filterOutcome !== 'All') filtered = filtered.filter(r => r.outcome === filterOutcome);
-    if (filterAdSetName !== 'All') filtered = filtered.filter(r => r.adSetName === filterAdSetName);
+    if (filterAdSetName !== 'All') filtered = filtered.filter(r => parseAdSetName(r.adSetName) === filterAdSetName);
     if (filterCampaign !== 'All') filtered = filtered.filter(r => r.campaignName === filterCampaign);
     if (search) {
       const s = search.toLowerCase();
@@ -283,7 +283,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
 
   const filteredAdRows = useMemo(() => {
     let filtered = adRows;
-    if (filterAdName !== 'All') filtered = filtered.filter(r => r.adName === filterAdName);
+    if (filterAdName !== 'All') filtered = filtered.filter(r => parseAdName(r.adName) === filterAdName);
     if (filterAdCampaign !== 'All') filtered = filtered.filter(r => r.campaignName === filterAdCampaign);
     if (search) {
       const s = search.toLowerCase();
@@ -735,10 +735,10 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                   {filteredAdRows.map((row, i) => (
                     <tr key={i} className="hover:bg-zinc-800/40 transition-colors">
                       <td className="px-3 py-3 max-w-[200px]">
-                        <div className="text-white font-medium truncate" title={row.adName}>{row.adName}</div>
+                        <div className="text-white font-medium truncate" title={row.adName}>{parseAdName(row.adName)}</div>
                       </td>
                       <td className="px-3 py-3 max-w-[160px]">
-                        <div className="text-zinc-300 text-xs truncate" title={row.adSetName}>{row.adSetName}</div>
+                        <div className="text-zinc-300 text-xs truncate" title={row.adSetName}>{parseAdSetName(row.adSetName)}</div>
                       </td>
                       <td className="px-3 py-3 max-w-[160px]">
                         <div className="text-zinc-500 text-xs truncate" title={row.campaignName}>{row.campaignName}</div>
@@ -801,7 +801,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                       )}
                     </td>
                     <td className="px-3 py-3 max-w-[200px]">
-                      <div className="text-white font-medium truncate" title={row.adSetName}>{row.adSetName}</div>
+                      <div className="text-white font-medium truncate" title={row.adSetName}>{parseAdSetName(row.adSetName)}</div>
                       <div className="text-zinc-500 text-xs truncate" title={row.campaignName}>{row.campaignName}</div>
                     </td>
                     <td className="px-3 py-3">
@@ -904,8 +904,8 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
 }
 
 function WinnerCard({ row }: { row: AdSetRow }) {
-  const primaryLabel = row.adName || row.adSetName;
-  const secondaryLabel = row.adName ? row.adSetName : undefined;
+  const primaryLabel = row.adName ? parseAdName(row.adName) : parseAdSetName(row.adSetName);
+  const secondaryLabel = row.adName ? parseAdSetName(row.adSetName) : undefined;
   return (
     <div className="bg-green-950/30 border border-green-700/40 rounded-xl px-3 py-2.5">
       <div className="flex items-start justify-between gap-2 mb-1">
@@ -926,8 +926,8 @@ function WinnerCard({ row }: { row: AdSetRow }) {
 }
 
 function LoserCard({ row }: { row: AdSetRow }) {
-  const primaryLabel = row.adName || row.adSetName;
-  const secondaryLabel = row.adName ? row.adSetName : undefined;
+  const primaryLabel = row.adName ? parseAdName(row.adName) : parseAdSetName(row.adSetName);
+  const secondaryLabel = row.adName ? parseAdSetName(row.adSetName) : undefined;
   return (
     <div className="bg-red-950/30 border border-red-700/40 rounded-xl px-3 py-2.5">
       <div className="flex items-start justify-between gap-2 mb-1">

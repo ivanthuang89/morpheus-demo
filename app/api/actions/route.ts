@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
 import { KeyDates } from '@/lib/accounts';
+import { parseAdSetName, parseAdName } from '@/lib/parseData';
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
@@ -50,7 +51,7 @@ export async function POST(req: NextRequest) {
     const adSetDataStr = sorted.map((r: Record<string, unknown>) => {
       const roas = ((r.roas as number) * 100).toFixed(0);
       const cpa = (r.cpa as number) > 0 ? `$${(r.cpa as number).toFixed(0)}` : 'N/A';
-      return `- ${r.adSetName} | ${r.funnel} | spend $${(r.spend as number).toFixed(0)} | ROAS ${roas}% | CPA ${cpa} | purchases ${r.purchases} | outcome: ${r.outcome}`;
+      return `- ${parseAdSetName(r.adSetName as string)} | ${r.funnel} | spend $${(r.spend as number).toFixed(0)} | ROAS ${roas}% | CPA ${cpa} | purchases ${r.purchases} | outcome: ${r.outcome}`;
     }).join('\n');
 
     // Ad-level data section (optional)
@@ -63,7 +64,7 @@ export async function POST(req: NextRequest) {
         const roas = ((r.roas as number) * 100).toFixed(0);
         const cpa = (r.cpa as number) > 0 ? `$${(r.cpa as number).toFixed(0)}` : 'N/A';
         const ctr = r.ctr ? `${((r.ctr as number) * 100).toFixed(2)}% CTR` : '';
-        return `- "${r.adName ?? r.adSetName}" (in ad set: ${r.adSetName}) | spend $${(r.spend as number).toFixed(0)} | ROAS ${roas}% | CPA ${cpa} | purchases ${r.purchases}${ctr ? ` | ${ctr}` : ''}`;
+        return `- "${r.adName ? parseAdName(r.adName as string) : parseAdSetName(r.adSetName as string)}" (in ad set: ${parseAdSetName(r.adSetName as string)}) | spend $${(r.spend as number).toFixed(0)} | ROAS ${roas}% | CPA ${cpa} | purchases ${r.purchases}${ctr ? ` | ${ctr}` : ''}`;
       }).join('\n');
       adLevelSection = `\n\nAD LEVEL DATA (${sortedAds.length} individual ads by spend):\n${adDataStr}`;
     }

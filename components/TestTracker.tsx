@@ -348,7 +348,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
       </div>
 
       {/* Toolbar */}
-      <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-4 py-3 flex flex-wrap items-center gap-3">
+      <div className="bg-zinc-900/95 backdrop-blur-sm border border-zinc-700 rounded-xl px-4 py-3 flex flex-wrap items-center gap-3 sticky top-[105px] z-30">
         {/* Account selector */}
         <select
           value={selectedAccountId}

@@ -56,6 +56,7 @@ export default function Home() {
   const [activeTab, setActiveTab] = useState<Tab>('tracker');
   const [appData, setAppData] = useState<AppData>({ current: [] });
   const [thresholds, setThresholds] = useState<ThresholdSettings>(DEFAULT_THRESHOLDS);
+  const [weeklyNarrative, setWeeklyNarrative] = useState('');
 
   const dataCount = appData.current.length;
 
@@ -94,7 +95,7 @@ export default function Home() {
       </header>
 
       {/* Tab Navigation */}
-      <div className="border-b border-zinc-800 bg-zinc-950/50">
+      <div className="border-b border-zinc-800 bg-zinc-950/80 backdrop-blur-md sticky top-14 z-40">
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
           <nav className="flex gap-1">
             {TABS.map(tab => (
@@ -102,7 +103,7 @@ export default function Home() {
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
                 onMouseDown={e => e.preventDefault()}
-                className={`flex items-center gap-2 px-4 py-3.5 text-sm font-medium border-b-2 transition-all ${
+                className={`flex items-center gap-2 px-4 py-3.5 text-sm font-medium border-b-2 transition-[color,border-color] duration-200 ${
                   activeTab === tab.id
                     ? 'border-cyan-400 text-cyan-400'
                     : 'border-transparent text-zinc-500 hover:text-zinc-300 hover:border-zinc-600'
@@ -139,6 +140,8 @@ export default function Home() {
           <AIAnalysis
             data={appData}
             thresholds={thresholds}
+            weeklyNarrative={weeklyNarrative}
+            onWeeklyNarrativeChange={setWeeklyNarrative}
           />
         )}
         {activeTab === 'ivanbot' && (

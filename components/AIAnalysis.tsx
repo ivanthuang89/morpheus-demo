@@ -8,6 +8,8 @@ import { getClientContext, getKeyDates } from '@/lib/clientDocs';
 interface AIAnalysisProps {
   data: AppData;
   thresholds: ThresholdSettings;
+  weeklyNarrative: string;
+  onWeeklyNarrativeChange: (s: string) => void;
 }
 
 // ─── Anomaly Alerts ───────────────────────────────────────────────────────────
@@ -182,40 +184,57 @@ function AnomalyAlertsPanel({ rows }: { rows: AdSetRow[] }) {
 
 // ─── Winners / Losers Panel ───────────────────────────────────────────────────
 
+function ThumbnailBox({ url, accent }: { url?: string; accent: string }) {
+  return (
+    <div className={`w-12 h-12 rounded-lg border ${accent} bg-zinc-800 flex items-center justify-center shrink-0 overflow-hidden`}>
+      {url ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={url} alt="" className="w-full h-full object-cover" />
+      ) : (
+        <svg className="w-5 h-5 text-zinc-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+        </svg>
+      )}
+    </div>
+  );
+}
+
 function WinnerCard({ row }: { row: AdSetRow }) {
   return (
-    <div className="bg-green-950/30 border border-green-700/40 rounded-xl p-4 flex flex-col gap-2">
-      <div className="flex items-start justify-between gap-2">
-        <span className={`text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap shrink-0 ${outcomeColor(row.outcome)}`}>
-          {row.outcome}
-        </span>
-        <span className="text-right text-2xl font-bold text-green-400 leading-none">{formatROAS(row.roas)}</span>
+    <div className="bg-green-950/30 border border-green-700/40 rounded-xl px-3 py-2.5 flex items-center gap-3">
+      <ThumbnailBox url={row.thumbnail_url} accent="border-green-800/60" />
+      <div className="flex-1 min-w-0">
+        <div className="flex items-start justify-between gap-2 mb-1">
+          <p className="text-white text-xs font-semibold leading-snug line-clamp-2 flex-1" title={row.adSetName}>{row.adSetName}</p>
+          <span className="text-base font-bold text-green-400 leading-none shrink-0">{formatROAS(row.roas)}</span>
+        </div>
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className={`text-xs font-medium px-1.5 py-0.5 rounded-full ${outcomeColor(row.outcome)}`}>{row.outcome}</span>
+          <span className="text-xs text-zinc-500">
+            {row.purchases > 0 ? `${row.purchases} purchases · ` : ''}{formatCurrency(row.spend)} spent
+          </span>
+        </div>
       </div>
-      <p className="text-white text-sm font-semibold leading-snug line-clamp-2" title={row.adSetName}>{row.adSetName}</p>
-      <p className="text-xs text-zinc-400">
-        {row.purchases > 0 ? `${row.purchases} purchases` : ''}
-        {row.purchases > 0 && row.cpa > 0 ? ' · ' : ''}
-        {row.cpa > 0 ? `${formatCurrency(row.cpa)} CPA` : ''}
-        {' · '}{formatCurrency(row.spend)} spent
-      </p>
     </div>
   );
 }
 
 function LoserCard({ row }: { row: AdSetRow }) {
   return (
-    <div className="bg-red-950/30 border border-red-700/40 rounded-xl p-4 flex flex-col gap-2">
-      <div className="flex items-start justify-between gap-2">
-        <span className={`text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap shrink-0 ${outcomeColor(row.outcome)}`}>
-          {row.outcome}
-        </span>
-        <span className="text-right text-2xl font-bold text-red-400 leading-none">{formatCurrency(row.cpa > 0 ? row.cpa : row.spend)}</span>
+    <div className="bg-red-950/30 border border-red-700/40 rounded-xl px-3 py-2.5 flex items-center gap-3">
+      <ThumbnailBox url={row.thumbnail_url} accent="border-red-800/60" />
+      <div className="flex-1 min-w-0">
+        <div className="flex items-start justify-between gap-2 mb-1">
+          <p className="text-white text-xs font-semibold leading-snug line-clamp-2 flex-1" title={row.adSetName}>{row.adSetName}</p>
+          <span className="text-base font-bold text-red-400 leading-none shrink-0">{formatROAS(row.roas)}</span>
+        </div>
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className={`text-xs font-medium px-1.5 py-0.5 rounded-full ${outcomeColor(row.outcome)}`}>{row.outcome}</span>
+          <span className="text-xs text-zinc-500">
+            {formatCurrency(row.spend)} spent{row.cpa > 0 ? ` · ${formatCurrency(row.cpa)} CPA` : ''}
+          </span>
+        </div>
       </div>
-      <p className="text-white text-sm font-semibold leading-snug line-clamp-2" title={row.adSetName}>{row.adSetName}</p>
-      <p className="text-xs text-zinc-400">
-        {formatCurrency(row.spend)} spent · {formatROAS(row.roas)} ROAS
-        {row.cpa > 0 ? ` · ${formatCurrency(row.cpa)} CPA` : ''}
-      </p>
     </div>
   );
 }
@@ -224,24 +243,24 @@ function WinnersLosersPanel({ rows }: { rows: AdSetRow[] }) {
   const winners = rows
     .filter(r => r.outcome === 'PRO Winner' || r.outcome === 'RTG Winner')
     .sort((a, b) => b.roas - a.roas)
-    .slice(0, 3);
+    .slice(0, 5);
 
   const losers = rows
     .filter(r => r.outcome === 'Loser - High CPA')
     .sort((a, b) => b.spend - a.spend)
-    .slice(0, 3);
+    .slice(0, 5);
 
   if (winners.length === 0 && losers.length === 0) return null;
 
   return (
-    <div className="space-y-4">
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
       {winners.length > 0 && (
         <div>
           <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wide mb-3 flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-green-400 inline-block"></span>
             Top Winners
           </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="space-y-2">
             {winners.map(row => <WinnerCard key={row.id} row={row} />)}
           </div>
         </div>
@@ -252,7 +271,7 @@ function WinnersLosersPanel({ rows }: { rows: AdSetRow[] }) {
             <span className="w-2 h-2 rounded-full bg-red-400 inline-block"></span>
             Top Losers
           </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="space-y-2">
             {losers.map(row => <LoserCard key={row.id} row={row} />)}
           </div>
         </div>
@@ -263,14 +282,15 @@ function WinnersLosersPanel({ rows }: { rows: AdSetRow[] }) {
 
 // ─── Weekly Narrative Summary ─────────────────────────────────────────────────
 
-function WeeklySummaryPanel({ rows, thresholds, accountName, accountId, dateLabel }: {
+function WeeklySummaryPanel({ rows, thresholds, accountName, accountId, dateLabel, summary, onSummaryChange }: {
   rows: AdSetRow[];
   thresholds: ThresholdSettings;
   accountName?: string;
   accountId?: string;
   dateLabel?: string;
+  summary: string;
+  onSummaryChange: (s: string) => void;
 }) {
-  const [summary, setSummary] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
@@ -287,7 +307,7 @@ function WeeklySummaryPanel({ rows, thresholds, accountName, accountId, dateLabe
       abortRef.current?.abort();
       return;
     }
-    setSummary('');
+    onSummaryChange('');
     setError('');
     setCopied(false);
     setLoading(true);
@@ -352,7 +372,7 @@ ${dataBlock}`;
         const { done, value } = await reader.read();
         if (done) break;
         accumulated += decoder.decode(value, { stream: true });
-        setSummary(accumulated);
+        onSummaryChange(accumulated);
       }
     } catch (err) {
       if ((err as Error).name === 'AbortError') return;
@@ -438,7 +458,7 @@ ${dataBlock}`;
   );
 }
 
-export default function AIAnalysis({ data, thresholds }: AIAnalysisProps) {
+export default function AIAnalysis({ data, thresholds, weeklyNarrative, onWeeklyNarrativeChange }: AIAnalysisProps) {
   const rows = data.current;
 
   if (rows.length === 0) {
@@ -455,7 +475,7 @@ export default function AIAnalysis({ data, thresholds }: AIAnalysisProps) {
 
   return (
     <div className="space-y-6">
-      <WeeklySummaryPanel rows={rows} thresholds={thresholds} accountName={data.accountName} accountId={data.accountId} dateLabel={data.dateLabel} />
+      <WeeklySummaryPanel rows={rows} thresholds={thresholds} accountName={data.accountName} accountId={data.accountId} dateLabel={data.dateLabel} summary={weeklyNarrative} onSummaryChange={onWeeklyNarrativeChange} />
       <WinnersLosersPanel rows={rows} />
       <AnomalyAlertsPanel rows={rows} />
     </div>

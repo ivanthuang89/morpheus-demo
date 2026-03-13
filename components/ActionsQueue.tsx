@@ -235,18 +235,18 @@ export default function ActionsQueue({ data, thresholds }: ActionsQueueProps) {
         </div>
       )}
 
-      {/* Loading skeleton */}
-      {loading && actions.length === 0 && (
+      {/* Loading skeleton — shown on first load and regeneration */}
+      {loading && (
         <div className="space-y-3">
-          {[1, 2, 3, 4].map(i => (
+          {[1, 2, 3, 4, 5].map(i => (
             <div key={i} className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 animate-pulse">
               <div className="flex items-center gap-3 mb-3">
                 <div className="h-5 w-16 bg-zinc-800 rounded-full" />
                 <div className="h-5 w-14 bg-zinc-800 rounded-full" />
               </div>
-              <div className="h-4 bg-zinc-800 rounded w-3/4 mb-2" />
-              <div className="h-3 bg-zinc-800 rounded w-full mb-1" />
-              <div className="h-3 bg-zinc-800 rounded w-5/6" />
+              <div className="h-4 bg-zinc-800/80 rounded w-3/4 mb-2.5" />
+              <div className="h-3 bg-zinc-800/80 rounded w-full mb-1.5" />
+              <div className="h-3 bg-zinc-800/80 rounded w-5/6" />
             </div>
           ))}
         </div>

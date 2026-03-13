@@ -293,12 +293,11 @@ function WeeklySummaryPanel({ rows, thresholds, accountName, accountId, dateLabe
     setLoading(true);
     abortRef.current = new AbortController();
 
-    const top20 = [...rows]
-      .sort((a, b) => b.spend - a.spend)
-      .slice(0, 20);
+    // All rows sorted by spend — no truncation
+    const sorted = [...rows].sort((a, b) => b.spend - a.spend);
 
-    const dataBlock = top20.map(r =>
-      `${r.adSetName} (${r.campaignName}): spend $${r.spend.toFixed(0)}, revenue $${r.revenue.toFixed(0)}, ROAS ${r.roas.toFixed(2)}x, ${r.purchases} purchases, CPA ${r.cpa > 0 ? '$' + r.cpa.toFixed(0) : 'N/A'}, outcome: ${r.outcome}`
+    const dataBlock = sorted.map(r =>
+      `${r.adSetName} (${r.campaignName}): spend $${r.spend.toFixed(0)}, revenue $${r.revenue.toFixed(0)}, ROAS ${(r.roas * 100).toFixed(0)}%, ${r.purchases} purchases, CPA ${r.cpa > 0 ? '$' + r.cpa.toFixed(0) : 'N/A'}, outcome: ${r.outcome}`
     ).join('\n');
 
     const accountLine = accountName ? ` for ${accountName}` : '';
@@ -332,6 +331,8 @@ ${dataBlock}`;
           systemPrompt,
           clientContext: getClientContext(accountId),
           accountId,
+          accountName,
+          dateLabel,
           keyDates: accountId ? getKeyDates(accountId) : undefined,
           messages: [{ role: 'user', content: userPrompt }],
         }),
@@ -370,11 +371,9 @@ ${dataBlock}`;
             <span className="w-2 h-2 rounded-full bg-violet-400 inline-block"></span>
             <h2 className="text-base font-bold text-white tracking-tight">Weekly Narrative Summary</h2>
           </div>
-          {(accountName || dateLabel) && (
-            <p className="text-xs text-violet-300/70 ml-4">
-              {accountName}{accountName && dateLabel ? ' · ' : ''}{dateLabel}
-            </p>
-          )}
+          <p className="text-xs text-violet-300/70 ml-4">
+            Based on {rows.length} ad sets{accountName ? ` · ${accountName}` : ''}{dateLabel ? ` · ${dateLabel}` : ''}
+          </p>
         </div>
         <div className="flex items-center gap-2">
           {summary && !loading && (

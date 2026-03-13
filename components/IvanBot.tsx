@@ -308,6 +308,8 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
           systemPersona: agent.persona,
           clientContext: getClientContext(data.accountId),
           accountId: data.accountId,
+          accountName: data.accountName,
+          dateLabel: data.dateLabel,
           keyDates: data.accountId ? getKeyDates(data.accountId) : undefined,
         }),
       });
@@ -443,8 +445,8 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
               <p className="text-cyan-400 text-sm mt-0.5">{agent.role}</p>
               <p className="text-zinc-500 text-sm mt-1">
                 {rows.length === 0
-                  ? 'Load data first from the Load Data tab.'
-                  : `Your top ${Math.min(rows.length, 40)} ad sets are loaded as context.`}
+                  ? 'Load data first from the Ads Tracker tab.'
+                  : `${rows.length} ad sets loaded as context.`}
               </p>
             </div>
 
@@ -484,6 +486,16 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
 
         <div ref={bottomRef} />
       </div>
+
+      {/* Data provenance */}
+      {rows.length > 0 && (
+        <div className="px-3 pt-2 pb-0">
+          <span className="inline-flex items-center gap-1.5 text-xs text-zinc-500 bg-zinc-800/60 border border-zinc-700 rounded-full px-2.5 py-0.5">
+            <span className="w-1.5 h-1.5 bg-green-400 rounded-full"></span>
+            Based on {rows.length} ad sets{data.accountName ? ` · ${data.accountName}` : ''}{data.dateLabel ? ` · ${data.dateLabel}` : ''}
+          </span>
+        </div>
+      )}
 
       {/* Input */}
       <div className="border-t border-zinc-800 p-3">

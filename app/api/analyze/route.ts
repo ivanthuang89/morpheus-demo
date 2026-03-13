@@ -27,7 +27,6 @@ function extractAudience(adSetName: string): string {
   for (const { label, pattern } of AUDIENCE_PATTERNS) {
     if (pattern.test(adSetName)) return label;
   }
-  // Fallback: grab first capitalised token that looks like a segment
   const match = adSetName.match(/\b([A-Z][A-Za-z0-9%-]{2,})\b/);
   return match ? match[1] : 'Other';
 }
@@ -70,12 +69,34 @@ ${lines.join('\n')}
 Top performing audience: ${best.audience} (${(best.roas * 100).toFixed(0)}% ROAS)${worst && worst.audience !== best.audience ? `\nWeakest audience by ROAS (min $500 spend): ${worst.audience} (${(worst.roas * 100).toFixed(0)}% ROAS)` : ''}`;
 }
 
-function buildSystemPrompt(adSets: Record<string, unknown>[], thresholds: Record<string, number>, personaOverride?: string): string {
-  const top40 = [...adSets]
-    .sort((a, b) => (b.spend as number) - (a.spend as number))
-    .slice(0, 40);
+// Compute authoritative totals from all ad sets and format as a ground-truth block
+function buildGroundTruth(
+  adSets: Record<string, unknown>[],
+  accountName?: string,
+  dateLabel?: string,
+): string {
+  const totalSpend     = adSets.reduce((s, r) => s + ((r.spend as number) || 0), 0);
+  const totalRevenue   = adSets.reduce((s, r) => s + ((r.revenue as number) || 0), 0);
+  const totalPurchases = adSets.reduce((s, r) => s + ((r.purchases as number) || 0), 0);
+  const overallRoas    = totalSpend > 0 ? (totalRevenue / totalSpend) * 100 : 0;
 
-  const dataStr = top40.map((r) => {
+  const lines = [
+    `Total ad sets: ${adSets.length}`,
+    `Total spend: $${Math.round(totalSpend).toLocaleString('en-US')}`,
+    `Total revenue: $${Math.round(totalRevenue).toLocaleString('en-US')}`,
+    `Total purchases: ${totalPurchases}`,
+    `Overall ROAS: ${overallRoas.toFixed(0)}%`,
+  ];
+  if (accountName) lines.unshift(`Account: ${accountName}`);
+  if (dateLabel)   lines.unshift(`Date range: ${dateLabel}`);
+
+  return `\n\nDATA GROUND TRUTH — your analysis must reconcile with these authoritative figures:\n${lines.map(l => `- ${l}`).join('\n')}`;
+}
+
+function buildSystemPrompt(adSets: Record<string, unknown>[], thresholds: Record<string, number>, personaOverride?: string): string {
+  const sorted = [...adSets].sort((a, b) => (b.spend as number) - (a.spend as number));
+
+  const dataStr = sorted.map((r) => {
     const spend = (r.spend as number).toFixed(2);
     const revenue = (r.revenue as number).toFixed(2);
     const roas = ((r.roas as number) * 100).toFixed(0) + '%';
@@ -98,7 +119,7 @@ Keep responses conversational and concise — get to the point quickly. Only go 
 
   return `${persona}
 
-PERFORMANCE DATA (Top ${top40.length} Ad Sets by Spend):
+PERFORMANCE DATA (All ${sorted.length} Ad Sets by Spend):
 ${dataStr}
 ${audienceSummary ? `\n${audienceSummary}\n` : ''}
 Threshold Settings:
@@ -116,7 +137,12 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const { adSets, thresholds, messages, systemPrompt: systemPromptOverride, systemPersona, clientContext, accountId, keyDates } = await req.json();
+    const {
+      adSets, thresholds, messages,
+      systemPrompt: systemPromptOverride, systemPersona,
+      clientContext, accountId, keyDates,
+      accountName, dateLabel,
+    } = await req.json();
 
     if (!adSets || !Array.isArray(adSets)) {
       return new Response(JSON.stringify({ error: 'Invalid data' }), {
@@ -125,17 +151,15 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    // Ground truth — always injected so totals are never ambiguous
+    const groundTruth = buildGroundTruth(adSets, accountName, dateLabel);
+
     // Build key dates context
     let keyDatesContext = '';
     {
       const today = new Date(); today.setHours(0, 0, 0, 0);
-
-      // Use client-provided keyDates if available, otherwise fall back to account defaults
       let kd: KeyDates | undefined = keyDates;
-      if (!kd && accountId) {
-        kd = AD_ACCOUNTS.find(a => a.id === accountId)?.keyDates;
-      }
-
+      if (!kd && accountId) kd = AD_ACCOUNTS.find(a => a.id === accountId)?.keyDates;
       if (kd) {
         const entries: { label: string; value: string }[] = [
           { label: 'Period 1', value: kd.period1 },
@@ -156,7 +180,7 @@ export async function POST(req: NextRequest) {
     }
 
     const basePrompt = systemPromptOverride ?? buildSystemPrompt(adSets, thresholds, systemPersona);
-    const systemPrompt = [basePrompt, keyDatesContext, clientContext].filter(Boolean).join('');
+    const systemPrompt = [basePrompt, groundTruth, keyDatesContext, clientContext].filter(Boolean).join('');
 
     const stream = await client.messages.stream({
       model: 'claude-sonnet-4-20250514',

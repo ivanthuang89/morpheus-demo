@@ -13,7 +13,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const { adSets, thresholds, keyDates, clientContext } = await req.json();
+    const { adSets, thresholds, keyDates, clientContext, accountName, dateLabel } = await req.json();
 
     if (!adSets || !Array.isArray(adSets)) {
       return new Response(JSON.stringify({ error: 'Invalid data' }), {
@@ -42,16 +42,32 @@ export async function POST(req: NextRequest) {
       keyDatesStr = `\nKey campaign dates: ${parts.join(', ')}`;
     }
 
-    // Format ad set data — top 50 by spend
-    const top50 = [...adSets]
-      .sort((a: Record<string, unknown>, b: Record<string, unknown>) => (b.spend as number) - (a.spend as number))
-      .slice(0, 50);
+    // All ad sets sorted by spend — no row cap
+    const sorted = [...adSets].sort(
+      (a: Record<string, unknown>, b: Record<string, unknown>) => (b.spend as number) - (a.spend as number)
+    );
 
-    const dataStr = top50.map((r: Record<string, unknown>) => {
+    const dataStr = sorted.map((r: Record<string, unknown>) => {
       const roas = ((r.roas as number) * 100).toFixed(0);
       const cpa = (r.cpa as number) > 0 ? `$${(r.cpa as number).toFixed(0)}` : 'N/A';
       return `- ${r.adSetName} | ${r.funnel} | spend $${(r.spend as number).toFixed(0)} | ROAS ${roas}% | CPA ${cpa} | purchases ${r.purchases} | outcome: ${r.outcome}`;
     }).join('\n');
+
+    // Compute authoritative totals
+    const totalSpend     = adSets.reduce((s: number, r: Record<string, unknown>) => s + ((r.spend as number) || 0), 0);
+    const totalRevenue   = adSets.reduce((s: number, r: Record<string, unknown>) => s + ((r.revenue as number) || 0), 0);
+    const totalPurchases = adSets.reduce((s: number, r: Record<string, unknown>) => s + ((r.purchases as number) || 0), 0);
+    const overallRoas    = totalSpend > 0 ? (totalRevenue / totalSpend) * 100 : 0;
+
+    const groundTruthLines = [
+      dateLabel   ? `Date range: ${dateLabel}` : null,
+      accountName ? `Account: ${accountName}` : null,
+      `Total ad sets: ${adSets.length}`,
+      `Total spend: $${Math.round(totalSpend).toLocaleString('en-US')}`,
+      `Total revenue: $${Math.round(totalRevenue).toLocaleString('en-US')}`,
+      `Total purchases: ${totalPurchases}`,
+      `Overall ROAS: ${overallRoas.toFixed(0)}%`,
+    ].filter(Boolean).map(l => `- ${l}`).join('\n');
 
     const thresholdStr = thresholds
       ? `PRO ROAS target: ${((thresholds.proWinnerRoas ?? 1.5) * 100).toFixed(0)}%, PRO CPA target: $${thresholds.proWinnerCpa ?? 2500}, RTG ROAS target: ${((thresholds.rtgWinnerRoas ?? 2.0) * 100).toFixed(0)}%, RTG CPA target: $${thresholds.rtgWinnerCpa ?? 1000}, min purchases for winner: ${thresholds.minPurchases ?? 2}`
@@ -60,9 +76,12 @@ export async function POST(req: NextRequest) {
     const systemPrompt = `You are DealMaker Reach's senior paid media analyst. Analyze the following ad set data against our internal benchmarks and generate a prioritized list of specific recommended actions. Each action must reference the exact ad set name and specific numbers from the data. Categorize each as Scale, Pause, Test, Rotate, or Flag. Order by urgency — immediate threats to budget efficiency first, then scaling opportunities, then testing recommendations. Return ONLY a valid JSON array with no markdown, no preamble, and no trailing text. Each object must have exactly these fields: priority (string: "URGENT", "HIGH", or "MEDIUM"), category (string: "Scale", "Pause", "Test", "Rotate", or "Flag"), title (string: one clear sentence stating what to do), reasoning (string: 2-3 sentences explaining why, citing exact ad set names and numbers).
 
 Benchmarks: CP Start ≤$200, CP TOFU ≤$400, CP Funded ≤$1500, PRO ROAS ≥100%, RTG ROAS ≥200%
-Account thresholds: ${thresholdStr}${keyDatesStr}`;
+Account thresholds: ${thresholdStr}${keyDatesStr}
 
-    const userContent = `AD SET DATA (top ${top50.length} by spend):\n${dataStr}${clientContext ? `\n\n${clientContext}` : ''}`;
+DATA GROUND TRUTH — your actions must reconcile with these authoritative figures:
+${groundTruthLines}`;
+
+    const userContent = `AD SET DATA (all ${sorted.length} ad sets by spend):\n${dataStr}${clientContext ? `\n\n${clientContext}` : ''}`;
 
     const response = await client.messages.create({
       model: 'claude-sonnet-4-20250514',

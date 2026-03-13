@@ -116,6 +116,8 @@ export default function ActionsQueue({ data, thresholds }: ActionsQueueProps) {
           thresholds,
           keyDates: accountId ? getKeyDates(accountId) : undefined,
           clientContext: getClientContext(accountId),
+          accountName: data.accountName,
+          dateLabel: data.dateLabel,
         }),
       });
       if (!res.ok) {

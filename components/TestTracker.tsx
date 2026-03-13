@@ -836,9 +836,9 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                     <tr key={i} className="hover:bg-zinc-800/40 transition-colors">
                       <td className="px-3 py-3 overflow-hidden">
                         <div className="text-white font-medium text-xs leading-tight truncate" title={row.adName ?? ''}>{parseAdName(row.adName ?? '')}</div>
-                        {detectFormat(row.adSetName) !== 'Unknown' && (
-                          <div className="text-zinc-500 text-[11px] leading-tight truncate mt-0.5">{detectFormat(row.adSetName)}</div>
-                        )}
+                        <div className="text-zinc-500 text-[11px] leading-tight truncate mt-0.5">
+                          {[parseConceptName(row.adSetName), detectFormat(row.adSetName) !== 'Unknown' ? detectFormat(row.adSetName) : ''].filter(Boolean).join(' · ')}
+                        </div>
                       </td>
                       <td className="px-3 py-3 overflow-hidden">
                         <div className="text-zinc-300 text-xs truncate" title={row.adSetName}>{parseAdSetName(row.adSetName)}</div>
@@ -907,8 +907,8 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                       )}
                     </td>
                     <td className="px-3 py-3 overflow-hidden">
-                      <div className="text-white font-medium text-xs leading-tight truncate" title={row.adSetName}>{parseConceptName(row.adSetName)}</div>
-                      <div className="text-zinc-500 text-[11px] leading-tight truncate mt-0.5">{parseAdSetName(row.adSetName)}{row.format !== 'Unknown' ? ` · ${row.format}` : ''}</div>
+                      <div className="text-white font-medium text-xs leading-tight truncate" title={row.adSetName}>{parseAdSetName(row.adSetName)}</div>
+                      <div className="text-zinc-500 text-[11px] leading-tight truncate mt-0.5">{parseConceptName(row.adSetName)}{row.format !== 'Unknown' ? ` · ${row.format}` : ''}</div>
                     </td>
                     <td className="px-3 py-3">
                       <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${row.funnel === 'PRO' ? 'bg-blue-900 text-blue-300' : row.funnel === 'RTG' ? 'bg-purple-900 text-purple-300' : 'bg-zinc-800 text-zinc-400'}`}>
@@ -973,7 +973,8 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                 {filteredConcepts.map((c, i) => (
                   <tr key={i} className="hover:bg-zinc-800/40 transition-colors">
                     <td className="px-3 py-3 overflow-hidden">
-                      <div className="text-white font-medium truncate" title={c.concept}>{c.concept}</div>
+                      <div className="text-white font-medium text-xs leading-tight truncate" title={c.concept}>{c.concept}</div>
+                      {c.format !== 'Unknown' && <div className="text-zinc-500 text-[11px] leading-tight truncate mt-0.5">{c.format}</div>}
                     </td>
                     <td className="px-3 py-3">
                       <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${c.funnel === 'PRO' ? 'bg-blue-900 text-blue-300' : c.funnel === 'RTG' ? 'bg-purple-900 text-purple-300' : 'bg-zinc-800 text-zinc-400'}`}>

@@ -22,6 +22,17 @@ function splitCamelCase(s: string): string {
  * "021826_200k-Hours"          → "200k Hours"
  * "021826_200k-Hours_V31-M42"  → "200k Hours"  (stops before format/end)
  */
+/**
+ * Extracts the concept/creative name — the segment at index 1 after the date.
+ * "031126_First-Mover_Static_US_..."  → "First Mover"
+ */
+export function parseConceptName(adSetName: string): string {
+  if (!adSetName) return adSetName;
+  const parts = adSetName.split('_');
+  if (parts.length < 2) return adSetName;
+  return parts[1].replace(/-/g, ' ');
+}
+
 export function parseAdName(rawName: string): string {
   if (!rawName) return rawName;
   const parts = rawName.split('_');

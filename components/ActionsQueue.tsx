@@ -3,8 +3,8 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { AppData, AdSetRow, ThresholdSettings } from '@/lib/types';
 import { getClientContext, getKeyDates, getUserPreferences } from '@/lib/clientDocs';
-import { formatCurrency, formatROAS } from '@/lib/utils';
-import { parseAdSetName } from '@/lib/parseData';
+import { formatCurrency, formatROAS, detectFormat } from '@/lib/utils';
+import { parseAdSetName, parseConceptName } from '@/lib/parseData';
 
 // ── Markdown renderer ─────────────────────────────────────────────────────────
 
@@ -72,6 +72,7 @@ function detectAnomalyActions(rows: AdSetRow[]): ActionItem[] {
         reasoning: 'No conversion signal at all at this spend level. Review landing page, audience match, or pause immediately.',
         level: 'Ad Set',
         source: 'anomaly',
+        rawAdSetName: row.adSetName,
       });
       continue;
     }
@@ -86,6 +87,7 @@ function detectAnomalyActions(rows: AdSetRow[]): ActionItem[] {
         title: `${parseAdSetName(row.adSetName)} — ${formatCurrency(row.spend)} spent, 0 purchases`,
         reasoning: 'No conversions recorded. Monitor closely and pause if spend continues without results.',
         source: 'anomaly',
+        rawAdSetName: row.adSetName,
       });
     }
 
@@ -99,6 +101,7 @@ function detectAnomalyActions(rows: AdSetRow[]): ActionItem[] {
         title: `${parseAdSetName(row.adSetName)} — ${formatROAS(row.roas)} ROAS, returning less than it costs`,
         reasoning: `${formatCurrency(row.spend)} spent, ${formatCurrency(row.revenue)} returned. Actively losing money — adjust creative, audience, or pause.`,
         source: 'anomaly',
+        rawAdSetName: row.adSetName,
       });
     }
 
@@ -112,6 +115,7 @@ function detectAnomalyActions(rows: AdSetRow[]): ActionItem[] {
         title: `${parseAdSetName(row.adSetName)} — ${(row.ctr * 100).toFixed(2)}% CTR, creative not connecting`,
         reasoning: 'Ad is being served but not clicked. Audience may have seen it too many times — needs a creative refresh or audience realignment.',
         source: 'anomaly',
+        rawAdSetName: row.adSetName,
       });
     }
 
@@ -125,6 +129,7 @@ function detectAnomalyActions(rows: AdSetRow[]): ActionItem[] {
         title: `${parseAdSetName(row.adSetName)} — ${formatROAS(row.roas)} ROAS, ready to scale`,
         reasoning: `${row.purchases} purchases at ${formatCurrency(row.spend)} spend with strong return. Consider increasing budget 20-25% and monitoring closely.`,
         source: 'anomaly',
+        rawAdSetName: row.adSetName,
       });
     }
   }
@@ -153,6 +158,7 @@ interface AIAction {
 interface ActionItem extends AIAction {
   id: string;
   source: 'ai' | 'anomaly';
+  rawAdSetName?: string;
 }
 
 interface StoredActions {
@@ -522,9 +528,25 @@ export default function ActionsQueue({ data, thresholds }: ActionsQueueProps) {
           )}
         </div>
 
-        <div className={`text-sm font-medium mt-2.5 leading-snug ${isResolved ? 'line-through text-zinc-500' : 'text-white'}`}
-          dangerouslySetInnerHTML={{ __html: renderMd(action.title) }}
-        />
+        {action.rawAdSetName ? (
+          <div className="mt-2.5">
+            <p className={`text-sm font-semibold leading-tight ${isResolved ? 'line-through text-zinc-500' : 'text-white'}`}>
+              {parseConceptName(action.rawAdSetName)}
+            </p>
+            <p className={`text-[11px] leading-tight mt-0.5 ${isResolved ? 'text-zinc-600' : 'text-zinc-500'}`}>
+              {parseAdSetName(action.rawAdSetName)}{detectFormat(action.rawAdSetName) !== 'Unknown' ? ` · ${detectFormat(action.rawAdSetName)}` : ''}
+            </p>
+            {action.title.includes(' — ') && (
+              <p className={`text-xs mt-1.5 ${isResolved ? 'text-zinc-600' : 'text-zinc-400'}`}>
+                {action.title.split(' — ').slice(1).join(' — ')}
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className={`text-sm font-medium mt-2.5 leading-snug ${isResolved ? 'line-through text-zinc-500' : 'text-white'}`}
+            dangerouslySetInnerHTML={{ __html: renderMd(action.title) }}
+          />
+        )}
         <div className={`text-xs mt-1.5 leading-relaxed ${isResolved ? 'text-zinc-600' : 'text-zinc-400'}`}
           dangerouslySetInnerHTML={{ __html: renderMd(action.reasoning) }}
         />

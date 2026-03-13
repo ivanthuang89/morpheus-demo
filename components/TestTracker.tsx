@@ -2,8 +2,8 @@
 
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { AdSetRow, OutcomeType, ThresholdSettings, AppData, ConceptRollup, DateRange } from '@/lib/types';
-import { computeKPIs, computeOutcome, computeNextStep, rollupConcepts, outcomeColor, roasColor, cpaColor, formatCurrency, formatROAS, formatPercent } from '@/lib/utils';
-import { parseAPIResponse, parseAdName, parseAdSetName } from '@/lib/parseData';
+import { computeKPIs, computeOutcome, computeNextStep, rollupConcepts, outcomeColor, roasColor, cpaColor, formatCurrency, formatROAS, formatPercent, detectFormat } from '@/lib/utils';
+import { parseAPIResponse, parseAdName, parseAdSetName, parseConceptName } from '@/lib/parseData';
 import { AD_ACCOUNTS } from '@/lib/accounts';
 import { getKeyDates } from '@/lib/clientDocs';
 
@@ -735,7 +735,10 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                   {filteredAdRows.map((row, i) => (
                     <tr key={i} className="hover:bg-zinc-800/40 transition-colors">
                       <td className="px-3 py-3 max-w-[200px]">
-                        <div className="text-white font-medium truncate" title={row.adName}>{parseAdName(row.adName)}</div>
+                        <div className="text-white font-medium text-xs leading-tight truncate" title={row.adName ?? ''}>{parseAdName(row.adName ?? '')}</div>
+                        {detectFormat(row.adSetName) !== 'Unknown' && (
+                          <div className="text-zinc-500 text-[11px] leading-tight truncate mt-0.5">{detectFormat(row.adSetName)}</div>
+                        )}
                       </td>
                       <td className="px-3 py-3 max-w-[160px]">
                         <div className="text-zinc-300 text-xs truncate" title={row.adSetName}>{parseAdSetName(row.adSetName)}</div>
@@ -801,8 +804,8 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                       )}
                     </td>
                     <td className="px-3 py-3 max-w-[200px]">
-                      <div className="text-white font-medium truncate" title={row.adSetName}>{parseAdSetName(row.adSetName)}</div>
-                      <div className="text-zinc-500 text-xs truncate" title={row.campaignName}>{row.campaignName}</div>
+                      <div className="text-white font-medium text-xs leading-tight truncate" title={row.adSetName}>{parseConceptName(row.adSetName)}</div>
+                      <div className="text-zinc-500 text-[11px] leading-tight truncate mt-0.5">{parseAdSetName(row.adSetName)}{row.format !== 'Unknown' ? ` · ${row.format}` : ''}</div>
                     </td>
                     <td className="px-3 py-3">
                       <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${row.funnel === 'PRO' ? 'bg-blue-900 text-blue-300' : row.funnel === 'RTG' ? 'bg-purple-900 text-purple-300' : 'bg-zinc-800 text-zinc-400'}`}>
@@ -904,14 +907,18 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
 }
 
 function WinnerCard({ row }: { row: AdSetRow }) {
-  const primaryLabel = row.adName ? parseAdName(row.adName) : parseAdSetName(row.adSetName);
-  const secondaryLabel = row.adName ? parseAdSetName(row.adSetName) : undefined;
+  const isAd = !!row.adName;
+  const line1 = isAd ? parseAdName(row.adName!) : parseConceptName(row.adSetName);
+  const fmtSuffix = row.format !== 'Unknown' ? ` · ${row.format}` : '';
+  const line2 = isAd
+    ? (row.format !== 'Unknown' ? row.format : undefined)
+    : `${parseAdSetName(row.adSetName)}${fmtSuffix}`;
   return (
     <div className="bg-green-950/30 border border-green-700/40 rounded-xl px-3 py-2.5">
       <div className="flex items-start justify-between gap-2 mb-1">
         <div className="flex-1 min-w-0">
-          <p className="text-white text-xs font-semibold leading-snug line-clamp-2" title={primaryLabel}>{primaryLabel}</p>
-          {secondaryLabel && <p className="text-zinc-500 text-xs truncate mt-0.5" title={secondaryLabel}>{secondaryLabel}</p>}
+          <p className="text-white text-xs font-semibold leading-snug line-clamp-2" title={line1}>{line1}</p>
+          {line2 && <p className="text-zinc-500 text-[11px] truncate mt-0.5" title={line2}>{line2}</p>}
         </div>
         <span className="text-base font-bold text-green-400 leading-none shrink-0">{formatROAS(row.roas)}</span>
       </div>
@@ -926,14 +933,18 @@ function WinnerCard({ row }: { row: AdSetRow }) {
 }
 
 function LoserCard({ row }: { row: AdSetRow }) {
-  const primaryLabel = row.adName ? parseAdName(row.adName) : parseAdSetName(row.adSetName);
-  const secondaryLabel = row.adName ? parseAdSetName(row.adSetName) : undefined;
+  const isAd = !!row.adName;
+  const line1 = isAd ? parseAdName(row.adName!) : parseConceptName(row.adSetName);
+  const fmtSuffix = row.format !== 'Unknown' ? ` · ${row.format}` : '';
+  const line2 = isAd
+    ? (row.format !== 'Unknown' ? row.format : undefined)
+    : `${parseAdSetName(row.adSetName)}${fmtSuffix}`;
   return (
     <div className="bg-red-950/30 border border-red-700/40 rounded-xl px-3 py-2.5">
       <div className="flex items-start justify-between gap-2 mb-1">
         <div className="flex-1 min-w-0">
-          <p className="text-white text-xs font-semibold leading-snug line-clamp-2" title={primaryLabel}>{primaryLabel}</p>
-          {secondaryLabel && <p className="text-zinc-500 text-xs truncate mt-0.5" title={secondaryLabel}>{secondaryLabel}</p>}
+          <p className="text-white text-xs font-semibold leading-snug line-clamp-2" title={line1}>{line1}</p>
+          {line2 && <p className="text-zinc-500 text-[11px] truncate mt-0.5" title={line2}>{line2}</p>}
         </div>
         <span className="text-base font-bold text-red-400 leading-none shrink-0">{formatROAS(row.roas)}</span>
       </div>

@@ -13,7 +13,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const { adSets, thresholds, keyDates, clientContext, accountName, dateLabel, userPreferences } = await req.json();
+    const { adSets, ads, thresholds, keyDates, clientContext, accountName, dateLabel, userPreferences } = await req.json();
 
     if (!adSets || !Array.isArray(adSets)) {
       return new Response(JSON.stringify({ error: 'Invalid data' }), {
@@ -47,11 +47,26 @@ export async function POST(req: NextRequest) {
       (a: Record<string, unknown>, b: Record<string, unknown>) => (b.spend as number) - (a.spend as number)
     );
 
-    const dataStr = sorted.map((r: Record<string, unknown>) => {
+    const adSetDataStr = sorted.map((r: Record<string, unknown>) => {
       const roas = ((r.roas as number) * 100).toFixed(0);
       const cpa = (r.cpa as number) > 0 ? `$${(r.cpa as number).toFixed(0)}` : 'N/A';
       return `- ${r.adSetName} | ${r.funnel} | spend $${(r.spend as number).toFixed(0)} | ROAS ${roas}% | CPA ${cpa} | purchases ${r.purchases} | outcome: ${r.outcome}`;
     }).join('\n');
+
+    // Ad-level data section (optional)
+    let adLevelSection = '';
+    if (ads && Array.isArray(ads) && ads.length > 0) {
+      const sortedAds = [...ads].sort(
+        (a: Record<string, unknown>, b: Record<string, unknown>) => (b.spend as number) - (a.spend as number)
+      );
+      const adDataStr = sortedAds.map((r: Record<string, unknown>) => {
+        const roas = ((r.roas as number) * 100).toFixed(0);
+        const cpa = (r.cpa as number) > 0 ? `$${(r.cpa as number).toFixed(0)}` : 'N/A';
+        const ctr = r.ctr ? `${((r.ctr as number) * 100).toFixed(2)}% CTR` : '';
+        return `- "${r.adName ?? r.adSetName}" (in ad set: ${r.adSetName}) | spend $${(r.spend as number).toFixed(0)} | ROAS ${roas}% | CPA ${cpa} | purchases ${r.purchases}${ctr ? ` | ${ctr}` : ''}`;
+      }).join('\n');
+      adLevelSection = `\n\nAD LEVEL DATA (${sortedAds.length} individual ads by spend):\n${adDataStr}`;
+    }
 
     // Compute authoritative totals
     const totalSpend     = adSets.reduce((s: number, r: Record<string, unknown>) => s + ((r.spend as number) || 0), 0);
@@ -77,16 +92,18 @@ export async function POST(req: NextRequest) {
       ? `User communication preferences — follow these instructions for every response: ${userPreferences.trim()}\n\n`
       : '';
 
-    const systemPrompt = `${userPrefsBlock}You are DealMaker Reach's senior paid media analyst. Analyze the following ad set data against our internal benchmarks and generate a prioritized list of specific recommended actions. Each action must reference the exact ad set name and specific numbers from the data.
+    const hasAdData = ads && Array.isArray(ads) && ads.length > 0;
+
+    const systemPrompt = `${userPrefsBlock}You are DealMaker Reach's senior paid media analyst. Analyze the following data and generate a prioritized list of specific recommended actions. You have both ad set level and individual ad level data${hasAdData ? '' : ' (ad level data not available this run)'}. Generate actions at both levels where relevant — ad-set actions address budget and audience strategy; ad-level actions address specific creative performance.
 
 Categorize each action into one of these five signal categories:
-- BudgetWaste: ad sets spending significantly with zero or near-zero return — immediate candidates to pause
+- BudgetWaste: spending significantly with zero or near-zero return — immediate candidates to pause
 - Underperforming: converting but below ROAS benchmarks — needs creative or audience adjustment
 - CreativeFatigue: high impressions but low or declining CTR — audience has seen this too many times
 - ScaleOpportunity: above benchmark ROAS with clear headroom to increase spend profitably
 - AudienceExhaustion: signs of diminishing returns — high frequency, rising CPM, or shrinking reach suggesting it's time to expand or refresh targeting
 
-Order by urgency — BudgetWaste threats first, then Underperforming, then ScaleOpportunity, then CreativeFatigue and AudienceExhaustion. Return ONLY a valid JSON array with no markdown, no preamble, and no trailing text. Each object must have exactly these fields: priority (string: "URGENT", "HIGH", or "MEDIUM"), category (string: one of "BudgetWaste", "Underperforming", "CreativeFatigue", "ScaleOpportunity", "AudienceExhaustion"), title (string: one clear sentence stating what to do), reasoning (string: 2-3 sentences explaining why, citing exact ad set names and numbers).
+Order by urgency — BudgetWaste threats first, then Underperforming, then ScaleOpportunity, then CreativeFatigue and AudienceExhaustion. Return ONLY a valid JSON array with no markdown, no preamble, and no trailing text. Each object must have exactly these fields: priority (string: "URGENT", "HIGH", or "MEDIUM"), category (string: one of "BudgetWaste", "Underperforming", "CreativeFatigue", "ScaleOpportunity", "AudienceExhaustion"), level (string: "Ad Set" if the action targets an ad set, "Ad" if it targets a specific individual ad creative), title (string: one clear sentence stating what to do, referencing the exact ad or ad set name), reasoning (string: 2-3 sentences explaining why, citing exact names and numbers — for ad-level actions include the parent ad set name for context).
 
 Benchmarks: CP Start ≤$200, CP TOFU ≤$400, CP Funded ≤$1500, PRO ROAS ≥100%, RTG ROAS ≥200%
 Account thresholds: ${thresholdStr}${keyDatesStr}
@@ -94,7 +111,7 @@ Account thresholds: ${thresholdStr}${keyDatesStr}
 DATA GROUND TRUTH — your actions must reconcile with these authoritative figures:
 ${groundTruthLines}`;
 
-    const userContent = `AD SET DATA (all ${sorted.length} ad sets by spend):\n${dataStr}${clientContext ? `\n\n${clientContext}` : ''}`;
+    const userContent = `AD SET DATA (all ${sorted.length} ad sets by spend):\n${adSetDataStr}${adLevelSection}${clientContext ? `\n\n${clientContext}` : ''}`;
 
     const response = await client.messages.create({
       model: 'claude-sonnet-4-20250514',

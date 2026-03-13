@@ -107,17 +107,34 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
           dateRange.type === 'last_14d' ? 'the last 14 days' :
           dateRange.type === 'last_30d' ? 'the last 30 days' :
           (customStart && customEnd) ? `${customStart} to ${customEnd}` : 'the selected period';
-        onDataLoaded({
+        const baseData: AppData = {
           current: rows,
           loadedAt: new Date().toISOString(),
           source: 'api',
           accountName: account?.name,
           accountId: selectedAccountId,
           dateLabel,
-        });
+        };
+        onDataLoaded(baseData);
         showToast(`Loaded ${rows.length} ad sets from API.`);
         setLastFetched(new Date());
         setMinutesAgo(0);
+
+        // Lazy-fetch ad-level data without blocking the UI
+        const adParams = new URLSearchParams(params);
+        adParams.set('level', 'ad');
+        const adUrl = `${apiUrl}${apiUrl.includes('?') ? '&' : '?'}${adParams.toString()}`;
+        void (async () => {
+          try {
+            const adRes = await fetch(adUrl);
+            if (!adRes.ok) return;
+            const adJson = await adRes.json();
+            const adRows = parseAPIResponse(adJson, thresholds);
+            if (adRows.length > 0) {
+              onDataLoaded({ ...baseData, ads: adRows });
+            }
+          } catch { /* silent — ad data is supplementary */ }
+        })();
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to fetch from API');

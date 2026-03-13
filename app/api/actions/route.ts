@@ -77,7 +77,16 @@ export async function POST(req: NextRequest) {
       ? `User communication preferences — follow these instructions for every response: ${userPreferences.trim()}\n\n`
       : '';
 
-    const systemPrompt = `${userPrefsBlock}You are DealMaker Reach's senior paid media analyst. Analyze the following ad set data against our internal benchmarks and generate a prioritized list of specific recommended actions. Each action must reference the exact ad set name and specific numbers from the data. Categorize each as Scale, Pause, Test, Rotate, or Flag. Order by urgency — immediate threats to budget efficiency first, then scaling opportunities, then testing recommendations. Return ONLY a valid JSON array with no markdown, no preamble, and no trailing text. Each object must have exactly these fields: priority (string: "URGENT", "HIGH", or "MEDIUM"), category (string: "Scale", "Pause", "Test", "Rotate", or "Flag"), title (string: one clear sentence stating what to do), reasoning (string: 2-3 sentences explaining why, citing exact ad set names and numbers).
+    const systemPrompt = `${userPrefsBlock}You are DealMaker Reach's senior paid media analyst. Analyze the following ad set data against our internal benchmarks and generate a prioritized list of specific recommended actions. Each action must reference the exact ad set name and specific numbers from the data.
+
+Categorize each action into one of these five signal categories:
+- BudgetWaste: ad sets spending significantly with zero or near-zero return — immediate candidates to pause
+- Underperforming: converting but below ROAS benchmarks — needs creative or audience adjustment
+- CreativeFatigue: high impressions but low or declining CTR — audience has seen this too many times
+- ScaleOpportunity: above benchmark ROAS with clear headroom to increase spend profitably
+- AudienceExhaustion: signs of diminishing returns — high frequency, rising CPM, or shrinking reach suggesting it's time to expand or refresh targeting
+
+Order by urgency — BudgetWaste threats first, then Underperforming, then ScaleOpportunity, then CreativeFatigue and AudienceExhaustion. Return ONLY a valid JSON array with no markdown, no preamble, and no trailing text. Each object must have exactly these fields: priority (string: "URGENT", "HIGH", or "MEDIUM"), category (string: one of "BudgetWaste", "Underperforming", "CreativeFatigue", "ScaleOpportunity", "AudienceExhaustion"), title (string: one clear sentence stating what to do), reasoning (string: 2-3 sentences explaining why, citing exact ad set names and numbers).
 
 Benchmarks: CP Start ≤$200, CP TOFU ≤$400, CP Funded ≤$1500, PRO ROAS ≥100%, RTG ROAS ≥200%
 Account thresholds: ${thresholdStr}${keyDatesStr}

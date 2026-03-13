@@ -29,6 +29,7 @@ export function parseCSVOrTSV(raw: string, thresholds: ThresholdSettings = DEFAU
 
   // Map column indices
   const colMap = {
+    adName: findColumn(headers, ['ad name', 'ad_name']),
     adSet: findColumn(headers, ['ad set name', 'adset name', 'ad set', 'adset']),
     campaign: findColumn(headers, ['campaign name', 'campaign']),
     spend: findColumn(headers, ['amount spent', 'spend', 'cost']),
@@ -45,6 +46,7 @@ export function parseCSVOrTSV(raw: string, thresholds: ThresholdSettings = DEFAU
     const cells = parseLine(lines[i], delimiter).map(c => c.trim().replace(/^"|"$/g, ''));
     if (cells.every(c => !c)) continue;
 
+    const adName = colMap.adName >= 0 ? cells[colMap.adName] || '' : '';
     const adSetName = colMap.adSet >= 0 ? cells[colMap.adSet] || '' : '';
     const campaignName = colMap.campaign >= 0 ? cells[colMap.campaign] || '' : '';
 
@@ -86,6 +88,7 @@ export function parseCSVOrTSV(raw: string, thresholds: ThresholdSettings = DEFAU
 
     rows.push({
       id: `${i}-${adSetName}`,
+      adName: adName || undefined,
       adSetName,
       campaignName,
       funnel,
@@ -182,6 +185,7 @@ function parseAPIItem(item: Record<string, unknown>, index: number, thresholds: 
   console.log(`[parseAPIItem #${index}] keys:`, Object.keys(item));
 
   // Support both the exact API field names and snake_case fallbacks
+  const adName = getString(['Ad name', 'ad_name', 'adName']) || undefined;
   const adSetName = getString([
     'Ad set name',
     'adset_name', 'ad_set_name', 'name', 'adSetName',
@@ -220,6 +224,7 @@ function parseAPIItem(item: Record<string, unknown>, index: number, thresholds: 
 
   return {
     id: `api-${index}-${adSetName}`,
+    adName,
     adSetName,
     campaignName,
     funnel,

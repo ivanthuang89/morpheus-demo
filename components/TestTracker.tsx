@@ -432,14 +432,14 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
     return <span className="text-cyan-400 ml-1">{sortDir === 'desc' ? '↓' : '↑'}</span>;
   };
 
-  // Drag handle — tiny vertical bar on right edge, visible on group-hover
+  // Drag handle — always-visible 2px bar on right edge, brightens to cyan on hover
   const dh = (viewKey: string, colKey: string) => (
     <div
-      className="absolute right-0 top-0 bottom-0 w-4 flex items-center justify-center cursor-col-resize opacity-0 group-hover:opacity-100 transition-opacity z-10"
+      className="absolute right-0 top-0 bottom-0 w-4 flex items-center justify-center cursor-col-resize z-10 group/dh"
       onMouseDown={(e) => startColDrag(viewKey, colKey, e)}
       onClick={(e) => e.stopPropagation()}
     >
-      <div className="w-px h-4 bg-zinc-500" />
+      <div className="w-0.5 h-5 rounded-full bg-zinc-600 group-hover/dh:bg-cyan-400 transition-colors duration-150" />
     </div>
   );
 
@@ -451,7 +451,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
   const Th = ({ k, label, right, viewKey }: { k: SortKey; label: string; right?: boolean; viewKey: string }) => (
     <th
       onClick={() => handleSort(k)}
-      className={`px-3 py-3 text-xs font-semibold text-zinc-400 uppercase tracking-wide cursor-pointer hover:text-white transition-colors whitespace-nowrap relative group ${right ? 'text-right' : 'text-left'}`}
+      className={`px-3 py-3 text-xs font-semibold text-zinc-400 uppercase tracking-wide cursor-pointer hover:text-white transition-colors whitespace-nowrap relative ${right ? 'text-right' : 'text-left'}`}
     >
       {label}<SortIcon k={k} />
       {dh(viewKey, k as string)}
@@ -872,7 +872,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
               {colgroupEl('adset', ADSET_COL_KEYS)}
               <thead className="bg-zinc-800/50 border-b border-zinc-700">
                 <tr>
-                  <th className="px-3 py-3 relative group">{dh('adset', 'thumbnail')}</th>
+                  <th className="px-3 py-3 relative">{dh('adset', 'thumbnail')}</th>
                   <Th k="adSetName" label="Ad Set Name" viewKey="adset" />
                   <Th k="funnel" label="Funnel" viewKey="adset" />
                   <Th k="format" label="Format" viewKey="adset" />
@@ -883,7 +883,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                   <Th k="cpa" label="CPA" right viewKey="adset" />
                   <Th k="ctr" label="CTR" right viewKey="adset" />
                   <Th k="outcome" label="Outcome" viewKey="adset" />
-                  <th className="px-3 py-3 text-left text-xs font-semibold text-zinc-400 uppercase tracking-wide relative group">
+                  <th className="px-3 py-3 text-left text-xs font-semibold text-zinc-400 uppercase tracking-wide relative">
                     Next Step{dh('adset', 'nextStep')}
                   </th>
                 </tr>
@@ -964,7 +964,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                   <Th k="cpa" label="CPA" right viewKey="concept" />
                   <Th k="avgCtr" label="CTR" right viewKey="concept" />
                   <Th k="outcome" label="Outcome" viewKey="concept" />
-                  <th className="px-3 py-3 text-left text-xs font-semibold text-zinc-400 uppercase tracking-wide relative group">
+                  <th className="px-3 py-3 text-left text-xs font-semibold text-zinc-400 uppercase tracking-wide relative">
                     Next Step{dh('concept', 'nextStep')}
                   </th>
                 </tr>

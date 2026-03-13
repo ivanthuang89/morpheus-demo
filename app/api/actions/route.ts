@@ -1,0 +1,100 @@
+import { NextRequest } from 'next/server';
+import Anthropic from '@anthropic-ai/sdk';
+import { KeyDates } from '@/lib/accounts';
+
+const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+
+export async function POST(req: NextRequest) {
+  if (!process.env.ANTHROPIC_API_KEY) {
+    return new Response(JSON.stringify({ error: 'ANTHROPIC_API_KEY not configured' }), {
+      status: 500,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
+  try {
+    const { adSets, thresholds, keyDates, clientContext } = await req.json();
+
+    if (!adSets || !Array.isArray(adSets)) {
+      return new Response(JSON.stringify({ error: 'Invalid data' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    // Build key dates context
+    let keyDatesStr = '';
+    if (keyDates) {
+      const kd = keyDates as KeyDates;
+      const today = new Date(); today.setHours(0, 0, 0, 0);
+      const entries = [
+        { label: 'Period 1', value: kd.period1 },
+        { label: 'Period 2', value: kd.period2 },
+        { label: 'Period 3', value: kd.period3 },
+        { label: 'End Date', value: kd.endDate },
+      ];
+      const parts = entries.map(({ label, value }) => {
+        if (!value) return `${label}: not set`;
+        const d = new Date(value + 'T00:00:00');
+        const days = Math.ceil((d.getTime() - today.getTime()) / 86400000);
+        return days >= 0 ? `${label}: ${value} (${days} days remaining)` : `${label}: ${value} (passed)`;
+      });
+      keyDatesStr = `\nKey campaign dates: ${parts.join(', ')}`;
+    }
+
+    // Format ad set data — top 50 by spend
+    const top50 = [...adSets]
+      .sort((a: Record<string, unknown>, b: Record<string, unknown>) => (b.spend as number) - (a.spend as number))
+      .slice(0, 50);
+
+    const dataStr = top50.map((r: Record<string, unknown>) => {
+      const roas = ((r.roas as number) * 100).toFixed(0);
+      const cpa = (r.cpa as number) > 0 ? `$${(r.cpa as number).toFixed(0)}` : 'N/A';
+      return `- ${r.adSetName} | ${r.funnel} | spend $${(r.spend as number).toFixed(0)} | ROAS ${roas}% | CPA ${cpa} | purchases ${r.purchases} | outcome: ${r.outcome}`;
+    }).join('\n');
+
+    const thresholdStr = thresholds
+      ? `PRO ROAS target: ${((thresholds.proWinnerRoas ?? 1.5) * 100).toFixed(0)}%, PRO CPA target: $${thresholds.proWinnerCpa ?? 2500}, RTG ROAS target: ${((thresholds.rtgWinnerRoas ?? 2.0) * 100).toFixed(0)}%, RTG CPA target: $${thresholds.rtgWinnerCpa ?? 1000}, min purchases for winner: ${thresholds.minPurchases ?? 2}`
+      : 'PRO ROAS target: 150%, RTG ROAS target: 200%';
+
+    const systemPrompt = `You are DealMaker Reach's senior paid media analyst. Analyze the following ad set data against our internal benchmarks and generate a prioritized list of specific recommended actions. Each action must reference the exact ad set name and specific numbers from the data. Categorize each as Scale, Pause, Test, Rotate, or Flag. Order by urgency — immediate threats to budget efficiency first, then scaling opportunities, then testing recommendations. Return ONLY a valid JSON array with no markdown, no preamble, and no trailing text. Each object must have exactly these fields: priority (string: "URGENT", "HIGH", or "MEDIUM"), category (string: "Scale", "Pause", "Test", "Rotate", or "Flag"), title (string: one clear sentence stating what to do), reasoning (string: 2-3 sentences explaining why, citing exact ad set names and numbers).
+
+Benchmarks: CP Start ≤$200, CP TOFU ≤$400, CP Funded ≤$1500, PRO ROAS ≥100%, RTG ROAS ≥200%
+Account thresholds: ${thresholdStr}${keyDatesStr}`;
+
+    const userContent = `AD SET DATA (top ${top50.length} by spend):\n${dataStr}${clientContext ? `\n\n${clientContext}` : ''}`;
+
+    const response = await client.messages.create({
+      model: 'claude-sonnet-4-20250514',
+      max_tokens: 4096,
+      system: systemPrompt,
+      messages: [{ role: 'user', content: userContent }],
+    });
+
+    const text = response.content[0].type === 'text' ? response.content[0].text.trim() : '';
+
+    let actions;
+    try {
+      actions = JSON.parse(text);
+    } catch {
+      const match = text.match(/\[[\s\S]*\]/);
+      if (match) {
+        actions = JSON.parse(match[0]);
+      } else {
+        throw new Error('Model did not return valid JSON');
+      }
+    }
+
+    if (!Array.isArray(actions)) throw new Error('Expected JSON array');
+
+    return new Response(JSON.stringify({ actions }), {
+      headers: { 'Content-Type': 'application/json' },
+    });
+  } catch (error) {
+    console.error('Actions error:', error);
+    return new Response(
+      JSON.stringify({ error: error instanceof Error ? error.message : 'Failed to generate actions' }),
+      { status: 500, headers: { 'Content-Type': 'application/json' } }
+    );
+  }
+}

@@ -60,6 +60,26 @@ const OUTCOME_OPTIONS: OutcomeType[] = [
   'Average / Needs Data',
 ];
 
+// ── Column resize configuration ────────────────────────────────────────────────
+const COL_DEF_W: Record<string, number> = {
+  adSetName: 280, concept: 280, adName: 280,
+  spend: 100, revenue: 100, totalSpend: 100, totalRevenue: 100,
+  purchases: 100, totalPurchases: 100, roas: 100, cpa: 100,
+  ctr: 100, avgCtr: 100, impressions: 100, clicks: 100,
+  funnel: 90, format: 90, adSetCount: 80,
+  campaignName: 140, outcome: 150, nextStep: 200, thumbnail: 48,
+};
+const COL_MIN_W: Record<string, number> = {
+  adSetName: 150, concept: 150, adName: 150, campaignName: 100,
+  outcome: 100, nextStep: 120, thumbnail: 48,
+};
+const colDefW = (k: string) => COL_DEF_W[k] ?? 120;
+const colMinW = (k: string) => COL_MIN_W[k] ?? 80;
+
+const ADSET_COL_KEYS  = ['thumbnail','adSetName','funnel','format','spend','revenue','purchases','roas','cpa','ctr','outcome','nextStep'] as const;
+const CONCEPT_COL_KEYS = ['concept','funnel','format','adSetCount','totalSpend','totalRevenue','totalPurchases','roas','cpa','avgCtr','outcome','nextStep'] as const;
+const AD_COL_KEYS     = ['adName','adSetName','campaignName','spend','impressions','clicks','purchases','revenue','roas','ctr'] as const;
+
 export default function TestTracker({ data, thresholds, onThresholdsChange, onDataLoaded }: TestTrackerProps) {
   // ── Toolbar / fetch state ────────────────────────────────────────────────
   const [selectedAccountId, setSelectedAccountId] = useState(data.accountId ?? AD_ACCOUNTS[0].id);
@@ -102,6 +122,54 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
   const [adViewPreset, setAdViewPreset] = useState('last_14d');
   const [adViewLoading, setAdViewLoading] = useState(false);
   const [adViewError, setAdViewError] = useState('');
+
+  // ── Column resize ────────────────────────────────────────────────────────
+  const [colWidths, setColWidths] = useState<Record<string, Record<string, number>>>({});
+  const colWidthsRef = useRef<Record<string, Record<string, number>>>({});
+  const dragColRef = useRef<{ key: string; view: string; startX: number; startW: number; minW: number } | null>(null);
+
+  useEffect(() => {
+    const saved: Record<string, Record<string, number>> = {};
+    for (const v of ['adset', 'concept', 'ad']) {
+      try { const r = localStorage.getItem(`columnWidths:${v}`); if (r) saved[v] = JSON.parse(r); } catch { /* ignore */ }
+    }
+    if (Object.keys(saved).length) { colWidthsRef.current = saved; setColWidths(saved); }
+  }, []);
+
+  useEffect(() => {
+    const onMove = (e: MouseEvent) => {
+      const d = dragColRef.current;
+      if (!d) return;
+      const newW = Math.max(d.minW, d.startW + e.clientX - d.startX);
+      const next = { ...colWidthsRef.current, [d.view]: { ...(colWidthsRef.current[d.view] ?? {}), [d.key]: newW } };
+      colWidthsRef.current = next;
+      setColWidths({ ...next });
+      try { localStorage.setItem(`columnWidths:${d.view}`, JSON.stringify(next[d.view])); } catch { /* ignore */ }
+    };
+    const onUp = () => { if (dragColRef.current) { document.body.style.cursor = ''; dragColRef.current = null; } };
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+    return () => { document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp); };
+  }, []);
+
+  const cw = (viewKey: string, colKey: string) => colWidths[viewKey]?.[colKey] ?? colDefW(colKey);
+
+  const startColDrag = (viewKey: string, colKey: string, e: React.MouseEvent) => {
+    e.preventDefault(); e.stopPropagation();
+    document.body.style.cursor = 'col-resize';
+    dragColRef.current = { key: colKey, view: viewKey, startX: e.clientX, startW: colWidthsRef.current[viewKey]?.[colKey] ?? colDefW(colKey), minW: colMinW(colKey) };
+  };
+
+  const resetColWidths = (viewKey: string) => {
+    const next = { ...colWidthsRef.current };
+    delete next[viewKey];
+    colWidthsRef.current = next;
+    setColWidths({ ...next });
+    try { localStorage.removeItem(`columnWidths:${viewKey}`); } catch { /* ignore */ }
+  };
+
+  const tableW = (viewKey: string, keys: readonly string[]) => keys.reduce((sum, k) => sum + cw(viewKey, k), 0);
+  const hasCustomWidths = (viewKey: string) => !!(colWidths[viewKey] && Object.keys(colWidths[viewKey]).length > 0);
 
   const rows = data.current;
   const prevRows = data.previous;
@@ -364,12 +432,29 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
     return <span className="text-cyan-400 ml-1">{sortDir === 'desc' ? '↓' : '↑'}</span>;
   };
 
-  const Th = ({ k, label, right }: { k: SortKey; label: string; right?: boolean }) => (
+  // Drag handle — tiny vertical bar on right edge, visible on group-hover
+  const dh = (viewKey: string, colKey: string) => (
+    <div
+      className="absolute right-0 top-0 bottom-0 w-4 flex items-center justify-center cursor-col-resize opacity-0 group-hover:opacity-100 transition-opacity z-10"
+      onMouseDown={(e) => startColDrag(viewKey, colKey, e)}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div className="w-px h-4 bg-zinc-500" />
+    </div>
+  );
+
+  // Colgroup — one <col> per column using current widths
+  const colgroupEl = (viewKey: string, keys: readonly string[]) => (
+    <colgroup>{keys.map(k => <col key={k} style={{ width: `${cw(viewKey, k)}px` }} />)}</colgroup>
+  );
+
+  const Th = ({ k, label, right, viewKey }: { k: SortKey; label: string; right?: boolean; viewKey: string }) => (
     <th
       onClick={() => handleSort(k)}
-      className={`px-3 py-3 text-xs font-semibold text-zinc-400 uppercase tracking-wide cursor-pointer hover:text-white transition-colors whitespace-nowrap ${right ? 'text-right' : 'text-left'}`}
+      className={`px-3 py-3 text-xs font-semibold text-zinc-400 uppercase tracking-wide cursor-pointer hover:text-white transition-colors whitespace-nowrap relative group ${right ? 'text-right' : 'text-left'}`}
     >
       {label}<SortIcon k={k} />
+      {dh(viewKey, k as string)}
     </th>
   );
 
@@ -676,11 +761,25 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
               ? (adViewLoading ? 'Loading ads…' : `Showing ${filteredAdRows.length} / ${adRows.length} ads`)
               : `Showing ${view === 'adset' ? filteredRows.length : filteredConcepts.length} / ${view === 'adset' ? liveRows.length : concepts.length} ${view === 'adset' ? 'ad sets' : 'concepts'}`}
           </div>
-          {hasActiveFilters && (
-            <button onClick={clearFilters} className="text-xs text-cyan-400 hover:text-cyan-300 transition-colors">
-              Clear filters
-            </button>
-          )}
+          <div className="flex items-center gap-3">
+            {hasCustomWidths(view) && (
+              <button
+                onClick={() => resetColWidths(view)}
+                title="Reset column widths"
+                className="text-xs text-zinc-500 hover:text-zinc-300 transition-colors flex items-center gap-1"
+              >
+                <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                </svg>
+                Reset columns
+              </button>
+            )}
+            {hasActiveFilters && (
+              <button onClick={clearFilters} className="text-xs text-cyan-400 hover:text-cyan-300 transition-colors">
+                Clear filters
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -716,34 +815,35 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                 <p className="text-xs">Try a different date preset or refresh.</p>
               </div>
             ) : (
-              <table className="w-full text-sm animate-fade-in">
+              <table style={{ tableLayout: 'fixed', width: `${tableW('ad', AD_COL_KEYS)}px` }} className="text-sm animate-fade-in">
+                {colgroupEl('ad', AD_COL_KEYS)}
                 <thead className="bg-zinc-800/50 border-b border-zinc-700">
                   <tr>
-                    <Th k="adName" label="Ad Name" />
-                    <Th k="adSetName" label="Ad Set" />
-                    <Th k="campaignName" label="Campaign" />
-                    <Th k="spend" label="Spend" right />
-                    <Th k="impressions" label="Impr." right />
-                    <Th k="clicks" label="Clicks" right />
-                    <Th k="purchases" label="Purch." right />
-                    <Th k="revenue" label="Revenue" right />
-                    <Th k="roas" label="ROAS" right />
-                    <Th k="ctr" label="CTR" right />
+                    <Th k="adName" label="Ad Name" viewKey="ad" />
+                    <Th k="adSetName" label="Ad Set" viewKey="ad" />
+                    <Th k="campaignName" label="Campaign" viewKey="ad" />
+                    <Th k="spend" label="Spend" right viewKey="ad" />
+                    <Th k="impressions" label="Impr." right viewKey="ad" />
+                    <Th k="clicks" label="Clicks" right viewKey="ad" />
+                    <Th k="purchases" label="Purch." right viewKey="ad" />
+                    <Th k="revenue" label="Revenue" right viewKey="ad" />
+                    <Th k="roas" label="ROAS" right viewKey="ad" />
+                    <Th k="ctr" label="CTR" right viewKey="ad" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-800">
                   {filteredAdRows.map((row, i) => (
                     <tr key={i} className="hover:bg-zinc-800/40 transition-colors">
-                      <td className="px-3 py-3 max-w-[200px]">
+                      <td className="px-3 py-3 overflow-hidden">
                         <div className="text-white font-medium text-xs leading-tight truncate" title={row.adName ?? ''}>{parseAdName(row.adName ?? '')}</div>
                         {detectFormat(row.adSetName) !== 'Unknown' && (
                           <div className="text-zinc-500 text-[11px] leading-tight truncate mt-0.5">{detectFormat(row.adSetName)}</div>
                         )}
                       </td>
-                      <td className="px-3 py-3 max-w-[160px]">
+                      <td className="px-3 py-3 overflow-hidden">
                         <div className="text-zinc-300 text-xs truncate" title={row.adSetName}>{parseAdSetName(row.adSetName)}</div>
                       </td>
-                      <td className="px-3 py-3 max-w-[160px]">
+                      <td className="px-3 py-3 overflow-hidden">
                         <div className="text-zinc-500 text-xs truncate" title={row.campaignName}>{row.campaignName}</div>
                       </td>
                       <td className="px-3 py-3 text-right font-mono text-zinc-200">{formatCurrency(row.spend)}</td>
@@ -768,21 +868,24 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                 <p className="text-xs">Try adjusting the search or filter options.</p>
               </div>
             ) : (
-            <table className="w-full text-sm animate-fade-in">
+            <table style={{ tableLayout: 'fixed', width: `${tableW('adset', ADSET_COL_KEYS)}px` }} className="text-sm animate-fade-in">
+              {colgroupEl('adset', ADSET_COL_KEYS)}
               <thead className="bg-zinc-800/50 border-b border-zinc-700">
                 <tr>
-                  <th className="px-3 py-3 w-12"></th>
-                  <Th k="adSetName" label="Ad Set Name" />
-                  <Th k="funnel" label="Funnel" />
-                  <Th k="format" label="Format" />
-                  <Th k="spend" label="Spend" right />
-                  <Th k="revenue" label="Revenue" right />
-                  <Th k="purchases" label="Purch." right />
-                  <Th k="roas" label="ROAS" right />
-                  <Th k="cpa" label="CPA" right />
-                  <Th k="ctr" label="CTR" right />
-                  <Th k="outcome" label="Outcome" />
-                  <th className="px-3 py-3 text-left text-xs font-semibold text-zinc-400 uppercase tracking-wide">Next Step</th>
+                  <th className="px-3 py-3 relative group">{dh('adset', 'thumbnail')}</th>
+                  <Th k="adSetName" label="Ad Set Name" viewKey="adset" />
+                  <Th k="funnel" label="Funnel" viewKey="adset" />
+                  <Th k="format" label="Format" viewKey="adset" />
+                  <Th k="spend" label="Spend" right viewKey="adset" />
+                  <Th k="revenue" label="Revenue" right viewKey="adset" />
+                  <Th k="purchases" label="Purch." right viewKey="adset" />
+                  <Th k="roas" label="ROAS" right viewKey="adset" />
+                  <Th k="cpa" label="CPA" right viewKey="adset" />
+                  <Th k="ctr" label="CTR" right viewKey="adset" />
+                  <Th k="outcome" label="Outcome" viewKey="adset" />
+                  <th className="px-3 py-3 text-left text-xs font-semibold text-zinc-400 uppercase tracking-wide relative group">
+                    Next Step{dh('adset', 'nextStep')}
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800">
@@ -803,7 +906,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                         </div>
                       )}
                     </td>
-                    <td className="px-3 py-3 max-w-[200px]">
+                    <td className="px-3 py-3 overflow-hidden">
                       <div className="text-white font-medium text-xs leading-tight truncate" title={row.adSetName}>{parseConceptName(row.adSetName)}</div>
                       <div className="text-zinc-500 text-[11px] leading-tight truncate mt-0.5">{parseAdSetName(row.adSetName)}{row.format !== 'Unknown' ? ` · ${row.format}` : ''}</div>
                     </td>
@@ -828,8 +931,8 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                         {row.outcome}
                       </span>
                     </td>
-                    <td className="px-3 py-3 max-w-[180px]">
-                      <span className="text-xs text-zinc-400" title={row.nextStep}>{row.nextStep}</span>
+                    <td className="px-3 py-3 overflow-hidden">
+                      <span className="text-xs text-zinc-400 truncate block" title={row.nextStep}>{row.nextStep}</span>
                     </td>
                   </tr>
                 ))}
@@ -846,27 +949,30 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                 <p className="text-xs">Try adjusting the search or filter options.</p>
               </div>
             ) : (
-            <table className="w-full text-sm animate-fade-in">
+            <table style={{ tableLayout: 'fixed', width: `${tableW('concept', CONCEPT_COL_KEYS)}px` }} className="text-sm animate-fade-in">
+              {colgroupEl('concept', CONCEPT_COL_KEYS)}
               <thead className="bg-zinc-800/50 border-b border-zinc-700">
                 <tr>
-                  <Th k="concept" label="Concept" />
-                  <Th k="funnel" label="Funnel" />
-                  <Th k="format" label="Format" />
-                  <Th k="adSetCount" label="# Sets" right />
-                  <Th k="totalSpend" label="Spend" right />
-                  <Th k="totalRevenue" label="Revenue" right />
-                  <Th k="totalPurchases" label="Purch." right />
-                  <Th k="roas" label="ROAS" right />
-                  <Th k="cpa" label="CPA" right />
-                  <Th k="avgCtr" label="CTR" right />
-                  <Th k="outcome" label="Outcome" />
-                  <th className="px-3 py-3 text-left text-xs font-semibold text-zinc-400 uppercase tracking-wide">Next Step</th>
+                  <Th k="concept" label="Concept" viewKey="concept" />
+                  <Th k="funnel" label="Funnel" viewKey="concept" />
+                  <Th k="format" label="Format" viewKey="concept" />
+                  <Th k="adSetCount" label="# Sets" right viewKey="concept" />
+                  <Th k="totalSpend" label="Spend" right viewKey="concept" />
+                  <Th k="totalRevenue" label="Revenue" right viewKey="concept" />
+                  <Th k="totalPurchases" label="Purch." right viewKey="concept" />
+                  <Th k="roas" label="ROAS" right viewKey="concept" />
+                  <Th k="cpa" label="CPA" right viewKey="concept" />
+                  <Th k="avgCtr" label="CTR" right viewKey="concept" />
+                  <Th k="outcome" label="Outcome" viewKey="concept" />
+                  <th className="px-3 py-3 text-left text-xs font-semibold text-zinc-400 uppercase tracking-wide relative group">
+                    Next Step{dh('concept', 'nextStep')}
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800">
                 {filteredConcepts.map((c, i) => (
                   <tr key={i} className="hover:bg-zinc-800/40 transition-colors">
-                    <td className="px-3 py-3 max-w-[200px]">
+                    <td className="px-3 py-3 overflow-hidden">
                       <div className="text-white font-medium truncate" title={c.concept}>{c.concept}</div>
                     </td>
                     <td className="px-3 py-3">
@@ -891,8 +997,8 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                         {c.outcome}
                       </span>
                     </td>
-                    <td className="px-3 py-3 max-w-[180px]">
-                      <span className="text-xs text-zinc-400">{c.nextStep}</span>
+                    <td className="px-3 py-3 overflow-hidden">
+                      <span className="text-xs text-zinc-400 truncate block">{c.nextStep}</span>
                     </td>
                   </tr>
                 ))}

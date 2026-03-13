@@ -541,10 +541,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
   return (
     <div className="space-y-5">
       {toolbar}
-      {/* KPI Cards — sticky below toolbar */}
-      <div className="sticky top-[158px] z-20 bg-zinc-950/95 backdrop-blur-sm pb-1">
-        <KPICards current={currentKPIs} previous={previousKPIs} />
-      </div>
+      <KPICards current={currentKPIs} previous={previousKPIs} />
 
       {/* Threshold Settings */}
       <ThresholdSettingsPanel thresholds={thresholds} onChange={onThresholdsChange} />

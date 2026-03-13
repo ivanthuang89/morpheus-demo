@@ -217,6 +217,7 @@ export default function ActionsQueue({ data, thresholds }: ActionsQueueProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [activeFilters, setActiveFilters] = useState<Set<SignalCategory>>(new Set(ALL_SIGNAL_CATEGORIES));
+  const [levelFilter, setLevelFilter] = useState<'All' | 'Ad Set' | 'Ad'>('All');
   const [statusFilter, setStatusFilter] = useState<'all' | ActionStatus>('all');
   const [snoozePickerId, setSnoozePickerId] = useState<string | null>(null);
   const [snoozedExpanded, setSnoozedExpanded] = useState(true);
@@ -409,7 +410,7 @@ export default function ActionsQueue({ data, thresholds }: ActionsQueueProps) {
     const level = detectLevel(action);
 
     return (
-      <div className={`bg-zinc-900 border rounded-xl p-4 transition-all ${isResolved ? 'border-zinc-800 opacity-50' : 'border-zinc-700'}`}>
+      <div className={`bg-zinc-900 border rounded-xl p-4 transition-all ${isResolved ? 'border-zinc-800' : 'border-zinc-700'}`}>
         {/* Top row: badges + actions */}
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2 flex-wrap">
@@ -503,9 +504,9 @@ export default function ActionsQueue({ data, thresholds }: ActionsQueueProps) {
             <div className="flex items-center gap-2 shrink-0">
               <button
                 onClick={() => setStatus(action.id, 'open')}
-                className="text-xs text-zinc-600 hover:text-zinc-400 transition-colors"
+                className="text-xs text-zinc-400 hover:text-zinc-200 border border-zinc-700 hover:border-zinc-500 rounded-full px-2.5 py-0.5 transition-colors"
               >
-                Reopen
+                ↩ Reopen
               </button>
             </div>
           )}
@@ -650,6 +651,26 @@ export default function ActionsQueue({ data, thresholds }: ActionsQueueProps) {
             </button>
           )}
         </div>
+        <div className="flex items-center gap-2 mt-2 pt-2 border-t border-zinc-800">
+          <span className="text-xs font-semibold text-zinc-400 shrink-0 mr-1">Level:</span>
+          {(['All', 'Ad Set', 'Ad'] as const).map(lvl => (
+            <button
+              key={lvl}
+              onClick={() => setLevelFilter(lvl)}
+              className={`text-xs border rounded-full px-3 py-1 transition-colors ${
+                levelFilter === lvl
+                  ? lvl === 'Ad Set'
+                    ? 'bg-cyan-900/60 border-cyan-600 text-cyan-300'
+                    : lvl === 'Ad'
+                    ? 'bg-violet-900/60 border-violet-600 text-violet-300'
+                    : 'bg-zinc-700 border-zinc-500 text-zinc-200'
+                  : 'border-zinc-700 text-zinc-500 hover:text-zinc-300 hover:border-zinc-500'
+              }`}
+            >
+              {lvl}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Summary status pills */}
@@ -737,7 +758,10 @@ export default function ActionsQueue({ data, thresholds }: ActionsQueueProps) {
           ) : (
             <>
               {ALL_SIGNAL_CATEGORIES.filter(cat => activeFilters.has(cat)).map(cat => {
-                const catActions = activeActions.filter(a => a.category === cat);
+                const catActions = activeActions.filter(a =>
+                  a.category === cat &&
+                  (levelFilter === 'All' || detectLevel(a) === levelFilter)
+                );
                 if (catActions.length === 0) return null;
                 return (
                   <div key={cat}>
@@ -760,7 +784,7 @@ export default function ActionsQueue({ data, thresholds }: ActionsQueueProps) {
                   </div>
                 );
               })}
-              {activeActions.filter(a => activeFilters.has(a.category)).length === 0 && allActions.length > 0 && (
+              {activeActions.filter(a => activeFilters.has(a.category) && (levelFilter === 'All' || detectLevel(a) === levelFilter)).length === 0 && allActions.length > 0 && (
                 <p className="text-zinc-500 text-sm text-center py-8">
                   {activeActions.length === 0
                     ? 'All actions are resolved or snoozed.'

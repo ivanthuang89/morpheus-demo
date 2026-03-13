@@ -313,18 +313,10 @@ function WeeklySummaryPanel({ rows, thresholds, accountName, accountId, dateLabe
     const dateLine = dateLabel ? ` over ${dateLabel}` : '';
 
     const systemPrompt =
-      'You are a senior strategist at a boutique performance media agency. You know this account deeply. Your voice is confident, direct, and insider — like a smart colleague writing a quick brief, not a consultant writing a report. No asterisks, no markdown, no corporate language. Use plain text only. The two section labels are "Insights:" and "Next Steps:" — nothing else gets a label or header.';
+      'You are a senior strategist at a boutique performance media agency. You know this account inside out. Write like a smart colleague thinking out loud — direct, specific, opinionated. No markdown, no asterisks, no bold text, no bullet points, no dashes, no section headers or labels of any kind. Pure flowing prose only. Drop ad set names and ROAS numbers naturally into your sentences. Weave observations and recommendations together rather than separating them into labeled blocks. Say what you actually think — name the problems, name the wins, say what needs to happen. Write like a person, not a report.';
 
     const userPrompt =
-      `Write a weekly performance update${accountLine}${dateLine} using exactly this structure:
-
-Insights:
-Write a Campaign Summary of 2-3 sentences covering overall performance, where spend is going, and what the data is signaling at a high level. Then write 2-3 sub-points (plain text, one per line, starting with a dash) on specific creative or audience wins, standout observations, or patterns worth noting. Use real ad set names and ROAS numbers from the data.
-
-Next Steps:
-Write 3-5 specific action items (plain text, one per line, starting with a dash) based directly on what the data shows. Be concrete — name the ad sets, state what to do, and say why.
-
-Tone: smart, insider agency voice. No jargon, no corporate language, no symbols other than dashes for list items.
+      `Write a weekly performance narrative${accountLine}${dateLine}. Cover what the data is actually saying — where spend is going, what's working and why, what's wasting budget, and what the priorities are going into next week. Use real ad set names and numbers from the data. Keep it to two or three tight paragraphs. No structure, no labels, no lists — just write.
 
 Data:
 ${dataBlock}`;

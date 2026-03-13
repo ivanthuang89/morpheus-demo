@@ -1,7 +1,7 @@
 'use client';
 
 import { KPISummary } from '@/lib/types';
-import { formatCurrency, formatCurrencyFull, formatROAS, formatPercent } from '@/lib/utils';
+import { formatCurrencyFull, formatROAS, formatPercent } from '@/lib/utils';
 
 interface KPICardsProps {
   current: KPISummary;
@@ -28,7 +28,7 @@ export default function KPICards({ current, previous }: KPICardsProps) {
       curr: current.totalSpend,
       format: formatCurrencyFull,
       icon: '💸',
-      accent: 'border-blue-800',
+      accent: 'border-l-blue-600',
     },
     {
       label: 'Total Revenue',
@@ -37,7 +37,7 @@ export default function KPICards({ current, previous }: KPICardsProps) {
       curr: current.totalRevenue,
       format: formatCurrencyFull,
       icon: '💰',
-      accent: 'border-green-800',
+      accent: 'border-l-green-600',
     },
     {
       label: 'Overall ROAS',
@@ -46,7 +46,7 @@ export default function KPICards({ current, previous }: KPICardsProps) {
       curr: current.overallRoas,
       format: formatROAS,
       icon: '📈',
-      accent: current.overallRoas >= 1.5 ? 'border-green-700' : current.overallRoas >= 1 ? 'border-yellow-700' : 'border-red-700',
+      accent: current.overallRoas >= 1.5 ? 'border-l-green-500' : current.overallRoas >= 1 ? 'border-l-yellow-500' : 'border-l-red-500',
     },
     {
       label: 'Purchases',
@@ -55,7 +55,7 @@ export default function KPICards({ current, previous }: KPICardsProps) {
       curr: current.totalPurchases,
       format: (n: number) => n.toString(),
       icon: '🛒',
-      accent: 'border-purple-800',
+      accent: 'border-l-purple-600',
     },
     {
       label: 'Avg CPA',
@@ -64,7 +64,7 @@ export default function KPICards({ current, previous }: KPICardsProps) {
       curr: current.avgCpa,
       format: formatCurrencyFull,
       icon: '🎯',
-      accent: 'border-orange-800',
+      accent: 'border-l-orange-600',
     },
     {
       label: 'Avg CTR',
@@ -73,7 +73,7 @@ export default function KPICards({ current, previous }: KPICardsProps) {
       curr: current.avgCtr,
       format: formatPercent,
       icon: '👆',
-      accent: 'border-cyan-800',
+      accent: 'border-l-cyan-600',
     },
     {
       label: 'Winners',
@@ -82,7 +82,7 @@ export default function KPICards({ current, previous }: KPICardsProps) {
       curr: current.winners,
       format: (n: number) => n.toString(),
       icon: '🏆',
-      accent: 'border-green-700',
+      accent: 'border-l-green-500',
     },
     {
       label: 'Losers',
@@ -91,25 +91,27 @@ export default function KPICards({ current, previous }: KPICardsProps) {
       curr: current.losers,
       format: (n: number) => n.toString(),
       icon: '📉',
-      accent: 'border-red-700',
+      accent: 'border-l-red-600',
     },
   ];
 
   return (
-    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+    <div className="grid grid-cols-2 gap-1.5">
       {cards.map(card => (
-        <div key={card.label} className={`bg-zinc-900 border ${card.accent} rounded-xl p-4`}>
-          <div className="flex items-center justify-between mb-1">
-            <span className="text-xs text-zinc-500 uppercase tracking-wide">{card.label}</span>
-            <span className="text-base">{card.icon}</span>
+        <div
+          key={card.label}
+          className={`bg-zinc-900 border border-zinc-800 border-l-2 ${card.accent} rounded-lg px-3 py-2 flex items-center justify-between gap-3`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-sm shrink-0">{card.icon}</span>
+            <span className="text-xs text-zinc-400 truncate">{card.label}</span>
           </div>
-          <div className="text-xl font-bold text-white">{card.value}</div>
-          {previous && card.prev !== undefined && (
-            <div className="mt-1 flex items-center gap-1.5">
+          <div className="flex items-center gap-2 shrink-0">
+            {previous && card.prev !== undefined && (
               <Delta curr={card.curr} prev={card.prev} format={card.format} />
-              <span className="text-xs text-zinc-600">vs prev</span>
-            </div>
-          )}
+            )}
+            <span className="text-sm font-semibold text-white tabular-nums">{card.value}</span>
+          </div>
         </div>
       ))}
     </div>

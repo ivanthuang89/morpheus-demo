@@ -96,6 +96,7 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
       if (!res.ok) throw new Error(`API returned ${res.status}: ${res.statusText}`);
 
       const json = await res.json();
+      console.log(`[LoadData] response keys=${Object.keys(json).join(',')} adSets=${Array.isArray(json.adSets) ? json.adSets.length : 'n/a'} ads=${Array.isArray(json.ads) ? json.ads.length : 'n/a'} data=${Array.isArray(json.data) ? json.data.length : 'n/a'}`);
 
       // New combined response format: { adSets: [...], ads: [...] }
       // Legacy fallback: { data: [...] }
@@ -120,14 +121,15 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
           (customStart && customEnd) ? `${customStart} to ${customEnd}` : 'the selected period';
         onDataLoaded({
           current: rows,
-          ads: adRows.length > 0 ? adRows : undefined,
+          ads: adRows,            // always set (may be [] if ad-level fetch failed)
           loadedAt: new Date().toISOString(),
           source: 'api',
           accountName: account?.name,
           accountId: selectedAccountId,
           dateLabel,
         });
-        showToast(`Loaded ${rows.length} ad sets · ${adRows.length} ads from API.`);
+        const adsLabel = adRows.length > 0 ? ` · ${adRows.length} ads` : '';
+        showToast(`Loaded ${rows.length} ad sets${adsLabel} from API.`);
         setLastFetched(new Date());
         setMinutesAgo(0);
       }

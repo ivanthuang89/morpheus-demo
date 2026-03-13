@@ -23,15 +23,8 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Hard check: if ads was explicitly sent as an empty array it means the API
-    // data loaded but ad-level rows were missing — block rather than generate
-    // incomplete actions. (undefined = CSV mode, which is allowed to proceed.)
-    if (Array.isArray(ads) && ads.length === 0) {
-      return new Response(
-        JSON.stringify({ error: 'Ad-level data not loaded yet — please wait for data to finish loading and try again' }),
-        { status: 400, headers: { 'Content-Type': 'application/json' } }
-      );
-    }
+    // Note: ads may be undefined (CSV mode) or empty (ad-level fetch failed at Meta).
+    // In both cases we proceed with ad-set-only analysis rather than blocking.
 
     // Build key dates context
     let keyDatesStr = '';

@@ -122,14 +122,25 @@ export async function GET(req: NextRequest) {
     adParams.set('level', 'ad');
     adParams.set('fields', AD_FIELDS);
 
-    // Fetch both levels in parallel
-    const [adsetRawRows, adRawRows] = await Promise.all([
+    // Fetch both levels — allSettled so a failing ad-level call never blocks adSets
+    const [adsetResult, adResult] = await Promise.allSettled([
       fetchAllPages(`${GRAPH_API}/${accountId}/insights?${adsetParams.toString()}`, accessToken),
       fetchAllPages(`${GRAPH_API}/${accountId}/insights?${adParams.toString()}`, accessToken),
     ]);
 
-    const adSets = adsetRawRows.map(row => transformRow(row, false));
-    const ads    = adRawRows.map(row => transformRow(row, true));
+    // Ad-set level is required — surface the error if it failed
+    if (adsetResult.status === 'rejected') {
+      throw adsetResult.reason;
+    }
+
+    const adSets = adsetResult.value.map(row => transformRow(row, false));
+    const ads    = adResult.status === 'fulfilled'
+      ? adResult.value.map(row => transformRow(row, true))
+      : [];
+
+    if (adResult.status === 'rejected') {
+      console.warn(`[meta/route] ad-level fetch failed (adSets still returned): ${(adResult.reason as Error)?.message}`);
+    }
 
     console.log(`[meta/route] adSets=${adSets.length} ads=${ads.length} first3adSets=${adSets.slice(0, 3).map(r => (r as Record<string, unknown>)['Ad set name']).join(' | ')} first3ads=${ads.slice(0, 3).map(r => (r as Record<string, unknown>)['Ad name']).join(' | ')}`);
 

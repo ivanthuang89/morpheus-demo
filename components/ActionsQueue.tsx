@@ -604,7 +604,8 @@ export default function ActionsQueue({ data, thresholds }: ActionsQueueProps) {
         </div>
         <div className="flex flex-col items-end gap-1.5">
           {(() => {
-            const waitingForAds = data.source === 'api' && !data.ads;
+            // undefined = API response hasn't returned yet; [] = settled but empty (ad fetch failed)
+            const waitingForAds = data.source === 'api' && data.ads === undefined;
             const buttonDisabled = loading || waitingForAds;
             return (
               <>
@@ -638,11 +639,14 @@ export default function ActionsQueue({ data, thresholds }: ActionsQueueProps) {
                     </>
                   )}
                 </button>
-                {data.source === 'api' && data.ads && !loading && (
+                {data.source === 'api' && data.ads !== undefined && !loading && (
                   <span className="text-xs text-zinc-500">
                     Ready to analyze: <span className="text-zinc-300">{data.current.length} ad sets</span>
-                    <span className="text-zinc-600"> · </span>
-                    <span className="text-zinc-300">{data.ads.length} ads</span>
+                    {data.ads.length > 0 ? (
+                      <><span className="text-zinc-600"> · </span><span className="text-zinc-300">{data.ads.length} ads</span></>
+                    ) : (
+                      <><span className="text-zinc-600"> · </span><span className="text-amber-500">no ad data</span></>
+                    )}
                   </span>
                 )}
               </>

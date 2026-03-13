@@ -4,6 +4,14 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { AppData, ThresholdSettings } from '@/lib/types';
 import { getClientContext, getLearnings, saveLearnings, getKeyDates, StoredLearning } from '@/lib/clientDocs';
 
+function renderMd(text: string): string {
+  return text
+    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+    .split('\n\n')
+    .map(p => `<p class="mb-2 last:mb-0">${p.replace(/\n/g, '<br>')}</p>`)
+    .join('');
+}
+
 interface IvanBotProps {
   data: AppData;
   thresholds: ThresholdSettings;
@@ -141,12 +149,16 @@ function MessageBubble({
     <div className={`flex gap-3 ${isUser ? 'justify-end' : 'justify-start'}`}>
       {!isUser && <AgentAvatar agent={agent} size="sm" />}
       <div className="flex flex-col gap-1 max-w-[80%]">
-        <div className={`rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap ${
+        <div className={`rounded-2xl px-4 py-3 text-sm leading-relaxed ${
           isUser
             ? 'bg-blue-600 text-white rounded-tr-sm'
             : 'bg-zinc-800 text-zinc-200 rounded-tl-sm'
         }`}>
-          {message.content}
+          {isUser ? (
+            <span className="whitespace-pre-wrap">{message.content}</span>
+          ) : (
+            <div dangerouslySetInnerHTML={{ __html: renderMd(message.content) }} />
+          )}
           {streaming && (
             <span className="inline-block w-1.5 h-4 bg-zinc-400 ml-0.5 animate-pulse rounded-sm align-text-bottom" />
           )}

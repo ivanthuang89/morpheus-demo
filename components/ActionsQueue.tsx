@@ -17,6 +17,14 @@ interface StoredActions {
   dataSignature: string;
 }
 
+function renderMd(text: string): string {
+  return text
+    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+    .split('\n\n')
+    .map(p => `<p class="mb-1 last:mb-0">${p.replace(/\n/g, '<br>')}</p>`)
+    .join('');
+}
+
 function actionId(a: Action): string {
   return `${a.priority}-${a.category}-${a.title.slice(0, 40)}`;
 }
@@ -296,12 +304,12 @@ export default function ActionsQueue({ data, thresholds }: ActionsQueueProps) {
                     </button>
                   </div>
 
-                  <p className={`text-sm font-medium mt-2.5 leading-snug ${done ? 'line-through text-zinc-500' : 'text-white'}`}>
-                    {action.title}
-                  </p>
-                  <p className={`text-xs mt-1.5 leading-relaxed ${done ? 'text-zinc-600' : 'text-zinc-400'}`}>
-                    {action.reasoning}
-                  </p>
+                  <div className={`text-sm font-medium mt-2.5 leading-snug ${done ? 'line-through text-zinc-500' : 'text-white'}`}
+                    dangerouslySetInnerHTML={{ __html: renderMd(action.title) }}
+                  />
+                  <div className={`text-xs mt-1.5 leading-relaxed ${done ? 'text-zinc-600' : 'text-zinc-400'}`}
+                    dangerouslySetInnerHTML={{ __html: renderMd(action.reasoning) }}
+                  />
                 </div>
               );
             })}

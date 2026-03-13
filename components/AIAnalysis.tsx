@@ -5,6 +5,14 @@ import { AppData, AdSetRow, ThresholdSettings } from '@/lib/types';
 import { formatCurrency, formatROAS, outcomeColor } from '@/lib/utils';
 import { getClientContext, getKeyDates } from '@/lib/clientDocs';
 
+function renderMd(text: string): string {
+  return text
+    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+    .split('\n\n')
+    .map(p => `<p class="mb-2 last:mb-0">${p.replace(/\n/g, '<br>')}</p>`)
+    .join('');
+}
+
 interface AIAnalysisProps {
   data: AppData;
   thresholds: ThresholdSettings;
@@ -419,8 +427,8 @@ ${dataBlock}`;
         )}
 
         {(summary || loading) && (
-          <div className="text-sm text-zinc-100 leading-relaxed whitespace-pre-wrap">
-            {summary}
+          <div className="text-sm text-zinc-100 leading-relaxed">
+            <div dangerouslySetInnerHTML={{ __html: renderMd(summary) }} />
             {loading && (
               <span className="inline-block w-1.5 h-4 bg-violet-400 ml-0.5 animate-pulse rounded-sm align-text-bottom" />
             )}

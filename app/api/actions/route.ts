@@ -14,12 +14,23 @@ export async function POST(req: NextRequest) {
 
   try {
     const { adSets, ads, thresholds, keyDates, clientContext, accountName, dateLabel, userPreferences } = await req.json();
+    console.log(`[actions/route] adSets=${Array.isArray(adSets) ? adSets.length : 'missing'} ads=${Array.isArray(ads) ? ads.length : 'missing/undefined'}`);
 
     if (!adSets || !Array.isArray(adSets)) {
       return new Response(JSON.stringify({ error: 'Invalid data' }), {
         status: 400,
         headers: { 'Content-Type': 'application/json' },
       });
+    }
+
+    // Hard check: if ads was explicitly sent as an empty array it means the API
+    // data loaded but ad-level rows were missing — block rather than generate
+    // incomplete actions. (undefined = CSV mode, which is allowed to proceed.)
+    if (Array.isArray(ads) && ads.length === 0) {
+      return new Response(
+        JSON.stringify({ error: 'Ad-level data not loaded yet — please wait for data to finish loading and try again' }),
+        { status: 400, headers: { 'Content-Type': 'application/json' } }
+      );
     }
 
     // Build key dates context
@@ -113,6 +124,7 @@ ${groundTruthLines}`;
 
     const userContent = `AD SET DATA (all ${sorted.length} ad sets by spend):\n${adSetDataStr}${adLevelSection}${clientContext ? `\n\n${clientContext}` : ''}`;
 
+    console.log(`[actions/route] prompt preview (first 500): ${(systemPrompt + '\n\n' + userContent).slice(0, 500)}`);
     const response = await client.messages.create({
       model: 'claude-sonnet-4-20250514',
       max_tokens: 4096,

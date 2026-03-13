@@ -96,19 +96,7 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
       if (!res.ok) throw new Error(`API returned ${res.status}: ${res.statusText}`);
 
       const json = await res.json();
-      console.log(`[LoadData] response keys=${Object.keys(json).join(',')} adSets=${Array.isArray(json.adSets) ? json.adSets.length : 'n/a'} ads=${Array.isArray(json.ads) ? json.ads.length : 'n/a'} data=${Array.isArray(json.data) ? json.data.length : 'n/a'}`);
-
-      // New combined response format: { adSets: [...], ads: [...] }
-      // Legacy fallback: { data: [...] }
-      let rows: ReturnType<typeof parseAPIResponse>;
-      let adRows: ReturnType<typeof parseAPIResponse>;
-      if (json.adSets && json.ads) {
-        rows    = parseAPIResponse({ data: json.adSets }, thresholds);
-        adRows  = parseAPIResponse({ data: json.ads },    thresholds);
-      } else {
-        rows   = parseAPIResponse(json, thresholds);
-        adRows = [];
-      }
+      const rows = parseAPIResponse(json, thresholds);
 
       if (rows.length === 0) {
         setError('API returned data but no ad sets could be parsed. Check the API response format.');
@@ -119,19 +107,34 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
           dateRange.type === 'last_14d' ? 'the last 14 days' :
           dateRange.type === 'last_30d' ? 'the last 30 days' :
           (customStart && customEnd) ? `${customStart} to ${customEnd}` : 'the selected period';
-        onDataLoaded({
+        const baseData: AppData = {
           current: rows,
-          ads: adRows,            // always set (may be [] if ad-level fetch failed)
           loadedAt: new Date().toISOString(),
           source: 'api',
           accountName: account?.name,
           accountId: selectedAccountId,
           dateLabel,
-        });
-        const adsLabel = adRows.length > 0 ? ` · ${adRows.length} ads` : '';
-        showToast(`Loaded ${rows.length} ad sets${adsLabel} from API.`);
+        };
+        onDataLoaded(baseData);
+        showToast(`Loaded ${rows.length} ad sets from API.`);
         setLastFetched(new Date());
         setMinutesAgo(0);
+
+        // Lazy-fetch ad-level data without blocking the UI
+        const adParams = new URLSearchParams(params);
+        adParams.set('level', 'ad');
+        const adUrl = `${apiUrl}${apiUrl.includes('?') ? '&' : '?'}${adParams.toString()}`;
+        void (async () => {
+          try {
+            const adRes = await fetch(adUrl);
+            if (!adRes.ok) return;
+            const adJson = await adRes.json();
+            const adRows = parseAPIResponse(adJson, thresholds);
+            if (adRows.length > 0) {
+              onDataLoaded({ ...baseData, ads: adRows });
+            }
+          } catch { /* silent — ad data is supplementary */ }
+        })();
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to fetch from API');

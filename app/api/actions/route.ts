@@ -14,7 +14,6 @@ export async function POST(req: NextRequest) {
 
   try {
     const { adSets, ads, thresholds, keyDates, clientContext, accountName, dateLabel, userPreferences } = await req.json();
-    console.log(`[actions/route] adSets=${Array.isArray(adSets) ? adSets.length : 'missing'} ads=${Array.isArray(ads) ? ads.length : 'missing/undefined'}`);
 
     if (!adSets || !Array.isArray(adSets)) {
       return new Response(JSON.stringify({ error: 'Invalid data' }), {
@@ -22,9 +21,6 @@ export async function POST(req: NextRequest) {
         headers: { 'Content-Type': 'application/json' },
       });
     }
-
-    // Note: ads may be undefined (CSV mode) or empty (ad-level fetch failed at Meta).
-    // In both cases we proceed with ad-set-only analysis rather than blocking.
 
     // Build key dates context
     let keyDatesStr = '';
@@ -117,7 +113,6 @@ ${groundTruthLines}`;
 
     const userContent = `AD SET DATA (all ${sorted.length} ad sets by spend):\n${adSetDataStr}${adLevelSection}${clientContext ? `\n\n${clientContext}` : ''}`;
 
-    console.log(`[actions/route] prompt preview (first 500): ${(systemPrompt + '\n\n' + userContent).slice(0, 500)}`);
     const response = await client.messages.create({
       model: 'claude-sonnet-4-20250514',
       max_tokens: 4096,

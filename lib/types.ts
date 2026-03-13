@@ -82,7 +82,7 @@ export interface DateRange {
 
 export interface AppData {
   current: AdSetRow[];
-  ads?: AdSetRow[];      // ad-level data; undefined = not yet loaded / CSV mode; [] = api fetch settled with no data
+  ads?: AdSetRow[];      // ad-level data, lazy-loaded after ad sets
   previous?: AdSetRow[];
   loadedAt?: string;
   source?: 'csv' | 'api';

@@ -39,12 +39,6 @@ interface MetaInsightRow {
   action_values?: MetaAction[];
 }
 
-type MetaPagedResponse = {
-  data?: MetaInsightRow[];
-  paging?: { next?: string };
-  error?: { message: string };
-};
-
 function getActionValue(actions: MetaAction[] | undefined, type: string): number {
   const match = actions?.find(a => a.action_type === type);
   return match ? parseFloat(match.value) || 0 : 0;
@@ -72,21 +66,6 @@ function transformRow(row: MetaInsightRow, includeAdName = false) {
   };
 }
 
-async function fetchAllPages(baseUrl: string, accessToken: string): Promise<MetaInsightRow[]> {
-  const allRows: MetaInsightRow[] = [];
-  let url: string | null = baseUrl;
-  while (url) {
-    const res = await fetch(url, { next: { revalidate: 0 } });
-    const json = await res.json() as MetaPagedResponse;
-    if (!res.ok || json.error) {
-      throw new Error(json.error?.message ?? `Meta API returned ${res.status}`);
-    }
-    allRows.push(...(json.data ?? []));
-    url = json.paging?.next ?? null;
-  }
-  return allRows;
-}
-
 export async function GET(req: NextRequest) {
   const accessToken = process.env.META_ACCESS_TOKEN;
   const adAccountId = process.env.META_AD_ACCOUNT_ID;
@@ -100,51 +79,49 @@ export async function GET(req: NextRequest) {
 
   try {
     const incoming = req.nextUrl.searchParams;
-    const rawAccountId = incoming.get('account_id') || adAccountId;
-    const accountId = rawAccountId.startsWith('act_') ? rawAccountId : `act_${rawAccountId}`;
+    const level = incoming.get('level') === 'ad' ? 'ad' : 'adset';
+    const params = new URLSearchParams({
+      access_token: accessToken,
+      level,
+      fields: level === 'ad' ? AD_FIELDS : ADSET_FIELDS,
+      limit: '500',
+    });
 
-    // Build shared date params
-    const dateParams = new URLSearchParams({ access_token: accessToken, limit: '500' });
-    if (incoming.get('date_preset')) dateParams.set('date_preset', incoming.get('date_preset')!);
+    // Forward date params
+    if (incoming.get('date_preset')) params.set('date_preset', incoming.get('date_preset')!);
     if (incoming.get('since') && incoming.get('until')) {
-      dateParams.set('time_range', JSON.stringify({
+      params.set('time_range', JSON.stringify({
         since: incoming.get('since'),
         until: incoming.get('until'),
       }));
     }
 
-    // Build per-level params
-    const adsetParams = new URLSearchParams(dateParams);
-    adsetParams.set('level', 'adset');
-    adsetParams.set('fields', ADSET_FIELDS);
+    // Use account_id from query param if provided, fall back to env var
+    const rawAccountId = incoming.get('account_id') || adAccountId;
+    const accountId = rawAccountId.startsWith('act_') ? rawAccountId : `act_${rawAccountId}`;
+    const allRows: ReturnType<typeof transformRow>[] = [];
 
-    const adParams = new URLSearchParams(dateParams);
-    adParams.set('level', 'ad');
-    adParams.set('fields', AD_FIELDS);
+    // Fetch all pages
+    let url: string | null = `${GRAPH_API}/${accountId}/insights?${params.toString()}`;
+    while (url) {
+      const res = await fetch(url, { next: { revalidate: 0 } });
+      const json = await res.json() as { data?: MetaInsightRow[]; paging?: { next?: string }; error?: { message: string } };
 
-    // Fetch both levels — allSettled so a failing ad-level call never blocks adSets
-    const [adsetResult, adResult] = await Promise.allSettled([
-      fetchAllPages(`${GRAPH_API}/${accountId}/insights?${adsetParams.toString()}`, accessToken),
-      fetchAllPages(`${GRAPH_API}/${accountId}/insights?${adParams.toString()}`, accessToken),
-    ]);
+      if (!res.ok || json.error) {
+        return NextResponse.json(
+          { error: json.error?.message ?? `Meta API returned ${res.status}` },
+          { status: res.ok ? 500 : res.status }
+        );
+      }
 
-    // Ad-set level is required — surface the error if it failed
-    if (adsetResult.status === 'rejected') {
-      throw adsetResult.reason;
+      for (const row of json.data ?? []) {
+        allRows.push(transformRow(row, level === 'ad'));
+      }
+
+      url = json.paging?.next ?? null;
     }
 
-    const adSets = adsetResult.value.map(row => transformRow(row, false));
-    const ads    = adResult.status === 'fulfilled'
-      ? adResult.value.map(row => transformRow(row, true))
-      : [];
-
-    if (adResult.status === 'rejected') {
-      console.warn(`[meta/route] ad-level fetch failed (adSets still returned): ${(adResult.reason as Error)?.message}`);
-    }
-
-    console.log(`[meta/route] adSets=${adSets.length} ads=${ads.length} first3adSets=${adSets.slice(0, 3).map(r => (r as Record<string, unknown>)['Ad set name']).join(' | ')} first3ads=${ads.slice(0, 3).map(r => (r as Record<string, unknown>)['Ad name']).join(' | ')}`);
-
-    return NextResponse.json({ adSets, ads, fetched_at: new Date().toISOString() });
+    return NextResponse.json({ data: allRows, fetched_at: new Date().toISOString() });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Failed to fetch from Meta API' },

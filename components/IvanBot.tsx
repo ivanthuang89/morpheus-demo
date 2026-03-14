@@ -312,7 +312,9 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
   };
 
   const sendMessage = useCallback(async (text: string) => {
+    console.log('[sendMessage] text:', text.trim(), 'streaming:', streaming, 'rows:', rows.length);
     if (!text.trim() || streaming || rows.length === 0) return;
+    console.log('[sendMessage] sending request...');
 
     const userMessage: Message = { role: 'user', content: text.trim() };
     const nextMessages = [...messages, userMessage];
@@ -347,6 +349,7 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
         }),
       });
 
+      console.log('[sendMessage] response status:', res.status, res.ok);
       if (!res.ok) {
         const json = await res.json();
         throw new Error(json.error || `Request failed with status ${res.status}`);

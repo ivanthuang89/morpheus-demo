@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { SheetRow } from '@/lib/sheets';
 
 type Severity = 'critical' | 'warning' | 'ok';
@@ -151,10 +151,21 @@ function storeDismissals(accountId: string, d: Record<string, number>) {
 export default function AlertPanel({ sheetsData, accountId = '', accountName = '', dateRange = 'last_30d', customStart = '', customEnd = '' }: AlertPanelProps) {
   const [open, setOpen] = useState(false);
   const [dismissals, setDismissals] = useState<Record<string, number>>({});
+  const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setDismissals(getStoredDismissals(accountId));
   }, [accountId]);
+
+  // Close on outside click
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [open]);
 
   const allAlerts = computeAlerts(sheetsData, dateRange, customStart, customEnd);
   const now = Date.now();
@@ -162,109 +173,99 @@ export default function AlertPanel({ sheetsData, accountId = '', accountName = '
     const d = dismissals[a.id];
     if (!d) return true;
     if (d === -1) return false;
-    return now > d + 24 * 60 * 60 * 1000; // snoozed but expired
+    return now > d + 24 * 60 * 60 * 1000;
   });
 
-  const dismiss = useCallback((id: string) => {
+  const dismiss = (id: string) => {
     const next = { ...dismissals, [id]: -1 };
     setDismissals(next);
     storeDismissals(accountId, next);
-  }, [dismissals, accountId]);
-
-  const snooze = useCallback((id: string) => {
-    const next = { ...dismissals, [id]: Date.now() };
-    setDismissals(next);
-    storeDismissals(accountId, next);
-  }, [dismissals, accountId]);
+  };
 
   const dailyAlerts  = visibleAlerts.filter(a => a.section === 'daily');
   const periodAlerts = visibleAlerts.filter(a => a.section === 'period');
-  const count = visibleAlerts.length;
 
   const severityDot = (s: Severity) =>
     s === 'critical' ? 'bg-red-500' : s === 'warning' ? 'bg-amber-400' : 'bg-emerald-400';
 
+  const bellColor = visibleAlerts.some(a => a.severity === 'critical')
+    ? 'text-red-400'
+    : visibleAlerts.some(a => a.severity === 'warning')
+    ? 'text-amber-400'
+    : 'text-emerald-400';
+
   return (
-    <>
+    <div ref={ref} className="relative">
       {/* Bell button */}
-      <button onClick={() => setOpen(true)} className="relative p-1.5 text-zinc-400 hover:text-white transition-colors" title="Alerts">
+      <button
+        onClick={() => setOpen(v => !v)}
+        className={`relative p-1.5 transition-colors hover:text-white ${bellColor}`}
+        title="Alerts"
+      >
         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
         </svg>
-        {count > 0 && (
+        {visibleAlerts.length > 0 && (
           <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 bg-red-500 text-white text-[9px] font-bold rounded-full flex items-center justify-center px-1">
-            {count > 9 ? '9+' : count}
+            {visibleAlerts.length > 9 ? '9+' : visibleAlerts.length}
           </span>
         )}
       </button>
 
-      {/* Backdrop */}
-      {open && <div className="fixed inset-0 bg-black/40 z-40" onClick={() => setOpen(false)} />}
-
-      {/* Slide-out panel */}
+      {/* Dropdown panel */}
       {open && (
-        <div className="fixed right-0 top-0 h-full w-[400px] bg-zinc-900 border-l border-zinc-700 z-50 shadow-2xl flex flex-col">
-          <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800">
-            <div>
-              <h2 className="text-sm font-semibold text-white">Alerts</h2>
-              {accountName && <p className="text-xs text-zinc-500 mt-0.5">{accountName}</p>}
-            </div>
-            <button onClick={() => setOpen(false)} className="text-zinc-500 hover:text-white transition-colors">
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
+        <div className="absolute right-0 top-full mt-2 w-[380px] max-h-[480px] bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl overflow-hidden flex flex-col z-50">
+          {/* Header */}
+          <div className="px-4 py-2.5 border-b border-zinc-800 flex items-center justify-between">
+            <span className="text-xs font-semibold text-zinc-300">Alerts</span>
+            {accountName && <span className="text-xs text-zinc-500">{accountName}</span>}
           </div>
 
-          <div className="flex-1 overflow-y-auto p-4 space-y-5">
+          {/* Scrollable content */}
+          <div className="overflow-y-auto flex-1">
             {visibleAlerts.length === 0 ? (
-              <div className="flex flex-col items-center justify-center h-full text-center py-12">
-                <div className="w-10 h-10 rounded-full bg-emerald-950 border border-emerald-700 flex items-center justify-center mb-3">
-                  <svg className="w-5 h-5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                  </svg>
-                </div>
-                <p className="text-zinc-300 font-medium">All clear</p>
-                {accountName && <p className="text-zinc-500 text-sm mt-1">{accountName} is on track</p>}
+              <div className="flex items-center gap-2.5 px-4 py-4">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
+                <span className="text-xs text-emerald-400 font-medium">All clear{accountName ? ` · ${accountName} is on track` : ''}</span>
               </div>
             ) : (
               <>
                 {dailyAlerts.length > 0 && (
                   <div>
-                    <p className="text-xs font-semibold text-zinc-500 uppercase tracking-wide mb-2">Daily Pulse</p>
-                    <div className="space-y-2">
-                      {dailyAlerts.map(a => (
-                        <div key={a.id} className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2.5">
-                          <div className="flex items-start gap-2">
-                            <span className={`mt-1 w-2 h-2 rounded-full shrink-0 ${severityDot(a.severity)}`} />
-                            <p className="text-xs text-zinc-300 flex-1 leading-relaxed">{a.message}</p>
-                          </div>
-                          <div className="flex gap-2 mt-2 pl-4">
-                            <button onClick={() => dismiss(a.id)} className="text-[10px] text-zinc-500 hover:text-zinc-300 transition-colors">Dismiss</button>
-                            <button onClick={() => snooze(a.id)} className="text-[10px] text-zinc-500 hover:text-zinc-300 transition-colors">Snooze 24h</button>
-                          </div>
-                        </div>
-                      ))}
+                    <div className="px-4 py-2 border-b border-zinc-800/60">
+                      <span className="text-[10px] font-semibold text-zinc-500 uppercase tracking-widest">Daily Pulse</span>
                     </div>
+                    {dailyAlerts.map(a => (
+                      <div key={a.id} className="flex items-start gap-3 px-4 py-3 border-b border-zinc-800/40 hover:bg-zinc-800/30 transition-colors">
+                        <span className={`mt-0.5 w-2 h-2 rounded-full shrink-0 ${severityDot(a.severity)}`} />
+                        <p className="text-xs text-zinc-300 flex-1 leading-relaxed">{a.message}</p>
+                        <button
+                          onClick={() => dismiss(a.id)}
+                          className="shrink-0 text-[10px] text-zinc-600 hover:text-zinc-400 transition-colors whitespace-nowrap ml-2"
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 )}
                 {periodAlerts.length > 0 && (
                   <div>
-                    <p className="text-xs font-semibold text-zinc-500 uppercase tracking-wide mb-2">Period Alerts</p>
-                    <div className="space-y-2">
-                      {periodAlerts.map(a => (
-                        <div key={a.id} className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2.5">
-                          <div className="flex items-start gap-2">
-                            <span className={`mt-1 w-2 h-2 rounded-full shrink-0 ${severityDot(a.severity)}`} />
-                            <p className="text-xs text-zinc-300 flex-1 leading-relaxed">{a.message}</p>
-                          </div>
-                          <div className="flex gap-2 mt-2 pl-4">
-                            <button onClick={() => dismiss(a.id)} className="text-[10px] text-zinc-500 hover:text-zinc-300 transition-colors">Dismiss</button>
-                            <button onClick={() => snooze(a.id)} className="text-[10px] text-zinc-500 hover:text-zinc-300 transition-colors">Snooze 24h</button>
-                          </div>
-                        </div>
-                      ))}
+                    <div className="px-4 py-2 border-b border-zinc-800/60">
+                      <span className="text-[10px] font-semibold text-zinc-500 uppercase tracking-widest">Period Alerts</span>
                     </div>
+                    {periodAlerts.map(a => (
+                      <div key={a.id} className="flex items-start gap-3 px-4 py-3 border-b border-zinc-800/40 last:border-0 hover:bg-zinc-800/30 transition-colors">
+                        <span className={`mt-0.5 w-2 h-2 rounded-full shrink-0 ${severityDot(a.severity)}`} />
+                        <p className="text-xs text-zinc-300 flex-1 leading-relaxed">{a.message}</p>
+                        <button
+                          onClick={() => dismiss(a.id)}
+                          className="shrink-0 text-[10px] text-zinc-600 hover:text-zinc-400 transition-colors whitespace-nowrap ml-2"
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 )}
               </>
@@ -272,6 +273,6 @@ export default function AlertPanel({ sheetsData, accountId = '', accountName = '
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }

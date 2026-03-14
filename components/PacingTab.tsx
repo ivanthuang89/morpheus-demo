@@ -133,6 +133,11 @@ function useSyncScroll(topRef: React.RefObject<HTMLDivElement | null>, tableRef:
   });
 }
 
+// Module-level cache so tab switches don't re-fetch
+let sheetsCache: { daily: SheetRow[]; forecast: SheetRow[] } | null = null;
+let sheetsCacheTime = 0;
+const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+
 export default function PacingTab({ dateRange = 'last_30d', customStart = '', customEnd = '' }: PacingTabProps) {
   const [data, setData] = useState<PacingData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -148,9 +153,21 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
   useSyncScroll(topScrollRef2, tableScrollRef2);
 
   useEffect(() => {
+    // Use cached data if fresh
+    if (sheetsCache && Date.now() - sheetsCacheTime < CACHE_TTL) {
+      setData(sheetsCache);
+      setLoading(false);
+      return;
+    }
+
     fetch('/api/sheets')
       .then(r => r.json())
-      .then(d => { setData(d); setLoading(false); })
+      .then(d => {
+        sheetsCache = d;
+        sheetsCacheTime = Date.now();
+        setData(d);
+        setLoading(false);
+      })
       .catch(() => { setError('Failed to load pacing data'); setLoading(false); });
   }, []);
 

@@ -428,134 +428,142 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
         </div>
       </div>
 
-      {/* Agent selector — sticky below main nav */}
-      <div className="flex items-center justify-center gap-8 px-6 py-5 border-b border-zinc-800 bg-zinc-900 sticky top-[105px] z-30 rounded-t-xl">
-        {AGENTS.map(ag => {
-          const isActive = ag.id === activeAgentId;
-          return (
-            <button
-              key={ag.id}
-              onClick={() => switchAgent(ag.id)}
-              className="flex flex-col items-center gap-2 group transition-all"
-            >
-              <div className={`rounded-full transition-all duration-200 ${
-                isActive
-                  ? 'ring-2 ring-cyan-400 ring-offset-2 ring-offset-zinc-950 shadow-[0_0_14px_3px_rgba(34,211,238,0.3)]'
-                  : 'opacity-40 hover:opacity-70 ring-2 ring-transparent ring-offset-2 ring-offset-zinc-950'
-              }`}>
-                <AgentAvatar agent={ag} size="lg" />
-              </div>
-              <div className="text-center">
-                <p className={`text-xs font-semibold transition-colors ${isActive ? 'text-white' : 'text-zinc-500 group-hover:text-zinc-400'}`}>
-                  {ag.name}
-                </p>
-                <p className={`text-[10px] transition-colors ${isActive ? 'text-cyan-400' : 'text-zinc-600 group-hover:text-zinc-500'}`}>
-                  {ag.role}
-                </p>
-              </div>
-            </button>
-          );
-        })}
-      </div>
+      {/* Body: left sidebar + right content */}
+      <div className="flex">
 
-      {/* Messages */}
-      <div className="px-4 py-4 space-y-4">
-        {isEmpty && (
-          <div className="flex flex-col items-center text-center gap-5 py-14">
-            <div>
-              <div className="mx-auto mb-3 w-fit rounded-full ring-2 ring-cyan-400 ring-offset-2 ring-offset-zinc-900 shadow-[0_0_16px_4px_rgba(34,211,238,0.25)]">
-                <AgentAvatar agent={agent} size="xl" />
-              </div>
-              <p className="text-white font-semibold mt-3">{agent.name}</p>
-              <p className="text-cyan-400 text-sm mt-0.5">{agent.role}</p>
-              <p className="text-zinc-500 text-sm mt-1">
-                {rows.length === 0
-                  ? 'Load data first from the Ads Tracker tab.'
-                  : `${rows.length} ad sets loaded as context.`}
-              </p>
-            </div>
+        {/* Agent sidebar — sticky so it stays visible while scrolling */}
+        <div className="w-[110px] shrink-0 border-r border-zinc-800 flex flex-col items-center gap-1 py-3 sticky top-[105px] self-start">
+          {AGENTS.map(ag => {
+            const isActive = ag.id === activeAgentId;
+            return (
+              <button
+                key={ag.id}
+                onClick={() => switchAgent(ag.id)}
+                className="flex flex-col items-center gap-1.5 w-full px-2 py-3 group transition-all rounded-lg hover:bg-zinc-800/50"
+              >
+                <div className={`rounded-full transition-all duration-200 ${
+                  isActive
+                    ? 'ring-2 ring-cyan-400 ring-offset-2 ring-offset-zinc-950 shadow-[0_0_14px_3px_rgba(34,211,238,0.3)]'
+                    : 'opacity-35 hover:opacity-65 ring-2 ring-transparent ring-offset-2 ring-offset-zinc-950'
+                }`}>
+                  <AgentAvatar agent={ag} size="md" />
+                </div>
+                <div className="text-center">
+                  <p className={`text-[11px] font-semibold leading-tight transition-colors ${isActive ? 'text-white' : 'text-zinc-500 group-hover:text-zinc-400'}`}>
+                    {ag.name}
+                  </p>
+                  <p className={`text-[9px] leading-tight mt-0.5 transition-colors ${isActive ? 'text-cyan-400' : 'text-zinc-600 group-hover:text-zinc-500'}`}>
+                    {ag.role}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
 
-            {rows.length > 0 && (
-              <div className="flex flex-wrap gap-2 justify-center max-w-lg">
-                {agent.prompts.map(p => (
-                  <button
-                    key={p}
-                    onClick={() => sendMessage(p)}
-                    disabled={streaming}
-                    className="text-xs bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 hover:border-zinc-600 text-zinc-300 px-3 py-1.5 rounded-full transition-colors"
-                  >
-                    {p}
-                  </button>
-                ))}
+        {/* Right panel: messages + input */}
+        <div className="flex-1 min-w-0 flex flex-col">
+
+          {/* Messages */}
+          <div className="px-4 py-4 space-y-4 flex-1">
+            {isEmpty && (
+              <div className="flex flex-col items-center text-center gap-5 py-14">
+                <div>
+                  <div className="mx-auto mb-3 w-fit rounded-full ring-2 ring-cyan-400 ring-offset-2 ring-offset-zinc-900 shadow-[0_0_16px_4px_rgba(34,211,238,0.25)]">
+                    <AgentAvatar agent={agent} size="xl" />
+                  </div>
+                  <p className="text-white font-semibold mt-3">{agent.name}</p>
+                  <p className="text-cyan-400 text-sm mt-0.5">{agent.role}</p>
+                  <p className="text-zinc-500 text-sm mt-1">
+                    {rows.length === 0
+                      ? 'Load data first from the Ads Tracker tab.'
+                      : `${rows.length} ad sets loaded as context.`}
+                  </p>
+                </div>
+
+                {rows.length > 0 && (
+                  <div className="flex flex-wrap gap-2 justify-center max-w-lg">
+                    {agent.prompts.map(p => (
+                      <button
+                        key={p}
+                        onClick={() => sendMessage(p)}
+                        disabled={streaming}
+                        className="text-xs bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 hover:border-zinc-600 text-zinc-300 px-3 py-1.5 rounded-full transition-colors"
+                      >
+                        {p}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
+
+            {messages.map((msg, i) => (
+              <MessageBubble
+                key={i}
+                message={msg}
+                agent={agent}
+                streaming={streaming && i === messages.length - 1 && msg.role === 'assistant'}
+                onSave={msg.role === 'assistant' && data.accountId ? () => saveLearning(msg.content, i) : undefined}
+                saved={savedIds.has(i)}
+              />
+            ))}
+
+            {error && (
+              <div className="bg-red-950 border border-red-700 rounded-xl px-4 py-3 text-red-300 text-sm">
+                {error}
+              </div>
+            )}
+
+            <div ref={bottomRef} />
           </div>
-        )}
 
-        {messages.map((msg, i) => (
-          <MessageBubble
-            key={i}
-            message={msg}
-            agent={agent}
-            streaming={streaming && i === messages.length - 1 && msg.role === 'assistant'}
-            onSave={msg.role === 'assistant' && data.accountId ? () => saveLearning(msg.content, i) : undefined}
-            saved={savedIds.has(i)}
-          />
-        ))}
-
-        {error && (
-          <div className="bg-red-950 border border-red-700 rounded-xl px-4 py-3 text-red-300 text-sm">
-            {error}
+          {/* Input */}
+          <div className="border-t border-zinc-800 p-3">
+            <div className="flex gap-2 items-end">
+              <textarea
+                ref={inputRef}
+                id="neobot-input"
+                name="neobot-input"
+                value={input}
+                onChange={e => setInput(e.target.value)}
+                onKeyDown={handleKeyDown}
+                placeholder={rows.length === 0 ? 'Load data first…' : `Ask ${agent.name}… (Enter to send)`}
+                disabled={rows.length === 0 || streaming}
+                rows={1}
+                className={`flex-1 bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2.5 text-white text-sm placeholder-zinc-500 focus:outline-none focus:ring-1 resize-none disabled:opacity-50 disabled:cursor-not-allowed ${agent.inputFocus}`}
+                style={{ maxHeight: '120px', overflowY: 'auto' }}
+                onInput={e => {
+                  const t = e.currentTarget;
+                  t.style.height = 'auto';
+                  t.style.height = `${Math.min(t.scrollHeight, 120)}px`;
+                }}
+              />
+              {streaming ? (
+                <button
+                  onClick={() => abortRef.current?.abort()}
+                  className="shrink-0 w-9 h-9 bg-red-700 hover:bg-red-600 rounded-xl flex items-center justify-center transition-colors"
+                  title="Stop"
+                >
+                  <svg className="w-3.5 h-3.5 text-white" fill="currentColor" viewBox="0 0 24 24">
+                    <rect x="6" y="6" width="12" height="12" rx="1" />
+                  </svg>
+                </button>
+              ) : (
+                <button
+                  onClick={() => sendMessage(input)}
+                  disabled={!input.trim() || rows.length === 0}
+                  className={`shrink-0 w-9 h-9 ${agent.sendBtn} disabled:bg-zinc-700 disabled:text-zinc-500 rounded-xl flex items-center justify-center transition-colors`}
+                  title="Send"
+                >
+                  <svg className="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
+                  </svg>
+                </button>
+              )}
+            </div>
           </div>
-        )}
 
-        <div ref={bottomRef} />
-      </div>
-
-
-      {/* Input */}
-      <div className="border-t border-zinc-800 p-3">
-        <div className="flex gap-2 items-end">
-          <textarea
-            ref={inputRef}
-            id="neobot-input"
-            name="neobot-input"
-            value={input}
-            onChange={e => setInput(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder={rows.length === 0 ? 'Load data first…' : `Ask ${agent.name}… (Enter to send)`}
-            disabled={rows.length === 0 || streaming}
-            rows={1}
-            className={`flex-1 bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2.5 text-white text-sm placeholder-zinc-500 focus:outline-none focus:ring-1 resize-none disabled:opacity-50 disabled:cursor-not-allowed ${agent.inputFocus}`}
-            style={{ maxHeight: '120px', overflowY: 'auto' }}
-            onInput={e => {
-              const t = e.currentTarget;
-              t.style.height = 'auto';
-              t.style.height = `${Math.min(t.scrollHeight, 120)}px`;
-            }}
-          />
-          {streaming ? (
-            <button
-              onClick={() => abortRef.current?.abort()}
-              className="shrink-0 w-9 h-9 bg-red-700 hover:bg-red-600 rounded-xl flex items-center justify-center transition-colors"
-              title="Stop"
-            >
-              <svg className="w-3.5 h-3.5 text-white" fill="currentColor" viewBox="0 0 24 24">
-                <rect x="6" y="6" width="12" height="12" rx="1" />
-              </svg>
-            </button>
-          ) : (
-            <button
-              onClick={() => sendMessage(input)}
-              disabled={!input.trim() || rows.length === 0}
-              className={`shrink-0 w-9 h-9 ${agent.sendBtn} disabled:bg-zinc-700 disabled:text-zinc-500 rounded-xl flex items-center justify-center transition-colors`}
-              title="Send"
-            >
-              <svg className="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
-              </svg>
-            </button>
-          )}
         </div>
       </div>
     </div>

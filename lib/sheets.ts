@@ -47,9 +47,11 @@ function metricField(raw: string): keyof SheetMetrics | null {
   if (s === 'traffic') return 'traffic';
   if (s === 'starts') return 'starts';
   if (s === 'tofu') return 'tofu';
-  if (s === 'tofu$') return 'tofuDollars';
-  if (s === 'funded') return 'funded';
-  if (s === 'funded$') return 'fundedDollars';
+  if (s === 'tofu$' || s === 'tofu$s') return 'tofuDollars';
+  // funded count: "Funded", "#Funded", "# Funded", "Funded #", "Funded Investors", "# Investors"
+  if (s === 'funded' || s === '#funded' || s === 'funded#' || s === 'fundedinvestors' || s === '#investors' || s === 'investors') return 'funded';
+  // funded dollars: "Funded$", "Funded $", "$Funded", "$ Funded", "FundedDollars", "FundedAmt"
+  if (s === 'funded$' || s === '$funded' || s === 'fundeddollars' || s === 'fundedamt' || s === 'funded$$') return 'fundedDollars';
   return null;
 }
 
@@ -71,6 +73,9 @@ function buildColMap(
     if (ch) current = ch;
     channels[i] = current;
   }
+
+  // Diagnostic: log the first 100 entries of metricRow so funded column names are visible in server logs
+  console.log('[sheets] metricRow (first 100 cols):', metricRow.slice(0, 100).map((v, i) => `${i}:${v}`).filter(s => s.split(':')[1]).join(', '));
 
   // Map columns, taking only the first occurrence of each metric per channel
   const seen: Record<string, Set<keyof SheetMetrics>> = {};
@@ -246,10 +251,8 @@ export async function fetchSheetsData(): Promise<{ daily: SheetRow[]; forecast: 
 export function buildSheetsContext(daily: SheetRow[]): string {
   if (daily.length === 0) return '';
 
-  // Sheet is newest-first — take the first 30 rows (most recent dates)
-  const rows = daily
-    .filter(r => r.actuals.spend > 0 || r.forecast.spend > 0)
-    .slice(0, 30);
+  // Pass all rows with spend so agents can reason about any date range (no slice limit)
+  const rows = daily.filter(r => r.actuals.spend > 0 || r.forecast.spend > 0);
 
   if (rows.length === 0) return '';
 
@@ -276,7 +279,7 @@ export function buildSheetsContext(daily: SheetRow[]): string {
     .sort((a, b) => channelSpend[b] - channelSpend[a]);
 
   const channelSection = activeChannels.length > 0
-    ? `\n\nCHANNEL BREAKDOWN — daily rows, last ${rows.length} days:\n` +
+    ? `\n\nCHANNEL BREAKDOWN — daily rows, all ${rows.length} days:\n` +
       activeChannels.map(ch => {
         const dayLines = rows
           .filter(r => r.channels[ch]?.spend > 0)
@@ -288,7 +291,7 @@ export function buildSheetsContext(daily: SheetRow[]): string {
       }).join('\n')
     : '';
 
-  return `\n\nCross-channel actuals (Daily tab) — last ${rows.length} days, full-funnel totals, Meta spend is a subset:
+  return `\n\nCross-channel actuals (Daily tab) — ${rows.length} days of data, full-funnel totals, Meta spend is a subset:
 All dates are in 2026 unless otherwise noted. Dates are formatted M/D/26.
 Note: The Daily tab "forecast" columns show % variance between actuals and snapshot (Actuals vs Snapshot % delta — not dollar forecasts). The Forecast (Daily) tab contains forward-looking projections.
 ${dailyLines.join('\n')}${channelSection}`;

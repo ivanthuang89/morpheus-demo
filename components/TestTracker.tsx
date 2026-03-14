@@ -48,30 +48,9 @@ interface AdRow {
   ctr: number;
 }
 
-type SortKey = keyof AdSetRow | keyof ConceptRollup | keyof AdRow | 'daysRunning' | 'campaignType' | '';
+type SortKey = keyof AdSetRow | keyof ConceptRollup | keyof AdRow | 'campaignType' | '';
 type SortDir = 'asc' | 'desc';
 type ViewMode = 'adset' | 'concept' | 'ad';
-
-// ── Days running ──────────────────────────────────────────────────────────────
-// Parse MMDDYY date prefix from the first _ segment (e.g. "022426_...")
-function parseDaysRunning(name: string): number | null {
-  const prefix = name.split('_')[0] ?? '';
-  if (!/^\d{6}$/.test(prefix)) return null;
-  const mm = parseInt(prefix.slice(0, 2), 10);
-  const dd = parseInt(prefix.slice(2, 4), 10);
-  const yy = parseInt(prefix.slice(4, 6), 10);
-  if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return null;
-  const date = new Date(2000 + yy, mm - 1, dd);
-  if (isNaN(date.getTime())) return null;
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  const diff = Math.floor((today.getTime() - date.getTime()) / 86400000);
-  return diff >= 0 ? diff : null;
-}
-function daysColor(d: number): string {
-  if (d < 14) return 'text-green-400';
-  if (d < 30) return 'text-amber-400';
-  return 'text-red-400';
-}
 
 // ── Campaign type (Milestone vs BAU) ──────────────────────────────────────────
 type CampaignType = 'Milestone' | 'BAU' | null;
@@ -99,20 +78,18 @@ const COL_DEF_W: Record<string, number> = {
   purchases: 100, totalPurchases: 100, roas: 100, cpa: 100,
   ctr: 100, avgCtr: 100, impressions: 100, clicks: 100,
   funnel: 90, format: 90, adSetCount: 80,
-  campaignName: 140, status: 200, thumbnail: 48,
-  daysRunning: 85, campaignType: 90,
+  campaignName: 140, status: 220, campaignType: 90,
 };
 const COL_MIN_W: Record<string, number> = {
   adSetName: 150, concept: 150, adName: 150, campaignName: 100,
-  status: 120, thumbnail: 48,
-  daysRunning: 70, campaignType: 80,
+  status: 120, campaignType: 80,
 };
 const colDefW = (k: string) => COL_DEF_W[k] ?? 120;
 const colMinW = (k: string) => COL_MIN_W[k] ?? 80;
 
-const ADSET_COL_KEYS  = ['thumbnail','adSetName','campaignType','funnel','format','spend','revenue','purchases','roas','cpa','ctr','daysRunning','status'] as const;
+const ADSET_COL_KEYS  = ['adSetName','campaignType','funnel','format','spend','revenue','purchases','roas','cpa','ctr','status'] as const;
 const CONCEPT_COL_KEYS = ['concept','funnel','format','adSetCount','totalSpend','totalRevenue','totalPurchases','roas','cpa','avgCtr','status'] as const;
-const AD_COL_KEYS     = ['adName','adSetName','campaignName','spend','impressions','clicks','purchases','revenue','roas','ctr','daysRunning'] as const;
+const AD_COL_KEYS     = ['adName','adSetName','campaignName','spend','impressions','clicks','purchases','revenue','roas','ctr'] as const;
 
 export default function TestTracker({ data, thresholds, onThresholdsChange, onDataLoaded }: TestTrackerProps) {
   // ── Toolbar / fetch state ────────────────────────────────────────────────
@@ -162,6 +139,8 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
   const [colWidths, setColWidths] = useState<Record<string, Record<string, number>>>({});
   const colWidthsRef = useRef<Record<string, Record<string, number>>>({});
   const dragColRef = useRef<{ key: string; view: string; startX: number; startW: number; minW: number } | null>(null);
+  const tableWrapperRef = useRef<HTMLDivElement>(null);
+  const topScrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const saved: Record<string, Record<string, number>> = {};
@@ -205,6 +184,19 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
 
   const tableW = (viewKey: string, keys: readonly string[]) => keys.reduce((sum, k) => sum + cw(viewKey, k), 0);
   const hasCustomWidths = (viewKey: string) => !!(colWidths[viewKey] && Object.keys(colWidths[viewKey]).length > 0);
+
+  // ── Scroll sync — top mirror ↔ table wrapper ────────────────────────────
+  useEffect(() => {
+    const wrapper = tableWrapperRef.current;
+    const top = topScrollRef.current;
+    if (!wrapper || !top) return;
+    let syncing = false;
+    const onWrapper = () => { if (!syncing) { syncing = true; top.scrollLeft = wrapper.scrollLeft; syncing = false; } };
+    const onTop    = () => { if (!syncing) { syncing = true; wrapper.scrollLeft = top.scrollLeft; syncing = false; } };
+    wrapper.addEventListener('scroll', onWrapper);
+    top.addEventListener('scroll', onTop);
+    return () => { wrapper.removeEventListener('scroll', onWrapper); top.removeEventListener('scroll', onTop); };
+  }, []);
 
   const rows = data.current;
   const prevRows = data.previous;
@@ -264,11 +256,6 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
       );
     }
     return [...filtered].sort((a, b) => {
-      if (sortKey === 'daysRunning') {
-        const da = parseDaysRunning(a.adSetName) ?? -1;
-        const db = parseDaysRunning(b.adSetName) ?? -1;
-        return sortDir === 'desc' ? db - da : da - db;
-      }
       const ak = (a as unknown as Record<string, unknown>)[sortKey as string] ?? 0;
       const bk = (b as unknown as Record<string, unknown>)[sortKey as string] ?? 0;
       const cmp = typeof ak === 'string' ? ak.localeCompare(bk as string) : (ak as number) - (bk as number);
@@ -403,11 +390,6 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
       );
     }
     return [...filtered].sort((a, b) => {
-      if (sortKey === 'daysRunning') {
-        const da = parseDaysRunning(a.adName) ?? -1;
-        const db = parseDaysRunning(b.adName) ?? -1;
-        return sortDir === 'desc' ? db - da : da - db;
-      }
       const ak = (a as unknown as Record<string, unknown>)[sortKey as string] ?? 0;
       const bk = (b as unknown as Record<string, unknown>)[sortKey as string] ?? 0;
       const cmp = typeof ak === 'string' ? ak.localeCompare(bk as string) : (ak as number) - (bk as number);
@@ -494,10 +476,10 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
     <colgroup>{keys.map(k => <col key={k} style={{ width: `${cw(viewKey, k)}px` }} />)}</colgroup>
   );
 
-  const Th = ({ k, label, right, viewKey }: { k: SortKey; label: string; right?: boolean; viewKey: string }) => (
+  const Th = ({ k, label, right, center, viewKey }: { k: SortKey; label: string; right?: boolean; center?: boolean; viewKey: string }) => (
     <th
       onClick={() => handleSort(k)}
-      className={`px-3 py-3 text-xs font-semibold text-zinc-400 uppercase tracking-wide cursor-pointer hover:text-white transition-colors whitespace-nowrap relative ${right ? 'text-right' : 'text-left'}`}
+      className={`px-3 py-3 text-xs font-semibold text-zinc-400 uppercase tracking-wide cursor-pointer hover:text-white transition-colors whitespace-nowrap relative ${center ? 'text-center' : right ? 'text-right' : 'text-left'}`}
     >
       {label}<SortIcon k={k} />
       {dh(viewKey, k as string)}
@@ -707,6 +689,12 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
     );
   }
 
+  const currentTableWidth = view === 'adset'
+    ? tableW('adset', ADSET_COL_KEYS)
+    : view === 'concept'
+    ? tableW('concept', CONCEPT_COL_KEYS)
+    : tableW('ad', AD_COL_KEYS);
+
   return (
     <div className="space-y-5">
       {toolbar}
@@ -832,8 +820,12 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
       </div>
 
       {/* Table */}
-      <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
-        <div className="overflow-x-auto">
+      <div className="rounded-xl border border-zinc-700 overflow-hidden">
+        {/* Top scroll mirror — synced with table wrapper below */}
+        <div ref={topScrollRef} className="overflow-x-auto overflow-y-hidden bg-zinc-800/30 border-b border-zinc-700/50" style={{ height: '10px' }}>
+          <div style={{ width: `${currentTableWidth}px`, height: '1px' }} />
+        </div>
+        <div ref={tableWrapperRef} className="bg-zinc-900 overflow-x-auto">
           {view === 'ad' ? (
             adViewLoading ? (
               <div className="p-4 space-y-2">
@@ -870,14 +862,13 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                     <Th k="adName" label="Ad Name" viewKey="ad" />
                     <Th k="adSetName" label="Ad Set" viewKey="ad" />
                     <Th k="campaignName" label="Campaign" viewKey="ad" />
-                    <Th k="spend" label="Spend" right viewKey="ad" />
-                    <Th k="impressions" label="Impr." right viewKey="ad" />
-                    <Th k="clicks" label="Clicks" right viewKey="ad" />
-                    <Th k="purchases" label="Purch." right viewKey="ad" />
-                    <Th k="revenue" label="Revenue" right viewKey="ad" />
-                    <Th k="roas" label="ROAS" right viewKey="ad" />
-                    <Th k="ctr" label="CTR" right viewKey="ad" />
-                    <Th k="daysRunning" label="Days" right viewKey="ad" />
+                    <Th k="spend" label="Spend" center viewKey="ad" />
+                    <Th k="impressions" label="Impr." center viewKey="ad" />
+                    <Th k="clicks" label="Clicks" center viewKey="ad" />
+                    <Th k="purchases" label="Purch." center viewKey="ad" />
+                    <Th k="revenue" label="Revenue" center viewKey="ad" />
+                    <Th k="roas" label="ROAS" center viewKey="ad" />
+                    <Th k="ctr" label="CTR" center viewKey="ad" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-800">
@@ -895,20 +886,13 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                       <td className="px-3 py-3 overflow-hidden">
                         <div className="text-zinc-500 text-xs truncate" title={row.campaignName}>{row.campaignName}</div>
                       </td>
-                      <td className="px-3 py-3 text-right font-mono text-zinc-200">{formatCurrency(row.spend)}</td>
-                      <td className="px-3 py-3 text-right text-zinc-300">{row.impressions.toLocaleString()}</td>
-                      <td className="px-3 py-3 text-right text-zinc-300">{row.clicks.toLocaleString()}</td>
-                      <td className="px-3 py-3 text-right text-zinc-200">{row.purchases}</td>
-                      <td className="px-3 py-3 text-right font-mono text-zinc-200">{formatCurrency(row.revenue)}</td>
-                      <td className={`px-3 py-3 text-right font-mono font-semibold ${row.roas >= 1.5 ? 'text-green-400' : row.roas > 0 ? 'text-yellow-400' : 'text-zinc-500'}`}>{formatROAS(row.roas)}</td>
-                      <td className="px-3 py-3 text-right text-zinc-300">{formatPercent(row.ctr)}</td>
-                      <td className="px-3 py-3 text-right">
-                        {(() => {
-                          const d = parseDaysRunning(row.adName);
-                          if (d === null) return <span className="text-zinc-600 text-xs">—</span>;
-                          return <span className={`text-xs font-mono ${daysColor(d)}`}>{d}d</span>;
-                        })()}
-                      </td>
+                      <td className="px-3 py-3 text-center font-mono text-zinc-200">{formatCurrency(row.spend)}</td>
+                      <td className="px-3 py-3 text-center text-zinc-300">{row.impressions.toLocaleString()}</td>
+                      <td className="px-3 py-3 text-center text-zinc-300">{row.clicks.toLocaleString()}</td>
+                      <td className="px-3 py-3 text-center text-zinc-200">{row.purchases}</td>
+                      <td className="px-3 py-3 text-center font-mono text-zinc-200">{formatCurrency(row.revenue)}</td>
+                      <td className={`px-3 py-3 text-center font-mono font-semibold ${row.roas >= 1.5 ? 'text-green-400' : row.roas > 0 ? 'text-yellow-400' : 'text-zinc-500'}`}>{formatROAS(row.roas)}</td>
+                      <td className="px-3 py-3 text-center text-zinc-300">{formatPercent(row.ctr)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -928,19 +912,17 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
               {colgroupEl('adset', ADSET_COL_KEYS)}
               <thead className="bg-zinc-800/50 border-b border-zinc-700">
                 <tr>
-                  <th className="px-3 py-3 relative">{dh('adset', 'thumbnail')}</th>
                   <Th k="adSetName" label="Ad Set Name" viewKey="adset" />
                   <Th k="campaignType" label="Type" viewKey="adset" />
                   <Th k="funnel" label="Funnel" viewKey="adset" />
-                  <Th k="format" label="Format" viewKey="adset" />
-                  <Th k="spend" label="Spend" right viewKey="adset" />
-                  <Th k="revenue" label="Revenue" right viewKey="adset" />
-                  <Th k="purchases" label="Purch." right viewKey="adset" />
-                  <Th k="roas" label="ROAS" right viewKey="adset" />
-                  <Th k="cpa" label="CPA" right viewKey="adset" />
-                  <Th k="ctr" label="CTR" right viewKey="adset" />
-                  <Th k="daysRunning" label="Days" right viewKey="adset" />
-                  <th className="px-3 py-3 text-left text-xs font-semibold text-zinc-400 uppercase tracking-wide relative">
+                  <Th k="format" label="Format" center viewKey="adset" />
+                  <Th k="spend" label="Spend" center viewKey="adset" />
+                  <Th k="revenue" label="Revenue" center viewKey="adset" />
+                  <Th k="purchases" label="Purch." center viewKey="adset" />
+                  <Th k="roas" label="ROAS" center viewKey="adset" />
+                  <Th k="cpa" label="CPA" center viewKey="adset" />
+                  <Th k="ctr" label="CTR" center viewKey="adset" />
+                  <th className="px-3 py-3 text-center text-xs font-semibold text-zinc-400 uppercase tracking-wide relative">
                     Status{dh('adset', 'status')}
                   </th>
                 </tr>
@@ -948,21 +930,6 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
               <tbody className="divide-y divide-zinc-800">
                 {filteredRows.map(row => (
                   <tr key={row.id} className="hover:bg-zinc-800/40 transition-colors">
-                    <td className="px-2 py-2 w-12">
-                      {row.thumbnail_url ? (
-                        <img
-                          src={row.thumbnail_url}
-                          alt=""
-                          className="w-10 h-10 rounded object-cover bg-zinc-800"
-                        />
-                      ) : (
-                        <div className="w-10 h-10 rounded bg-zinc-800 flex items-center justify-center">
-                          <svg className="w-4 h-4 text-zinc-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                          </svg>
-                        </div>
-                      )}
-                    </td>
                     <td className="px-3 py-3 overflow-hidden">
                       <div className="text-white font-medium text-xs leading-tight truncate" title={row.adSetName}>{parseAdSetName(row.adSetName)}</div>
                       <div className="text-zinc-500 text-[11px] leading-tight truncate mt-0.5">{parseConceptName(row.adSetName)}{row.format !== 'Unknown' ? ` · ${row.format}` : ''}</div>
@@ -983,25 +950,18 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                         {row.funnel}
                       </span>
                     </td>
-                    <td className="px-3 py-3">
+                    <td className="px-3 py-3 text-center">
                       <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${row.format === 'Video' ? 'bg-orange-900 text-orange-300' : row.format === 'Static' ? 'bg-teal-900 text-teal-300' : row.format === 'Mixed' ? 'bg-violet-900 text-violet-300' : 'bg-zinc-800 text-zinc-400'}`}>
                         {row.format}
                       </span>
                     </td>
-                    <td className={`px-3 py-3 text-right font-mono text-zinc-200`}>{formatCurrency(row.spend)}</td>
-                    <td className={`px-3 py-3 text-right font-mono text-zinc-200`}>{formatCurrency(row.revenue)}</td>
-                    <td className="px-3 py-3 text-right text-zinc-200">{row.purchases}</td>
-                    <td className={`px-3 py-3 text-right font-mono font-semibold ${roasColor(row.roas, row.funnel, thresholds)}`}>{formatROAS(row.roas)}</td>
-                    <td className={`px-3 py-3 text-right font-mono ${cpaColor(row.cpa, row.funnel, thresholds)}`}>{row.cpa > 0 ? formatCurrency(row.cpa) : '—'}</td>
-                    <td className="px-3 py-3 text-right text-zinc-300">{formatPercent(row.ctr)}</td>
-                    <td className="px-3 py-3 text-right">
-                      {(() => {
-                        const d = parseDaysRunning(row.adSetName);
-                        if (d === null) return <span className="text-zinc-600 text-xs">—</span>;
-                        return <span className={`text-xs font-mono ${daysColor(d)}`}>{d}d</span>;
-                      })()}
-                    </td>
-                    <td className="px-3 py-3 overflow-hidden">
+                    <td className="px-3 py-3 text-center font-mono text-zinc-200">{formatCurrency(row.spend)}</td>
+                    <td className="px-3 py-3 text-center font-mono text-zinc-200">{formatCurrency(row.revenue)}</td>
+                    <td className="px-3 py-3 text-center text-zinc-200">{row.purchases}</td>
+                    <td className={`px-3 py-3 text-center font-mono font-semibold ${roasColor(row.roas, row.funnel, thresholds)}`}>{formatROAS(row.roas)}</td>
+                    <td className={`px-3 py-3 text-center font-mono ${cpaColor(row.cpa, row.funnel, thresholds)}`}>{row.cpa > 0 ? formatCurrency(row.cpa) : '—'}</td>
+                    <td className="px-3 py-3 text-center text-zinc-300">{formatPercent(row.ctr)}</td>
+                    <td className="px-3 py-3 text-center overflow-hidden">
                       <span className={`text-xs font-medium px-2 py-1 rounded-full whitespace-nowrap ${outcomeColor(row.outcome)}`}>
                         {row.outcome}
                       </span>
@@ -1028,15 +988,15 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                 <tr>
                   <Th k="concept" label="Concept" viewKey="concept" />
                   <Th k="funnel" label="Funnel" viewKey="concept" />
-                  <Th k="format" label="Format" viewKey="concept" />
-                  <Th k="adSetCount" label="# Sets" right viewKey="concept" />
-                  <Th k="totalSpend" label="Spend" right viewKey="concept" />
-                  <Th k="totalRevenue" label="Revenue" right viewKey="concept" />
-                  <Th k="totalPurchases" label="Purch." right viewKey="concept" />
-                  <Th k="roas" label="ROAS" right viewKey="concept" />
-                  <Th k="cpa" label="CPA" right viewKey="concept" />
-                  <Th k="avgCtr" label="CTR" right viewKey="concept" />
-                  <th className="px-3 py-3 text-left text-xs font-semibold text-zinc-400 uppercase tracking-wide relative">
+                  <Th k="format" label="Format" center viewKey="concept" />
+                  <Th k="adSetCount" label="# Sets" center viewKey="concept" />
+                  <Th k="totalSpend" label="Spend" center viewKey="concept" />
+                  <Th k="totalRevenue" label="Revenue" center viewKey="concept" />
+                  <Th k="totalPurchases" label="Purch." center viewKey="concept" />
+                  <Th k="roas" label="ROAS" center viewKey="concept" />
+                  <Th k="cpa" label="CPA" center viewKey="concept" />
+                  <Th k="avgCtr" label="CTR" center viewKey="concept" />
+                  <th className="px-3 py-3 text-center text-xs font-semibold text-zinc-400 uppercase tracking-wide relative">
                     Status{dh('concept', 'status')}
                   </th>
                 </tr>
@@ -1053,19 +1013,19 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                         {c.funnel}
                       </span>
                     </td>
-                    <td className="px-3 py-3">
+                    <td className="px-3 py-3 text-center">
                       <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${c.format === 'Video' ? 'bg-orange-900 text-orange-300' : c.format === 'Static' ? 'bg-teal-900 text-teal-300' : c.format === 'Mixed' ? 'bg-violet-900 text-violet-300' : 'bg-zinc-800 text-zinc-400'}`}>
                         {c.format}
                       </span>
                     </td>
-                    <td className="px-3 py-3 text-right text-zinc-400">{c.adSetCount}</td>
-                    <td className="px-3 py-3 text-right font-mono text-zinc-200">{formatCurrency(c.totalSpend)}</td>
-                    <td className="px-3 py-3 text-right font-mono text-zinc-200">{formatCurrency(c.totalRevenue)}</td>
-                    <td className="px-3 py-3 text-right text-zinc-200">{c.totalPurchases}</td>
-                    <td className={`px-3 py-3 text-right font-mono font-semibold ${roasColor(c.roas, c.funnel, thresholds)}`}>{formatROAS(c.roas)}</td>
-                    <td className={`px-3 py-3 text-right font-mono ${cpaColor(c.cpa, c.funnel, thresholds)}`}>{c.cpa > 0 ? formatCurrency(c.cpa) : '—'}</td>
-                    <td className="px-3 py-3 text-right text-zinc-300">{formatPercent(c.avgCtr)}</td>
-                    <td className="px-3 py-3 overflow-hidden">
+                    <td className="px-3 py-3 text-center text-zinc-400">{c.adSetCount}</td>
+                    <td className="px-3 py-3 text-center font-mono text-zinc-200">{formatCurrency(c.totalSpend)}</td>
+                    <td className="px-3 py-3 text-center font-mono text-zinc-200">{formatCurrency(c.totalRevenue)}</td>
+                    <td className="px-3 py-3 text-center text-zinc-200">{c.totalPurchases}</td>
+                    <td className={`px-3 py-3 text-center font-mono font-semibold ${roasColor(c.roas, c.funnel, thresholds)}`}>{formatROAS(c.roas)}</td>
+                    <td className={`px-3 py-3 text-center font-mono ${cpaColor(c.cpa, c.funnel, thresholds)}`}>{c.cpa > 0 ? formatCurrency(c.cpa) : '—'}</td>
+                    <td className="px-3 py-3 text-center text-zinc-300">{formatPercent(c.avgCtr)}</td>
+                    <td className="px-3 py-3 text-center overflow-hidden">
                       <span className={`text-xs font-medium px-2 py-1 rounded-full whitespace-nowrap ${outcomeColor(c.outcome)}`}>
                         {c.outcome}
                       </span>

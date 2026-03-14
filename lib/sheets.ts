@@ -13,8 +13,9 @@ export interface SheetMetrics {
 export interface SheetRow {
   date: string;
   actuals: SheetMetrics;
-  forecast: SheetMetrics;
+  forecast: SheetMetrics; // % delta vs snapshot — not dollar forecast
   snapshot: SheetMetrics;
+  channels: Record<string, SheetMetrics>; // keyed by raw channel name from row 1
 }
 
 interface CacheEntry {
@@ -30,52 +31,167 @@ function parseNum(v: string | undefined): number {
   return parseFloat(v.replace(/[$,%]/g, '').replace(/,/g, '')) || 0;
 }
 
-function parseRows(rawRows: string[][]): SheetRow[] {
-  const results: SheetRow[] = [];
-  for (let i = 0; i < rawRows.length; i++) {
-    const r = rawRows[i];
-    const date = r[0]?.trim() ?? '';
-    if (!date) continue;
-    // Skip if this looks like a totals/header row (row 4 in the sheet is row index 1 in the range)
-    // We detect it by checking if the date cell contains "Total" or is non-date-like
-    if (/total/i.test(date) || /^[a-z]/i.test(date.charAt(0)) && !/^\d/.test(date)) continue;
+function emptyMetrics(): SheetMetrics {
+  return { spend: 0, traffic: 0, starts: 0, tofu: 0, tofuDollars: 0, funded: 0, fundedDollars: 0 };
+}
 
+function metricField(raw: string): keyof SheetMetrics | null {
+  const s = raw.trim().toLowerCase().replace(/\s+/g, '');
+  if (s === 'spend') return 'spend';
+  if (s === 'traffic') return 'traffic';
+  if (s === 'starts') return 'starts';
+  if (s === 'tofu') return 'tofu';
+  if (s === 'tofu$') return 'tofuDollars';
+  if (s === 'funded') return 'funded';
+  if (s === 'funded$') return 'fundedDollars';
+  return null;
+}
+
+// Build column → {channel, metric} map from the two header rows.
+// Fill-forward channel names (merged cells appear once, then blank).
+// For each channel, take only the first occurrence of each metric (= actuals cols).
+function buildColMap(
+  channelRow: string[],
+  metricRow: string[],
+): Record<number, { channel: string; metric: keyof SheetMetrics }> {
+  const map: Record<number, { channel: string; metric: keyof SheetMetrics }> = {};
+  const len = Math.max(channelRow.length, metricRow.length);
+
+  // Fill-forward channel names
+  const channels: string[] = [];
+  let current = '';
+  for (let i = 0; i < len; i++) {
+    const ch = channelRow[i]?.trim() ?? '';
+    if (ch) current = ch;
+    channels[i] = current;
+  }
+
+  // Map columns, taking only the first occurrence of each metric per channel
+  const seen: Record<string, Set<keyof SheetMetrics>> = {};
+  for (let i = 1; i < len; i++) { // col 0 is always date
+    const ch = channels[i];
+    const mf = metricField(metricRow[i] ?? '');
+    if (!ch || !mf) continue;
+
+    if (!seen[ch]) seen[ch] = new Set();
+    if (!seen[ch].has(mf)) {
+      seen[ch].add(mf);
+      map[i] = { channel: ch, metric: mf };
+    }
+  }
+
+  return map;
+}
+
+function isSkippableDate(date: string): boolean {
+  return /total/i.test(date) || (/^[a-z]/i.test(date.charAt(0)) && !/^\d/.test(date));
+}
+
+// Full Daily tab parser — expects the raw sheet starting from row 1 (A1:UV65).
+// Row 1 (index 0) = channel headers, Row 3 (index 2) = metric headers,
+// Row 4 (index 3) = all-time totals (skip), Row 5+ (index 4+) = daily data.
+function parseFullSheet(rawRows: string[][]): SheetRow[] {
+  if (rawRows.length < 5) return [];
+
+  const channelRow = rawRows[0]; // row 1: channel group headers
+  const metricRow  = rawRows[2]; // row 3: metric headers (Spend, Traffic, etc.)
+  // rawRows[3] = row 4 = all-time totals row — skip
+  const dataRows   = rawRows.slice(4); // row 5+
+
+  const colMap = buildColMap(channelRow, metricRow);
+
+  const results: SheetRow[] = [];
+  for (const r of dataRows) {
+    const date = r[0]?.trim() ?? '';
+    if (!date || isSkippableDate(date)) continue;
+
+    // Dynamic channel breakdown
+    const channels: Record<string, SheetMetrics> = {};
+    for (const [colStr, { channel, metric }] of Object.entries(colMap)) {
+      const col = Number(colStr);
+      if (!channels[channel]) channels[channel] = emptyMetrics();
+      channels[channel][metric] = parseNum(r[col]);
+    }
+
+    // Backward-compat fixed columns for Totals (A–W)
+    // actuals B–H (1–7), forecast/delta I–O (8–14), snapshot Q–W (16–22)
     results.push({
       date,
       actuals: {
-        spend:        parseNum(r[1]),
-        traffic:      parseNum(r[2]),
-        starts:       parseNum(r[3]),
-        tofu:         parseNum(r[4]),
-        tofuDollars:  parseNum(r[5]),
-        funded:       parseNum(r[6]),
+        spend:         parseNum(r[1]),
+        traffic:       parseNum(r[2]),
+        starts:        parseNum(r[3]),
+        tofu:          parseNum(r[4]),
+        tofuDollars:   parseNum(r[5]),
+        funded:        parseNum(r[6]),
         fundedDollars: parseNum(r[7]),
       },
       forecast: {
-        spend:        parseNum(r[8]),
-        traffic:      parseNum(r[9]),
-        starts:       parseNum(r[10]),
-        tofu:         parseNum(r[11]),
-        tofuDollars:  parseNum(r[12]),
-        funded:       parseNum(r[13]),
+        spend:         parseNum(r[8]),
+        traffic:       parseNum(r[9]),
+        starts:        parseNum(r[10]),
+        tofu:          parseNum(r[11]),
+        tofuDollars:   parseNum(r[12]),
+        funded:        parseNum(r[13]),
         fundedDollars: parseNum(r[14]),
       },
       snapshot: {
-        spend:        parseNum(r[16]),
-        traffic:      parseNum(r[17]),
-        starts:       parseNum(r[18]),
-        tofu:         parseNum(r[19]),
-        tofuDollars:  parseNum(r[20]),
-        funded:       parseNum(r[21]),
+        spend:         parseNum(r[16]),
+        traffic:       parseNum(r[17]),
+        starts:        parseNum(r[18]),
+        tofu:          parseNum(r[19]),
+        tofuDollars:   parseNum(r[20]),
+        funded:        parseNum(r[21]),
         fundedDollars: parseNum(r[22]),
       },
+      channels,
+    });
+  }
+  return results;
+}
+
+// Simple parser for the Forecast (Daily) tab — reads A3:W, no channel breakdown needed.
+function parseRows(rawRows: string[][]): SheetRow[] {
+  const results: SheetRow[] = [];
+  for (const r of rawRows) {
+    const date = r[0]?.trim() ?? '';
+    if (!date || isSkippableDate(date)) continue;
+    results.push({
+      date,
+      actuals: {
+        spend:         parseNum(r[1]),
+        traffic:       parseNum(r[2]),
+        starts:        parseNum(r[3]),
+        tofu:          parseNum(r[4]),
+        tofuDollars:   parseNum(r[5]),
+        funded:        parseNum(r[6]),
+        fundedDollars: parseNum(r[7]),
+      },
+      forecast: {
+        spend:         parseNum(r[8]),
+        traffic:       parseNum(r[9]),
+        starts:        parseNum(r[10]),
+        tofu:          parseNum(r[11]),
+        tofuDollars:   parseNum(r[12]),
+        funded:        parseNum(r[13]),
+        fundedDollars: parseNum(r[14]),
+      },
+      snapshot: {
+        spend:         parseNum(r[16]),
+        traffic:       parseNum(r[17]),
+        starts:        parseNum(r[18]),
+        tofu:          parseNum(r[19]),
+        tofuDollars:   parseNum(r[20]),
+        funded:        parseNum(r[21]),
+        fundedDollars: parseNum(r[22]),
+      },
+      channels: {},
     });
   }
   return results;
 }
 
 export async function fetchSheetsData(): Promise<{ daily: SheetRow[]; forecast: SheetRow[] }> {
-  // Return cached if fresh
   if (cache && Date.now() - cache.ts < CACHE_TTL) return cache.data;
 
   const credentials = {
@@ -94,12 +210,14 @@ export async function fetchSheetsData(): Promise<{ daily: SheetRow[]; forecast: 
 
   const res = await sheets.spreadsheets.values.batchGet({
     spreadsheetId: SHEET_ID,
-    ranges: ['Daily!A3:W', 'Forecast (Daily)!A3:W'],
+    // Daily: full range from row 1 so we can read header rows dynamically
+    // Forecast (Daily): only needs A3:W (forward-looking projections, no channel breakdown)
+    ranges: ['Daily!A1:UV65', 'Forecast (Daily)!A3:W'],
   });
 
   const [dailyRange, forecastRange] = res.data.valueRanges ?? [];
 
-  const daily   = parseRows((dailyRange?.values   ?? []) as string[][]);
+  const daily    = parseFullSheet((dailyRange?.values   ?? []) as string[][]);
   const forecast = parseRows((forecastRange?.values ?? []) as string[][]);
 
   const data = { daily, forecast };
@@ -110,29 +228,51 @@ export async function fetchSheetsData(): Promise<{ daily: SheetRow[]; forecast: 
 export function buildSheetsContext(daily: SheetRow[]): string {
   if (daily.length === 0) return '';
 
-  // Last 30 rows with actual spend > 0
   const rows = daily
     .filter(r => r.actuals.spend > 0 || r.forecast.spend > 0)
     .slice(-30);
 
   if (rows.length === 0) return '';
 
-  const fmt = (n: number) => n > 0 ? `$${Math.round(n).toLocaleString('en-US')}` : '—';
-  const pct = (a: number, b: number) => {
-    if (b === 0) return '—';
-    const d = ((a - b) / b) * 100;
-    return (d >= 0 ? '+' : '') + d.toFixed(1) + '%';
-  };
-
+  const fmt      = (n: number) => n > 0 ? `$${Math.round(n).toLocaleString('en-US')}` : '—';
   const fmtDelta = (n: number) => n === 0 ? '—' : (n >= 0 ? '+' : '') + n.toFixed(1) + '%';
 
-  const lines = rows.map(r => {
-    const cpTofu = r.actuals.tofu > 0 ? `$${Math.round(r.actuals.tofuDollars / r.actuals.tofu).toLocaleString()}` : '—';
+  // Daily totals summary (existing format)
+  const dailyLines = rows.map(r => {
+    const cpTofu   = r.actuals.tofu   > 0 ? `$${Math.round(r.actuals.tofuDollars   / r.actuals.tofu).toLocaleString()}` : '—';
     const cpFunded = r.actuals.funded > 0 ? `$${Math.round(r.actuals.fundedDollars / r.actuals.funded).toLocaleString()}` : '—';
     return `  ${r.date}: spend ${fmt(r.actuals.spend)} (vs snapshot ${fmtDelta(r.forecast.spend)}) | funded$ ${fmt(r.actuals.fundedDollars)} (vs snapshot ${fmtDelta(r.forecast.fundedDollars)}) | CP TOFU ${cpTofu} | CP Funded ${cpFunded}`;
   });
 
+  // Channel breakdown: aggregate over the same period
+  const channelTotals: Record<string, SheetMetrics> = {};
+  for (const r of rows) {
+    for (const [ch, m] of Object.entries(r.channels)) {
+      if (!channelTotals[ch]) channelTotals[ch] = emptyMetrics();
+      const t = channelTotals[ch];
+      t.spend         += m.spend;
+      t.traffic       += m.traffic;
+      t.starts        += m.starts;
+      t.tofu          += m.tofu;
+      t.tofuDollars   += m.tofuDollars;
+      t.funded        += m.funded;
+      t.fundedDollars += m.fundedDollars;
+    }
+  }
+
+  const channelLines = Object.entries(channelTotals)
+    .filter(([, m]) => m.spend > 0)
+    .sort((a, b) => b[1].spend - a[1].spend)
+    .map(([ch, m]) => {
+      const cpFunded = m.funded > 0 ? `$${Math.round(m.fundedDollars / m.funded).toLocaleString()}` : '—';
+      return `  ${ch}: spend ${fmt(m.spend)} | funded ${m.funded} accts | funded$ ${fmt(m.fundedDollars)} | CP Funded ${cpFunded}`;
+    });
+
+  const channelSection = channelLines.length > 0
+    ? `\n\nCHANNEL BREAKDOWN — aggregated last ${rows.length} days (sorted by spend):\n${channelLines.join('\n')}`
+    : '';
+
   return `\n\nCross-channel actuals (Daily tab) — last ${rows.length} days, full-funnel totals, Meta spend is a subset:
 Note: The Daily tab "forecast" columns show % variance between actuals and snapshot (Actuals vs Snapshot % delta — not dollar forecasts). The Forecast (Daily) tab contains forward-looking projections.
-${lines.join('\n')}`;
+${dailyLines.join('\n')}${channelSection}`;
 }

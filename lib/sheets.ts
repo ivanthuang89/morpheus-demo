@@ -26,6 +26,12 @@ interface CacheEntry {
 let cache: CacheEntry | null = null;
 const CACHE_TTL = 30 * 60 * 1000; // 30 minutes
 
+// Append year to M/D dates so agents never have to guess — "3/5" → "3/5/26"
+function normalizeDate(raw: string): string {
+  const s = raw.trim();
+  return /^\d{1,2}\/\d{1,2}$/.test(s) ? `${s}/26` : s;
+}
+
 function parseNum(v: string | undefined): number {
   if (!v || v.trim() === '' || v.trim() === '-') return 0;
   return parseFloat(v.replace(/[$,%]/g, '').replace(/,/g, '')) || 0;
@@ -102,7 +108,7 @@ function parseFullSheet(rawRows: string[][]): SheetRow[] {
 
   const results: SheetRow[] = [];
   for (const r of dataRows) {
-    const date = r[0]?.trim() ?? '';
+    const date = normalizeDate(r[0]?.trim() ?? '');
     if (!date || isSkippableDate(date)) continue;
 
     // Dynamic channel breakdown
@@ -154,7 +160,7 @@ function parseFullSheet(rawRows: string[][]): SheetRow[] {
 function parseRows(rawRows: string[][]): SheetRow[] {
   const results: SheetRow[] = [];
   for (const r of rawRows) {
-    const date = r[0]?.trim() ?? '';
+    const date = normalizeDate(r[0]?.trim() ?? '');
     if (!date || isSkippableDate(date)) continue;
     results.push({
       date,
@@ -270,6 +276,7 @@ export function buildSheetsContext(daily: SheetRow[]): string {
     : '';
 
   return `\n\nCross-channel actuals (Daily tab) — last ${rows.length} days, full-funnel totals, Meta spend is a subset:
+All dates are in 2026 unless otherwise noted. Dates are formatted M/D/26.
 Note: The Daily tab "forecast" columns show % variance between actuals and snapshot (Actuals vs Snapshot % delta — not dollar forecasts). The Forecast (Daily) tab contains forward-looking projections.
 ${dailyLines.join('\n')}${channelSection}`;
 }

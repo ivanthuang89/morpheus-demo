@@ -212,7 +212,7 @@ export async function fetchSheetsData(): Promise<{ daily: SheetRow[]; forecast: 
     spreadsheetId: SHEET_ID,
     // Daily: full range from row 1 so we can read header rows dynamically
     // Forecast (Daily): only needs A3:W (forward-looking projections, no channel breakdown)
-    ranges: ['Daily!A1:UV65', 'Forecast (Daily)!A3:W'],
+    ranges: ['Daily!A1:UV200', 'Forecast (Daily)!A3:W'],
   });
 
   const [dailyRange, forecastRange] = res.data.valueRanges ?? [];
@@ -244,32 +244,29 @@ export function buildSheetsContext(daily: SheetRow[]): string {
     return `  ${r.date}: spend ${fmt(r.actuals.spend)} (vs snapshot ${fmtDelta(r.forecast.spend)}) | funded$ ${fmt(r.actuals.fundedDollars)} (vs snapshot ${fmtDelta(r.forecast.fundedDollars)}) | CP TOFU ${cpTofu} | CP Funded ${cpFunded}`;
   });
 
-  // Channel breakdown: aggregate over the same period
-  const channelTotals: Record<string, SheetMetrics> = {};
+  // Channel breakdown: daily rows per channel so agents can look up specific dates.
+  // Collect all channel names that had spend in this period, ordered by total spend.
+  const channelSpend: Record<string, number> = {};
   for (const r of rows) {
     for (const [ch, m] of Object.entries(r.channels)) {
-      if (!channelTotals[ch]) channelTotals[ch] = emptyMetrics();
-      const t = channelTotals[ch];
-      t.spend         += m.spend;
-      t.traffic       += m.traffic;
-      t.starts        += m.starts;
-      t.tofu          += m.tofu;
-      t.tofuDollars   += m.tofuDollars;
-      t.funded        += m.funded;
-      t.fundedDollars += m.fundedDollars;
+      channelSpend[ch] = (channelSpend[ch] ?? 0) + m.spend;
     }
   }
+  const activeChannels = Object.keys(channelSpend)
+    .filter(ch => channelSpend[ch] > 0)
+    .sort((a, b) => channelSpend[b] - channelSpend[a]);
 
-  const channelLines = Object.entries(channelTotals)
-    .filter(([, m]) => m.spend > 0)
-    .sort((a, b) => b[1].spend - a[1].spend)
-    .map(([ch, m]) => {
-      const cpFunded = m.funded > 0 ? `$${Math.round(m.fundedDollars / m.funded).toLocaleString()}` : '—';
-      return `  ${ch}: spend ${fmt(m.spend)} | funded ${m.funded} accts | funded$ ${fmt(m.fundedDollars)} | CP Funded ${cpFunded}`;
-    });
-
-  const channelSection = channelLines.length > 0
-    ? `\n\nCHANNEL BREAKDOWN — aggregated last ${rows.length} days (sorted by spend):\n${channelLines.join('\n')}`
+  const channelSection = activeChannels.length > 0
+    ? `\n\nCHANNEL BREAKDOWN — daily rows, last ${rows.length} days:\n` +
+      activeChannels.map(ch => {
+        const dayLines = rows
+          .filter(r => r.channels[ch]?.spend > 0)
+          .map(r => {
+            const m = r.channels[ch];
+            return `    ${r.date}: spend ${fmt(m.spend)} | funded ${m.funded} accts | funded$ ${fmt(m.fundedDollars)}`;
+          });
+        return `  ${ch}:\n${dayLines.join('\n')}`;
+      }).join('\n')
     : '';
 
   return `\n\nCross-channel actuals (Daily tab) — last ${rows.length} days, full-funnel totals, Meta spend is a subset:

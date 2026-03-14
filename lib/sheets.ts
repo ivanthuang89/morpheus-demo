@@ -93,7 +93,7 @@ function isSkippableDate(date: string): boolean {
   return /total/i.test(date) || (/^[a-z]/i.test(date.charAt(0)) && !/^\d/.test(date));
 }
 
-// Full Daily tab parser — expects the raw sheet starting from row 1 (A1:UV65).
+// Full Daily tab parser — expects the raw sheet starting from row 1 (A1:UV200).
 // Row 1 (index 0) = channel headers, Row 3 (index 2) = metric headers,
 // Row 4 (index 3) = all-time totals (skip), Row 5+ (index 4+) = daily data.
 function parseFullSheet(rawRows: string[][]): SheetRow[] {

@@ -237,7 +237,7 @@ Period: ${periodLabel}${learningsBlock}${sheetsContext}${vadContext}`;
       ).join('\n');
 
       const reportStream = await client.messages.stream({
-        model: 'claude-sonnet-4-20250514',
+        model: 'claude-sonnet-4-5',
         max_tokens: 4096,
         system: reportSystemPrompt,
         messages: [{ role: 'user', content: `Generate a client performance report based on the following Meta ad set data:\n\n${adSetSummary}` }],
@@ -310,7 +310,7 @@ Period: ${periodLabel}${learningsBlock}${sheetsContext}${vadContext}`;
     const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, sheetsContext, vadContext, dateRangeContext, clientContext].filter(Boolean).join('');
 
     const stream = await client.messages.stream({
-      model: 'claude-sonnet-4-20250514',
+      model: 'claude-sonnet-4-5',
       max_tokens: 2048,
       system: systemPrompt,
       messages: messages ?? [{ role: 'user', content: 'Give me a performance overview of these ad sets.' }],

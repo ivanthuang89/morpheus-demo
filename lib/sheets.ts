@@ -78,19 +78,16 @@ export async function fetchSheetsData(): Promise<{ daily: SheetRow[]; forecast: 
   // Return cached if fresh
   if (cache && Date.now() - cache.ts < CACHE_TTL) return cache.data;
 
-  const email = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;
-  const rawKey = process.env.GOOGLE_PRIVATE_KEY;
+  const credentials = JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_JSON || '{}');
   const sheetId = process.env.GOOGLE_SHEET_ID;
 
-  if (!email || !rawKey || !sheetId) {
+  if (!credentials.client_email || !credentials.private_key || !sheetId) {
     throw new Error('Google Sheets env vars not configured');
   }
 
-  const key = rawKey.replace(/\\n/g, '\n');
-
   const auth = new google.auth.JWT({
-    email,
-    key,
+    email: credentials.client_email,
+    key: credentials.private_key,
     scopes: ['https://www.googleapis.com/auth/spreadsheets.readonly'],
   });
 

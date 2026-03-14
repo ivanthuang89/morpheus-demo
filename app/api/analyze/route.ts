@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
 import { AD_ACCOUNTS, KeyDates } from '@/lib/accounts';
 import { parseAdSetName } from '@/lib/parseData';
+import { fetchSheetsData, buildSheetsContext } from '@/lib/sheets';
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
@@ -150,6 +151,15 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    // Cross-channel Google Sheets context — injected if available, silently skipped on failure
+    let sheetsContext = '';
+    try {
+      const sheetsData = await fetchSheetsData();
+      sheetsContext = buildSheetsContext(sheetsData.daily);
+    } catch {
+      // Sheets unavailable — continue without it
+    }
+
     // Ground truth — always injected so totals are never ambiguous
     const groundTruth = buildGroundTruth(adSets, accountName, dateLabel);
 
@@ -183,7 +193,7 @@ export async function POST(req: NextRequest) {
       : '';
 
     const basePrompt = systemPromptOverride ?? buildSystemPrompt(adSets, thresholds, systemPersona);
-    const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, clientContext].filter(Boolean).join('');
+    const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, sheetsContext, clientContext].filter(Boolean).join('');
 
     const stream = await client.messages.stream({
       model: 'claude-sonnet-4-20250514',

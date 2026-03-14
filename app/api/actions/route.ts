@@ -166,7 +166,7 @@ ${groundTruthLines}${pacingContext}`;
     const userContent = `AD SET DATA (${sorted.length} ad sets with $500+ spend, out of ${adSets.length} total):\n${adSetDataStr}${adLevelSection}${clientContext ? `\n\n${clientContext}` : ''}`;
 
     const response = await client.messages.create({
-      model: 'claude-sonnet-4-20250514',
+      model: 'claude-sonnet-4-5',
       max_tokens: 4096,
       system: systemPrompt,
       messages: [{ role: 'user', content: userContent }],

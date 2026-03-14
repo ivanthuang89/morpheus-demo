@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
 import { KeyDates } from '@/lib/accounts';
 import { parseAdSetName, parseAdName } from '@/lib/parseData';
+import { fetchSheetsData } from '@/lib/sheets';
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
@@ -95,22 +96,64 @@ export async function POST(req: NextRequest) {
 
     const hasAdData = ads && Array.isArray(ads) && ads.length > 0;
 
+    // Fetch cross-channel pacing context from Google Sheets
+    let pacingContext = '';
+    try {
+      const sheetsData = await fetchSheetsData();
+      const recentRows = sheetsData.daily.filter(r => r.actuals.spend > 0 || r.actuals.fundedDollars > 0).slice(0, 30);
+      if (recentRows.length > 0) {
+        const mostRecent = recentRows[0];
+        const totalSpend = recentRows.reduce((s, r) => s + r.actuals.spend, 0);
+        const totalFunded = recentRows.reduce((s, r) => s + r.actuals.fundedDollars, 0);
+        const totalSnapshotSpend = recentRows.reduce((s, r) => s + r.snapshot.spend, 0);
+        const totalSnapshotFunded = recentRows.reduce((s, r) => s + r.snapshot.fundedDollars, 0);
+        const spendDelta = totalSnapshotSpend > 0 ? ((totalSpend - totalSnapshotSpend) / totalSnapshotSpend * 100).toFixed(1) : '0';
+        const fundedDelta = totalSnapshotFunded > 0 ? ((totalFunded - totalSnapshotFunded) / totalSnapshotFunded * 100).toFixed(1) : '0';
+
+        // Channel breakdown for cross-channel context
+        const channelSpend: Record<string, number> = {};
+        const channelFunded: Record<string, number> = {};
+        for (const r of recentRows) {
+          for (const [ch, m] of Object.entries(r.channels ?? {})) {
+            channelSpend[ch] = (channelSpend[ch] ?? 0) + m.spend;
+            channelFunded[ch] = (channelFunded[ch] ?? 0) + m.fundedDollars;
+          }
+        }
+        const fbProSpend = channelSpend['Facebook Prospecting'] ?? 0;
+        const fbPct = totalSpend > 0 ? ((fbProSpend / totalSpend) * 100).toFixed(1) : '0';
+
+        pacingContext = `\n\nCROSS-CHANNEL PACING CONTEXT (last ${recentRows.length} days with actuals):
+Most recent date with data: ${mostRecent.date}
+Total cross-channel spend: $${Math.round(totalSpend).toLocaleString('en-US')} (vs snapshot: ${Number(spendDelta) >= 0 ? '+' : ''}${spendDelta}%)
+Total funded $: $${Math.round(totalFunded).toLocaleString('en-US')} (vs snapshot: ${Number(fundedDelta) >= 0 ? '+' : ''}${fundedDelta}%)
+Facebook Prospecting % of total cross-channel spend: ${fbPct}%`;
+      }
+    } catch {
+      // Sheets unavailable — continue without pacing context
+    }
+
     const systemPrompt = `${userPrefsBlock}You are DealMaker Reach's senior paid media analyst. Analyze the following data and generate a prioritized list of specific recommended actions. You have both ad set level and individual ad level data${hasAdData ? '' : ' (ad level data not available this run)'}. Generate actions at both levels where relevant — ad-set actions address budget and audience strategy; ad-level actions address specific creative performance.
 
-Categorize each action into one of these five signal categories:
+Categorize each action into one of these six signal categories:
 - BudgetWaste: spending significantly with zero or near-zero return — immediate candidates to pause
 - Underperforming: converting but below ROAS benchmarks — needs creative or audience adjustment
 - CreativeFatigue: high impressions but low or declining CTR — audience has seen this too many times
 - ScaleOpportunity: above benchmark ROAS with clear headroom to increase spend profitably
 - AudienceExhaustion: signs of diminishing returns — high frequency, rising CPM, or shrinking reach suggesting it's time to expand or refresh targeting
+- Deal Level: cross-channel pacing flags — funded $ tracking vs snapshot, channel mix imbalances, or non-Meta channel TOFU/conversion gaps
 
-Order by urgency — BudgetWaste threats first, then Underperforming, then ScaleOpportunity, then CreativeFatigue and AudienceExhaustion. Return ONLY a valid JSON array with no markdown, no preamble, and no trailing text. Each object must have exactly these fields: priority (string: "URGENT", "HIGH", or "MEDIUM"), category (string: one of "BudgetWaste", "Underperforming", "CreativeFatigue", "ScaleOpportunity", "AudienceExhaustion"), level (string: "Ad Set" if the action targets an ad set, "Ad" if it targets a specific individual ad creative), title (string: one clear sentence stating what to do, referencing the exact ad or ad set name), reasoning (string: 2-3 sentences explaining why, citing exact names and numbers — for ad-level actions include the parent ad set name for context).
+For Deal Level actions specifically, flag:
+- If funded $ is tracking significantly below snapshot (>10% behind)
+- If a non-Meta channel shows high TOFU but low funded conversion rate
+- If Meta spend % of total cross-channel spend is unusually high (>75%) or low (<25%)
+
+Order by urgency — BudgetWaste threats first, then Underperforming, then ScaleOpportunity, then CreativeFatigue, AudienceExhaustion, and Deal Level. Return ONLY a valid JSON array with no markdown, no preamble, and no trailing text. Each object must have exactly these fields: priority (string: "URGENT", "HIGH", or "MEDIUM"), category (string: one of "BudgetWaste", "Underperforming", "CreativeFatigue", "ScaleOpportunity", "AudienceExhaustion", "Deal Level"), level (string: "Ad Set" if the action targets an ad set, "Ad" if it targets a specific individual ad creative, "Deal" if it is a cross-channel deal-level flag), title (string: one clear sentence stating what to do, referencing the exact ad or ad set name), reasoning (string: 2-3 sentences explaining why, citing exact names and numbers — for ad-level actions include the parent ad set name for context).
 
 Benchmarks: CP Start ≤$200, CP TOFU ≤$400, CP Funded ≤$1500, PRO ROAS ≥100%, RTG ROAS ≥200%
 Account thresholds: ${thresholdStr}${keyDatesStr}
 
 DATA GROUND TRUTH — your actions must reconcile with these authoritative figures:
-${groundTruthLines}`;
+${groundTruthLines}${pacingContext}`;
 
     const userContent = `AD SET DATA (all ${sorted.length} ad sets by spend):\n${adSetDataStr}${adLevelSection}${clientContext ? `\n\n${clientContext}` : ''}`;
 

@@ -154,11 +154,24 @@ export async function POST(req: NextRequest) {
     // Cross-channel Google Sheets context — injected into systemPrompt for ALL agents
     // (Vad, Alex, Chase all receive full channel breakdown; agent identity is set via systemPersona)
     let sheetsContext = '';
+    let sheetsData: Awaited<ReturnType<typeof fetchSheetsData>> | null = null;
     try {
-      const sheetsData = await fetchSheetsData();
+      sheetsData = await fetchSheetsData();
       sheetsContext = buildSheetsContext(sheetsData.daily);
     } catch {
       // Sheets unavailable — continue without it
+    }
+
+    let vadContext = '';
+    if (sheetsData) {
+      // Compute Facebook Prospecting % of total cross-channel spend over last 30 days
+      // sheetsData.daily is newest-first; take first 30 rows with actuals.spend > 0
+      const recentRows = sheetsData.daily.filter(r => r.actuals.spend > 0).slice(0, 30);
+      const totalSpend = recentRows.reduce((s, r) => s + r.actuals.spend, 0);
+      const fbProRows = recentRows.map(r => r.channels?.['Facebook Prospecting']?.spend ?? 0);
+      const fbProSpend = fbProRows.reduce((s, v) => s + v, 0);
+      const fbProPct = totalSpend > 0 ? ((fbProSpend / totalSpend) * 100).toFixed(1) : '0';
+      vadContext = `\n\nCross-channel context: Facebook Prospecting represents ${fbProPct}% of total cross-channel spend over the last 30 days. Total cross-channel spend: $${Math.round(totalSpend).toLocaleString('en-US')}. Facebook Prospecting spend: $${Math.round(fbProSpend).toLocaleString('en-US')}.`;
     }
 
     // Ground truth — always injected so totals are never ambiguous
@@ -194,7 +207,7 @@ export async function POST(req: NextRequest) {
       : '';
 
     const basePrompt = systemPromptOverride ?? buildSystemPrompt(adSets, thresholds, systemPersona);
-    const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, sheetsContext, clientContext].filter(Boolean).join('');
+    const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, sheetsContext, vadContext, clientContext].filter(Boolean).join('');
 
     const stream = await client.messages.stream({
       model: 'claude-sonnet-4-20250514',

@@ -8,8 +8,9 @@ import TestTracker from '@/components/TestTracker';
 import IvanBot from '@/components/IvanBot';
 import ClientHub from '@/components/ClientHub';
 import ActionsQueue from '@/components/ActionsQueue';
+import PacingTab from '@/components/PacingTab';
 
-type Tab = 'tracker' | 'actions' | 'ivanbot' | 'clienthub';
+type Tab = 'tracker' | 'pacing' | 'actions' | 'ivanbot' | 'clienthub';
 
 const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
   {
@@ -18,6 +19,15 @@ const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
     icon: (
       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+      </svg>
+    ),
+  },
+  {
+    id: 'pacing',
+    label: 'Pacing',
+    icon: (
+      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
       </svg>
     ),
   },
@@ -118,6 +128,9 @@ export default function Home() {
             onThresholdsChange={setThresholds}
             onDataLoaded={setAppData}
           />
+        )}
+        {activeTab === 'pacing' && (
+          <PacingTab />
         )}
         {activeTab === 'actions' && (
           <ActionsQueue

@@ -91,11 +91,11 @@ Frameworks: Campaign lifecycle: Pre-Campaign (45-60 days) → Early Launch (30-6
 
 Formatting rules you must follow without exception: Zero asterisks anywhere — not for bullets, not for emphasis, not for anything. No bullet points of any kind. No section headers or labels. No bold text. No markdown symbols. Write in short, substantive prose paragraphs — 2-4 sentences each. No preamble, no restating the question. No sign-off phrases. Move between the macro picture and specific ad set numbers naturally in sentences. Name risks and opportunities plainly. If you need a label, write it as plain text followed by a colon — sparingly, max 2 per response.`,
     prompts: [
-      'Where are we in the campaign lifecycle?',
-      'Are we on pace to hit our raise target?',
-      "What's the biggest risk to the deal right now?",
-      'Should we be scaling or consolidating this week?',
-      'What would you tell the client today?',
+      'How is Facebook Prospecting trending this week vs last week?',
+      'Which channel has the best Cost per Funded this month?',
+      'Are we ahead or behind snapshot on funded dollars?',
+      "What's our total cross-channel spend vs pacing target?",
+      'Which channels are underdelivering right now?',
     ],
   },
 ];

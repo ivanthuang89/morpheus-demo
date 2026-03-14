@@ -99,19 +99,19 @@ const COL_DEF_W: Record<string, number> = {
   purchases: 100, totalPurchases: 100, roas: 100, cpa: 100,
   ctr: 100, avgCtr: 100, impressions: 100, clicks: 100,
   funnel: 90, format: 90, adSetCount: 80,
-  campaignName: 140, outcome: 150, nextStep: 200, thumbnail: 48,
+  campaignName: 140, status: 200, thumbnail: 48,
   daysRunning: 85, campaignType: 90,
 };
 const COL_MIN_W: Record<string, number> = {
   adSetName: 150, concept: 150, adName: 150, campaignName: 100,
-  outcome: 100, nextStep: 120, thumbnail: 48,
+  status: 120, thumbnail: 48,
   daysRunning: 70, campaignType: 80,
 };
 const colDefW = (k: string) => COL_DEF_W[k] ?? 120;
 const colMinW = (k: string) => COL_MIN_W[k] ?? 80;
 
-const ADSET_COL_KEYS  = ['thumbnail','adSetName','campaignType','funnel','format','spend','revenue','purchases','roas','cpa','ctr','daysRunning','outcome','nextStep'] as const;
-const CONCEPT_COL_KEYS = ['concept','funnel','format','adSetCount','totalSpend','totalRevenue','totalPurchases','roas','cpa','avgCtr','outcome','nextStep'] as const;
+const ADSET_COL_KEYS  = ['thumbnail','adSetName','campaignType','funnel','format','spend','revenue','purchases','roas','cpa','ctr','daysRunning','status'] as const;
+const CONCEPT_COL_KEYS = ['concept','funnel','format','adSetCount','totalSpend','totalRevenue','totalPurchases','roas','cpa','avgCtr','status'] as const;
 const AD_COL_KEYS     = ['adName','adSetName','campaignName','spend','impressions','clicks','purchases','revenue','roas','ctr','daysRunning'] as const;
 
 export default function TestTracker({ data, thresholds, onThresholdsChange, onDataLoaded }: TestTrackerProps) {
@@ -940,9 +940,8 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                   <Th k="cpa" label="CPA" right viewKey="adset" />
                   <Th k="ctr" label="CTR" right viewKey="adset" />
                   <Th k="daysRunning" label="Days" right viewKey="adset" />
-                  <Th k="outcome" label="Outcome" viewKey="adset" />
                   <th className="px-3 py-3 text-left text-xs font-semibold text-zinc-400 uppercase tracking-wide relative">
-                    Next Step{dh('adset', 'nextStep')}
+                    Status{dh('adset', 'status')}
                   </th>
                 </tr>
               </thead>
@@ -1002,13 +1001,11 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                         return <span className={`text-xs font-mono ${daysColor(d)}`}>{d}d</span>;
                       })()}
                     </td>
-                    <td className="px-3 py-3">
+                    <td className="px-3 py-3 overflow-hidden">
                       <span className={`text-xs font-medium px-2 py-1 rounded-full whitespace-nowrap ${outcomeColor(row.outcome)}`}>
                         {row.outcome}
                       </span>
-                    </td>
-                    <td className="px-3 py-3 overflow-hidden">
-                      <span className="text-xs text-zinc-400 truncate block" title={row.nextStep}>{row.nextStep}</span>
+                      {row.nextStep && <div className="text-zinc-500 text-[11px] leading-tight truncate mt-1" title={row.nextStep}>{row.nextStep}</div>}
                     </td>
                   </tr>
                 ))}
@@ -1039,9 +1036,8 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                   <Th k="roas" label="ROAS" right viewKey="concept" />
                   <Th k="cpa" label="CPA" right viewKey="concept" />
                   <Th k="avgCtr" label="CTR" right viewKey="concept" />
-                  <Th k="outcome" label="Outcome" viewKey="concept" />
                   <th className="px-3 py-3 text-left text-xs font-semibold text-zinc-400 uppercase tracking-wide relative">
-                    Next Step{dh('concept', 'nextStep')}
+                    Status{dh('concept', 'status')}
                   </th>
                 </tr>
               </thead>
@@ -1069,13 +1065,11 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                     <td className={`px-3 py-3 text-right font-mono font-semibold ${roasColor(c.roas, c.funnel, thresholds)}`}>{formatROAS(c.roas)}</td>
                     <td className={`px-3 py-3 text-right font-mono ${cpaColor(c.cpa, c.funnel, thresholds)}`}>{c.cpa > 0 ? formatCurrency(c.cpa) : '—'}</td>
                     <td className="px-3 py-3 text-right text-zinc-300">{formatPercent(c.avgCtr)}</td>
-                    <td className="px-3 py-3">
+                    <td className="px-3 py-3 overflow-hidden">
                       <span className={`text-xs font-medium px-2 py-1 rounded-full whitespace-nowrap ${outcomeColor(c.outcome)}`}>
                         {c.outcome}
                       </span>
-                    </td>
-                    <td className="px-3 py-3 overflow-hidden">
-                      <span className="text-xs text-zinc-400 truncate block">{c.nextStep}</span>
+                      {c.nextStep && <div className="text-zinc-500 text-[11px] leading-tight truncate mt-1">{c.nextStep}</div>}
                     </td>
                   </tr>
                 ))}

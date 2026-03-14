@@ -174,30 +174,26 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
     );
   }
 
-  // CHANGE 2 & 3: Actuals from daily rows, targets from forecast rows, inclusive end date
-  const filteredDaily    = filterByDateRange(data.daily ?? [], dateRange, customStart, customEnd);
-  const filteredForecast = filterByDateRange(data?.forecast ?? [], dateRange, customStart, customEnd);
+  // All pacing data comes exclusively from the Forecast (Daily) tab:
+  //   r.actuals  = columns B-H (actuals)
+  //   r.snapshot = columns Q-W (targets/snapshot)
+  //   r.forecast = columns I-O (pre-calculated % deltas, already computed in the sheet)
+  // Channel breakdown still uses data.daily since only that tab has parsed channel columns.
+  const rows = filterByDateRange(data.forecast ?? [], dateRange, customStart, customEnd)
+    .filter(r => r.actuals.spend > 0 || r.snapshot.spend > 0);
 
-  const rows = filteredDaily.filter(r => r.actuals.spend > 0 || r.actuals.fundedDollars > 0);
-
-  // Build a map of forecast rows by date for target lookups
-  const forecastByDate = new Map(filteredForecast.map(r => [r.date, r]));
-
-  // CHANGE 2: Compute summary totals using forecast rows as targets
+  // Summary totals
   let actualSpend = 0, targetSpend = 0;
   let actualFunded = 0, targetFunded = 0;
 
   for (const r of rows) {
     actualSpend  += r.actuals.spend;
     actualFunded += r.actuals.fundedDollars;
-    const fc = forecastByDate.get(r.date);
-    if (fc) {
-      targetSpend  += fc.actuals.spend;
-      targetFunded += fc.actuals.fundedDollars;
-    }
+    targetSpend  += r.snapshot.spend;
+    targetFunded += r.snapshot.fundedDollars;
   }
 
-  // CHANGE 4: Funded ROAS = fundedDollars / spend (as percentage)
+  // Funded ROAS = fundedDollars / spend (as percentage)
   const actualRoas = actualSpend > 0 ? (actualFunded / actualSpend) * 100 : 0;
   const targetRoas = targetSpend > 0 ? (targetFunded / targetSpend) * 100 : 0;
 
@@ -205,9 +201,10 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
   const funded$Pct = pctDelta(actualFunded, targetFunded);
   const roasPct    = pctDelta(actualRoas, targetRoas);
 
-  // Channel aggregates (filtered date range)
+  // Channel aggregates come from data.daily (which has parsed channel columns)
+  const filteredDaily = filterByDateRange(data.daily ?? [], dateRange, customStart, customEnd);
   const channelData: Record<string, { spend: number; fundedDollars: number; funded: number }> = {};
-  for (const r of rows) {
+  for (const r of filteredDaily) {
     for (const [ch, m] of Object.entries(r.channels ?? {})) {
       if (!channelData[ch]) channelData[ch] = { spend: 0, fundedDollars: 0, funded: 0 };
       channelData[ch].spend         += m.spend;
@@ -285,49 +282,56 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
           className="overflow-x-auto"
           style={{ height: '12px' }}
         >
-          <div style={{ minWidth: '900px', height: '1px' }} />
+          <div style={{ minWidth: '1100px', height: '1px' }} />
         </div>
 
         <div ref={tableScrollRef1} className="overflow-x-auto">
-          <div className="bg-zinc-900 border border-zinc-700 rounded-xl" style={{ minWidth: '900px' }}>
+          <div className="bg-zinc-900 border border-zinc-700 rounded-xl" style={{ minWidth: '1100px' }}>
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-zinc-700 bg-zinc-800 text-zinc-400 uppercase text-xs">
-                  <th className="text-left px-3 py-2.5 font-medium tracking-wide">Date</th>
-                  <th className="text-right px-3 py-2.5 font-medium tracking-wide">Spend</th>
-                  <th className="text-right px-3 py-2.5 font-medium tracking-wide">Spend Target</th>
-                  <th className="text-right px-3 py-2.5 font-medium tracking-wide">Funded $</th>
-                  <th className="text-right px-3 py-2.5 font-medium tracking-wide">Funded $ Target</th>
-                  <th className="text-right px-3 py-2.5 font-medium tracking-wide">Funded ROAS</th>
-                  <th className="text-right px-3 py-2.5 font-medium tracking-wide">Target ROAS</th>
-                  <th className="text-right px-3 py-2.5 font-medium tracking-wide">CP Funded</th>
+                  <th className="text-left px-3 py-2.5 font-medium tracking-wide whitespace-nowrap">Date</th>
+                  <th className="text-right px-3 py-2.5 font-medium tracking-wide whitespace-nowrap">Spend</th>
+                  <th className="text-right px-3 py-2.5 font-medium tracking-wide whitespace-nowrap">Spend Target</th>
+                  <th className="text-right px-3 py-2.5 font-medium tracking-wide whitespace-nowrap">Spend Δ</th>
+                  <th className="text-right px-3 py-2.5 font-medium tracking-wide whitespace-nowrap">Funded $</th>
+                  <th className="text-right px-3 py-2.5 font-medium tracking-wide whitespace-nowrap">Funded $ Target</th>
+                  <th className="text-right px-3 py-2.5 font-medium tracking-wide whitespace-nowrap">Funded Δ</th>
+                  <th className="text-right px-3 py-2.5 font-medium tracking-wide whitespace-nowrap">Funded ROAS</th>
+                  <th className="text-right px-3 py-2.5 font-medium tracking-wide whitespace-nowrap">ROAS Target</th>
+                  <th className="text-right px-3 py-2.5 font-medium tracking-wide whitespace-nowrap">CP Funded</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((r, i) => {
-                  const fc = forecastByDate.get(r.date);
-                  const rowFundedRoas = r.actuals.spend > 0 ? (r.actuals.fundedDollars / r.actuals.spend) * 100 : 0;
-                  const rowTargetRoas = fc && fc.actuals.spend > 0 ? (fc.actuals.fundedDollars / fc.actuals.spend) * 100 : 0;
-                  const cpFunded = r.actuals.funded > 0 ? r.actuals.spend / r.actuals.funded : 0;
+                  // r.forecast = pre-calculated % deltas from columns I-O
+                  const spendDelta   = r.forecast.spend;
+                  const fundedDelta  = r.forecast.fundedDollars;
+                  const fmtDelta     = (n: number) => n === 0 ? '—' : `${n >= 0 ? '+' : ''}${n.toFixed(1)}%`;
+                  const rowActualRoas = r.actuals.spend > 0 ? (r.actuals.fundedDollars / r.actuals.spend) * 100 : 0;
+                  const rowTargetRoas = r.snapshot.spend > 0 ? (r.snapshot.fundedDollars / r.snapshot.spend) * 100 : 0;
+                  const cpFunded      = r.actuals.funded > 0 ? r.actuals.spend / r.actuals.funded : 0;
                   return (
                     <tr
                       key={r.date}
                       className={`border-b border-zinc-800 last:border-0 hover:bg-zinc-800/40 transition-colors ${i % 2 === 0 ? 'bg-zinc-900' : 'bg-zinc-800/40'}`}
                     >
                       <td className="px-3 py-2 text-zinc-300 font-medium whitespace-nowrap">{r.date}</td>
-                      <td className="px-3 py-2 text-right text-zinc-200">{fmt2(r.actuals.spend)}</td>
-                      <td className="px-3 py-2 text-right text-zinc-400">{fc ? fmt2(fc.actuals.spend) : '—'}</td>
-                      <td className="px-3 py-2 text-right text-zinc-200">{r.actuals.fundedDollars > 0 ? fmt2(r.actuals.fundedDollars) : '—'}</td>
-                      <td className="px-3 py-2 text-right text-zinc-400">{fc && fc.actuals.fundedDollars > 0 ? fmt2(fc.actuals.fundedDollars) : '—'}</td>
-                      <td className="px-3 py-2 text-right text-zinc-200">{rowFundedRoas > 0 ? fmtPct(rowFundedRoas) : '—'}</td>
-                      <td className="px-3 py-2 text-right text-zinc-400">{rowTargetRoas > 0 ? fmtPct(rowTargetRoas) : '—'}</td>
-                      <td className="px-3 py-2 text-right text-zinc-400">{cpFunded > 0 ? fmt2(cpFunded) : '—'}</td>
+                      <td className="px-3 py-2 text-right text-zinc-200 whitespace-nowrap">{fmt2(r.actuals.spend)}</td>
+                      <td className="px-3 py-2 text-right text-zinc-400 whitespace-nowrap">{r.snapshot.spend > 0 ? fmt2(r.snapshot.spend) : '—'}</td>
+                      <td className={`px-3 py-2 text-right whitespace-nowrap text-xs font-medium ${deltaColor(spendDelta)}`}>{fmtDelta(spendDelta)}</td>
+                      <td className="px-3 py-2 text-right text-zinc-200 whitespace-nowrap">{r.actuals.fundedDollars > 0 ? fmt2(r.actuals.fundedDollars) : '—'}</td>
+                      <td className="px-3 py-2 text-right text-zinc-400 whitespace-nowrap">{r.snapshot.fundedDollars > 0 ? fmt2(r.snapshot.fundedDollars) : '—'}</td>
+                      <td className={`px-3 py-2 text-right whitespace-nowrap text-xs font-medium ${deltaColor(fundedDelta)}`}>{fmtDelta(fundedDelta)}</td>
+                      <td className="px-3 py-2 text-right text-zinc-200 whitespace-nowrap">{rowActualRoas > 0 ? fmtPct(rowActualRoas) : '—'}</td>
+                      <td className="px-3 py-2 text-right text-zinc-400 whitespace-nowrap">{rowTargetRoas > 0 ? fmtPct(rowTargetRoas) : '—'}</td>
+                      <td className="px-3 py-2 text-right text-zinc-400 whitespace-nowrap">{cpFunded > 0 ? fmt2(cpFunded) : '—'}</td>
                     </tr>
                   );
                 })}
                 {rows.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="px-3 py-6 text-center text-zinc-500">No data available for this date range</td>
+                    <td colSpan={10} className="px-3 py-6 text-center text-zinc-500">No data available for this date range</td>
                   </tr>
                 )}
               </tbody>

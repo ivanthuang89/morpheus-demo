@@ -98,6 +98,12 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
       const json = await res.json();
       const rows = parseAPIResponse(json, thresholds);
 
+      // Parse prior period rows if present
+      const priorRows =
+        json.prior && Array.isArray(json.prior) && json.prior.length > 0
+          ? parseAPIResponse({ data: json.prior }, thresholds)
+          : undefined;
+
       if (rows.length === 0) {
         setError('API returned data but no ad sets could be parsed. Check the API response format.');
       } else {
@@ -107,13 +113,23 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
           dateRange.type === 'last_14d' ? 'the last 14 days' :
           dateRange.type === 'last_30d' ? 'the last 30 days' :
           (customStart && customEnd) ? `${customStart} to ${customEnd}` : 'the selected period';
+        const priorLabel =
+          dateRange.type === 'last_7d' ? 'vs prior 7d' :
+          dateRange.type === 'last_14d' ? 'vs prior 14d' :
+          dateRange.type === 'last_30d' ? 'vs prior 30d' :
+          (customStart && customEnd) ? (() => {
+            const days = Math.round((new Date(customEnd).getTime() - new Date(customStart).getTime()) / 86400000) + 1;
+            return `vs prior ${days}d`;
+          })() : 'vs prior period';
         const baseData: AppData = {
           current: rows,
+          previous: priorRows?.length ? priorRows : undefined,
           loadedAt: new Date().toISOString(),
           source: 'api',
           accountName: account?.name,
           accountId: selectedAccountId,
           dateLabel,
+          priorLabel: priorRows?.length ? priorLabel : undefined,
         };
         onDataLoaded(baseData);
         showToast(`Loaded ${rows.length} ad sets from API.`);
@@ -218,6 +234,13 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
                 </button>
               ))}
             </div>
+
+            <p className="text-xs text-zinc-600 mt-1.5">
+              {dateRange.type === 'last_7d' ? 'Comparing vs prior 7 days' :
+               dateRange.type === 'last_14d' ? 'Comparing vs prior 14 days' :
+               dateRange.type === 'last_30d' ? 'Comparing vs prior 30 days' :
+               'Comparing vs equivalent prior period'}
+            </p>
 
             {dateRange.type === 'custom' && (
               <div className="flex gap-3 mt-3">

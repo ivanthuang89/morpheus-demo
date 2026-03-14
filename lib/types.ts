@@ -89,4 +89,5 @@ export interface AppData {
   accountName?: string;
   accountId?: string;
   dateLabel?: string;
+  priorLabel?: string;   // e.g. "vs prior 7d" — shown near KPI cards
 }

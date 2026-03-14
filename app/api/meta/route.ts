@@ -66,6 +66,80 @@ function transformRow(row: MetaInsightRow, includeAdName = false) {
   };
 }
 
+async function fetchAllPages(
+  accountId: string,
+  params: URLSearchParams,
+  includeAdName: boolean,
+): Promise<ReturnType<typeof transformRow>[]> {
+  const allRows: ReturnType<typeof transformRow>[] = [];
+  let url: string | null = `${GRAPH_API}/${accountId}/insights?${params.toString()}`;
+
+  while (url) {
+    const res = await fetch(url, { next: { revalidate: 0 } });
+    const json = await res.json() as {
+      data?: MetaInsightRow[];
+      paging?: { next?: string };
+      error?: { message: string };
+    };
+
+    if (!res.ok || json.error) {
+      throw new Error(json.error?.message ?? `Meta API returned ${res.status}`);
+    }
+
+    for (const row of json.data ?? []) {
+      allRows.push(transformRow(row, includeAdName));
+    }
+
+    url = json.paging?.next ?? null;
+  }
+
+  return allRows;
+}
+
+function formatDate(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+function computePriorRange(incoming: URLSearchParams): { since: string; until: string } | null {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const datePreset = incoming.get('date_preset');
+  if (datePreset) {
+    const days =
+      datePreset === 'last_7d' ? 7 :
+      datePreset === 'last_14d' ? 14 :
+      datePreset === 'last_30d' ? 30 : null;
+    if (!days) return null;
+
+    // current period: [today - (days-1), today]
+    // prior period:   [today - (days*2-1), today - days]
+    const priorUntil = new Date(today);
+    priorUntil.setDate(today.getDate() - days);
+    const priorSince = new Date(today);
+    priorSince.setDate(today.getDate() - days * 2 + 1);
+
+    return { since: formatDate(priorSince), until: formatDate(priorUntil) };
+  }
+
+  const since = incoming.get('since');
+  const until = incoming.get('until');
+  if (since && until) {
+    const sinceDate = new Date(since);
+    const untilDate = new Date(until);
+    const durationDays = Math.round((untilDate.getTime() - sinceDate.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+
+    const priorUntil = new Date(sinceDate);
+    priorUntil.setDate(sinceDate.getDate() - 1);
+    const priorSince = new Date(priorUntil);
+    priorSince.setDate(priorUntil.getDate() - durationDays + 1);
+
+    return { since: formatDate(priorSince), until: formatDate(priorUntil) };
+  }
+
+  return null;
+}
+
 export async function GET(req: NextRequest) {
   const accessToken = process.env.META_ACCESS_TOKEN;
   const adAccountId = process.env.META_AD_ACCOUNT_ID;
@@ -80,14 +154,16 @@ export async function GET(req: NextRequest) {
   try {
     const incoming = req.nextUrl.searchParams;
     const level = incoming.get('level') === 'ad' ? 'ad' : 'adset';
+    const includeAdName = level === 'ad';
+
+    // Build current period params
     const params = new URLSearchParams({
       access_token: accessToken,
       level,
-      fields: level === 'ad' ? AD_FIELDS : ADSET_FIELDS,
+      fields: includeAdName ? AD_FIELDS : ADSET_FIELDS,
       limit: '500',
     });
 
-    // Forward date params
     if (incoming.get('date_preset')) params.set('date_preset', incoming.get('date_preset')!);
     if (incoming.get('since') && incoming.get('until')) {
       params.set('time_range', JSON.stringify({
@@ -96,32 +172,40 @@ export async function GET(req: NextRequest) {
       }));
     }
 
-    // Use account_id from query param if provided, fall back to env var
     const rawAccountId = incoming.get('account_id') || adAccountId;
     const accountId = rawAccountId.startsWith('act_') ? rawAccountId : `act_${rawAccountId}`;
-    const allRows: ReturnType<typeof transformRow>[] = [];
 
-    // Fetch all pages
-    let url: string | null = `${GRAPH_API}/${accountId}/insights?${params.toString()}`;
-    while (url) {
-      const res = await fetch(url, { next: { revalidate: 0 } });
-      const json = await res.json() as { data?: MetaInsightRow[]; paging?: { next?: string }; error?: { message: string } };
-
-      if (!res.ok || json.error) {
-        return NextResponse.json(
-          { error: json.error?.message ?? `Meta API returned ${res.status}` },
-          { status: res.ok ? 500 : res.status }
-        );
-      }
-
-      for (const row of json.data ?? []) {
-        allRows.push(transformRow(row, level === 'ad'));
-      }
-
-      url = json.paging?.next ?? null;
+    // Build prior period params
+    const priorRange = computePriorRange(incoming);
+    let priorParams: URLSearchParams | null = null;
+    if (priorRange) {
+      priorParams = new URLSearchParams({
+        access_token: accessToken,
+        level,
+        fields: includeAdName ? AD_FIELDS : ADSET_FIELDS,
+        limit: '500',
+        time_range: JSON.stringify({ since: priorRange.since, until: priorRange.until }),
+      });
     }
 
-    return NextResponse.json({ data: allRows, fetched_at: new Date().toISOString() });
+    // Fetch current + prior in parallel; prior failure never blocks current
+    const [currentResult, priorResult] = await Promise.allSettled([
+      fetchAllPages(accountId, params, includeAdName),
+      priorParams ? fetchAllPages(accountId, priorParams, includeAdName) : Promise.resolve(null),
+    ]);
+
+    if (currentResult.status === 'rejected') {
+      throw currentResult.reason;
+    }
+
+    const currentRows = currentResult.value;
+    const priorRows = priorResult.status === 'fulfilled' ? priorResult.value : null;
+
+    return NextResponse.json({
+      data: currentRows,
+      prior: priorRows,
+      fetched_at: new Date().toISOString(),
+    });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Failed to fetch from Meta API' },

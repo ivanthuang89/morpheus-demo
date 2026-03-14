@@ -698,7 +698,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
   return (
     <div className="space-y-5">
       {toolbar}
-      <KPICards current={currentKPIs} previous={previousKPIs} />
+      <KPICards current={currentKPIs} previous={previousKPIs} priorLabel={data.priorLabel} />
       <WinnersLosersPanel rows={liveRows} />
 
       {/* Threshold Settings */}

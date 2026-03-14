@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { SheetRow } from '@/lib/sheets';
 
 interface PacingData {
@@ -21,15 +21,20 @@ function fmtInt(n: number): string {
   return Math.round(n).toLocaleString('en-US');
 }
 
-function deltaColor(pct: number, invertColors = false): string {
-  if (invertColors) {
-    if (pct <= -5) return 'text-emerald-400';
-    if (pct >= 5)  return 'text-red-400';
-    return 'text-amber-400';
-  }
+function fmtPct(n: number): string {
+  return n.toFixed(0) + '%';
+}
+
+function deltaColor(pct: number): string {
   if (pct >= 5) return 'text-emerald-400';
   if (pct <= -5) return 'text-red-400';
   return 'text-amber-400';
+}
+
+function deltaBg(pct: number): string {
+  if (pct >= 5) return 'bg-emerald-950 border border-emerald-700 text-emerald-400';
+  if (pct <= -5) return 'bg-red-950 border border-red-800 text-red-400';
+  return 'bg-amber-950 border border-amber-700 text-amber-400';
 }
 
 function deltaLabel(pct: number): string {
@@ -41,44 +46,21 @@ function pctDelta(actual: number, target: number): number {
   return ((actual - target) / target) * 100;
 }
 
-// Parse M/D/YY dates from the sheet
-function parseSheetDate(d: string): Date | null {
-  const m = d.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2})$/);
-  if (!m) return null;
-  return new Date(2000 + parseInt(m[3]), parseInt(m[1]) - 1, parseInt(m[2]));
-}
-
+// CHANGE 3: Fix date range filtering — inclusive end date
 function filterByDateRange(rows: SheetRow[], range: string, start: string, end: string): SheetRow[] {
   const today = new Date(); today.setHours(23, 59, 59, 999);
-  let cutoff: Date;
-  if (range === 'last_7d') { cutoff = new Date(today); cutoff.setDate(today.getDate() - 7); }
-  else if (range === 'last_14d') { cutoff = new Date(today); cutoff.setDate(today.getDate() - 14); }
-  else if (range === 'custom' && start && end) {
-    const s = new Date(start); const e = new Date(end); e.setHours(23, 59, 59, 999);
-    return rows.filter(r => { const d = parseSheetDate(r.date); return d && d >= s && d <= e; });
-  } else { cutoff = new Date(today); cutoff.setDate(today.getDate() - 30); }
-  return rows.filter(r => { const d = parseSheetDate(r.date); return d && d >= cutoff && d <= today; });
-}
-
-interface SummaryCard {
-  label: string;
-  actual: number;
-  target: number;
-  pct: number;
-  fmt: (n: number) => string;
-  invertColors?: boolean;
-}
-
-function SummaryCardComponent({ card }: { card: SummaryCard }) {
-  const color = deltaColor(card.pct, card.invertColors);
-  return (
-    <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-4">
-      <p className="text-xs text-zinc-500 font-medium uppercase tracking-wide mb-2">{card.label}</p>
-      <p className="text-xl font-semibold text-white">{card.fmt(card.actual)}</p>
-      <p className="text-xs text-zinc-500 mt-1">Target: {card.fmt(card.target)}</p>
-      <p className={`text-sm font-medium mt-1 ${color}`}>{deltaLabel(card.pct)}</p>
-    </div>
-  );
+  const parseD = (s: string) => {
+    const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2})$/);
+    return m ? new Date(2000 + parseInt(m[3]), parseInt(m[1]) - 1, parseInt(m[2])) : null;
+  };
+  if (range === 'custom' && start && end) {
+    const s = new Date(start + 'T00:00:00');
+    const e = new Date(end + 'T23:59:59');
+    return rows.filter(r => { const d = parseD(r.date); return d && d >= s && d <= e; });
+  }
+  const days = range === 'last_7d' ? 7 : range === 'last_14d' ? 14 : 30;
+  const cutoff = new Date(today); cutoff.setDate(today.getDate() - days);
+  return rows.filter(r => { const d = parseD(r.date); return d && d >= cutoff && d <= today; });
 }
 
 function OnTrackBadge({ pct }: { pct: number }) {
@@ -108,13 +90,13 @@ function OnTrackBadge({ pct }: { pct: number }) {
 
 function SkeletonCards() {
   return (
-    <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
-      {[0, 1, 2, 3, 4, 5].map(i => (
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      {[0, 1, 2].map(i => (
         <div key={i} className="bg-zinc-800 border border-zinc-700 rounded-xl p-4 animate-pulse">
           <div className="h-3 bg-zinc-700 rounded w-2/3 mb-3"></div>
-          <div className="h-6 bg-zinc-700 rounded w-3/4 mb-2"></div>
+          <div className="h-7 bg-zinc-700 rounded w-3/4 mb-2"></div>
           <div className="h-3 bg-zinc-700 rounded w-1/2 mb-2"></div>
-          <div className="h-4 bg-zinc-700 rounded w-1/3"></div>
+          <div className="h-5 bg-zinc-700 rounded w-1/3"></div>
         </div>
       ))}
     </div>
@@ -136,10 +118,34 @@ function SkeletonTable() {
   );
 }
 
+// CHANGE 6: Scroll sync helper
+function useSyncScroll(topRef: React.RefObject<HTMLDivElement | null>, tableRef: React.RefObject<HTMLDivElement | null>) {
+  useEffect(() => {
+    const top = topRef.current;
+    const table = tableRef.current;
+    if (!top || !table) return;
+    let syncing = false;
+    const onTop   = () => { if (!syncing) { syncing = true; table.scrollLeft = top.scrollLeft;  syncing = false; } };
+    const onTable = () => { if (!syncing) { syncing = true; top.scrollLeft   = table.scrollLeft; syncing = false; } };
+    top.addEventListener('scroll', onTop);
+    table.addEventListener('scroll', onTable);
+    return () => { top.removeEventListener('scroll', onTop); table.removeEventListener('scroll', onTable); };
+  });
+}
+
 export default function PacingTab({ dateRange = 'last_30d', customStart = '', customEnd = '' }: PacingTabProps) {
   const [data, setData] = useState<PacingData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  // CHANGE 6: Refs for scroll sync
+  const topScrollRef1 = useRef<HTMLDivElement>(null);
+  const tableScrollRef1 = useRef<HTMLDivElement>(null);
+  const topScrollRef2 = useRef<HTMLDivElement>(null);
+  const tableScrollRef2 = useRef<HTMLDivElement>(null);
+
+  useSyncScroll(topScrollRef1, tableScrollRef1);
+  useSyncScroll(topScrollRef2, tableScrollRef2);
 
   useEffect(() => {
     fetch('/api/sheets')
@@ -168,47 +174,43 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
     );
   }
 
-  // Filter by selected date range, then keep only rows with actuals
-  const allFiltered = filterByDateRange(data.daily, dateRange, customStart, customEnd);
-  const rows = allFiltered.filter(r => r.actuals.spend > 0 || r.actuals.fundedDollars > 0);
+  // CHANGE 2 & 3: Actuals from daily rows, targets from forecast rows, inclusive end date
+  const filteredDaily    = filterByDateRange(data.daily ?? [], dateRange, customStart, customEnd);
+  const filteredForecast = filterByDateRange(data?.forecast ?? [], dateRange, customStart, customEnd);
 
-  // Aggregates for summary cards
-  const sumActualSpend        = rows.reduce((s, r) => s + r.actuals.spend, 0);
-  const sumSnapshotSpend      = rows.reduce((s, r) => s + r.snapshot.spend, 0);
-  const sumActualFunded$      = rows.reduce((s, r) => s + r.actuals.fundedDollars, 0);
-  const sumSnapshotFunded$    = rows.reduce((s, r) => s + r.snapshot.fundedDollars, 0);
-  const sumActualTofu         = rows.reduce((s, r) => s + r.actuals.tofu, 0);
-  const sumSnapshotTofu       = rows.reduce((s, r) => s + r.snapshot.tofu, 0);
-  const sumActualFundedAccts  = rows.reduce((s, r) => s + r.actuals.funded, 0);
-  const sumSnapshotFundedAccts= rows.reduce((s, r) => s + r.snapshot.funded, 0);
-  const sumActualTofuDollars  = rows.reduce((s, r) => s + r.actuals.tofuDollars, 0);
-  const sumSnapshotTofuDollars= rows.reduce((s, r) => s + r.snapshot.tofuDollars, 0);
+  const rows = filteredDaily.filter(r => r.actuals.spend > 0 || r.actuals.fundedDollars > 0);
 
-  const cpFundedActual   = sumActualFundedAccts   > 0 ? sumActualSpend   / sumActualFundedAccts   : 0;
-  const cpFundedSnapshot = sumSnapshotFundedAccts > 0 ? sumSnapshotSpend / sumSnapshotFundedAccts : 0;
+  // Build a map of forecast rows by date for target lookups
+  const forecastByDate = new Map(filteredForecast.map(r => [r.date, r]));
 
-  const spendPct        = pctDelta(sumActualSpend,        sumSnapshotSpend);
-  const funded$Pct      = pctDelta(sumActualFunded$,      sumSnapshotFunded$);
-  const tofuPct         = pctDelta(sumActualTofu,         sumSnapshotTofu);
-  const cpFundedRawPct  = pctDelta(cpFundedActual,        cpFundedSnapshot);
-  const fundedAcctsPct  = pctDelta(sumActualFundedAccts,  sumSnapshotFundedAccts);
-  const tofuDollarsPct  = pctDelta(sumActualTofuDollars,  sumSnapshotTofuDollars);
+  // CHANGE 2: Compute summary totals using forecast rows as targets
+  let actualSpend = 0, targetSpend = 0;
+  let actualFunded = 0, targetFunded = 0;
 
-  const cards: SummaryCard[] = [
-    { label: 'Total Spend',       actual: sumActualSpend,        target: sumSnapshotSpend,        pct: spendPct,        fmt: fmt2 },
-    { label: 'Funded $',          actual: sumActualFunded$,      target: sumSnapshotFunded$,      pct: funded$Pct,      fmt: fmt2 },
-    { label: 'TOFU',              actual: sumActualTofu,         target: sumSnapshotTofu,         pct: tofuPct,         fmt: fmtInt },
-    { label: 'Cost per Funded',   actual: cpFundedActual,        target: cpFundedSnapshot,        pct: cpFundedRawPct,  fmt: fmt2,  invertColors: true },
-    { label: 'Funded Accounts',   actual: sumActualFundedAccts,  target: sumSnapshotFundedAccts,  pct: fundedAcctsPct,  fmt: fmtInt },
-    { label: 'TOFU $',            actual: sumActualTofuDollars,  target: sumSnapshotTofuDollars,  pct: tofuDollarsPct,  fmt: fmt2 },
-  ];
+  for (const r of rows) {
+    actualSpend  += r.actuals.spend;
+    actualFunded += r.actuals.fundedDollars;
+    const fc = forecastByDate.get(r.date);
+    if (fc) {
+      targetSpend  += fc.actuals.spend;
+      targetFunded += fc.actuals.fundedDollars;
+    }
+  }
+
+  // CHANGE 4: Funded ROAS = fundedDollars / spend (as percentage)
+  const actualRoas = actualSpend > 0 ? (actualFunded / actualSpend) * 100 : 0;
+  const targetRoas = targetSpend > 0 ? (targetFunded / targetSpend) * 100 : 0;
+
+  const spendPct   = pctDelta(actualSpend, targetSpend);
+  const funded$Pct = pctDelta(actualFunded, targetFunded);
+  const roasPct    = pctDelta(actualRoas, targetRoas);
 
   // Channel aggregates (filtered date range)
   const channelData: Record<string, { spend: number; fundedDollars: number; funded: number }> = {};
   for (const r of rows) {
     for (const [ch, m] of Object.entries(r.channels ?? {})) {
       if (!channelData[ch]) channelData[ch] = { spend: 0, fundedDollars: 0, funded: 0 };
-      channelData[ch].spend        += m.spend;
+      channelData[ch].spend         += m.spend;
       channelData[ch].fundedDollars += m.fundedDollars;
       channelData[ch].funded        += m.funded;
     }
@@ -240,16 +242,54 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
         )}
       </div>
 
-      {/* Summary cards — 6 cards in 2/3 grid */}
-      <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
-        {cards.map(c => <SummaryCardComponent key={c.label} card={c} />)}
+      {/* CHANGE 4: 3 Summary cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        {/* Card 1: Total Spend */}
+        <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-5">
+          <p className="text-xs text-zinc-500 font-medium uppercase tracking-wide mb-3">Total Spend</p>
+          <p className="text-2xl font-bold text-white">{fmt2(actualSpend)}</p>
+          <p className="text-xs text-zinc-500 mt-1.5">Target: {fmt2(targetSpend)}</p>
+          <span className={`inline-block mt-2 text-xs font-semibold px-2 py-0.5 rounded-full ${deltaBg(spendPct)}`}>
+            {deltaLabel(spendPct)}
+          </span>
+        </div>
+
+        {/* Card 2: Funded $ */}
+        <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-5">
+          <p className="text-xs text-zinc-500 font-medium uppercase tracking-wide mb-3">Funded $</p>
+          <p className="text-2xl font-bold text-white">{fmt2(actualFunded)}</p>
+          <p className="text-xs text-zinc-500 mt-1.5">Target: {fmt2(targetFunded)}</p>
+          <span className={`inline-block mt-2 text-xs font-semibold px-2 py-0.5 rounded-full ${deltaBg(funded$Pct)}`}>
+            {deltaLabel(funded$Pct)}
+          </span>
+        </div>
+
+        {/* Card 3: Funded ROAS */}
+        <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-5">
+          <p className="text-xs text-zinc-500 font-medium uppercase tracking-wide mb-3">Funded ROAS</p>
+          <p className="text-2xl font-bold text-white">{fmtPct(actualRoas)}</p>
+          <p className="text-xs text-zinc-500 mt-1.5">Target: {fmtPct(targetRoas)}</p>
+          <span className={`inline-block mt-2 text-xs font-semibold px-2 py-0.5 rounded-full ${deltaBg(roasPct)}`}>
+            {deltaLabel(roasPct)}
+          </span>
+        </div>
       </div>
 
       {/* Daily breakdown table */}
       <div>
         <h3 className="text-sm font-semibold text-zinc-300 mb-2">Daily Breakdown</h3>
-        <div className="overflow-x-auto">
-          <div className="bg-zinc-900 border border-zinc-700 rounded-xl min-w-[900px]">
+
+        {/* CHANGE 6: Top scrollbar mirror for table 1 */}
+        <div
+          ref={topScrollRef1}
+          className="overflow-x-auto"
+          style={{ height: '12px' }}
+        >
+          <div style={{ minWidth: '900px', height: '1px' }} />
+        </div>
+
+        <div ref={tableScrollRef1} className="overflow-x-auto">
+          <div className="bg-zinc-900 border border-zinc-700 rounded-xl" style={{ minWidth: '900px' }}>
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-zinc-700 bg-zinc-800 text-zinc-400 uppercase text-xs">
@@ -258,13 +298,16 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                   <th className="text-right px-3 py-2.5 font-medium tracking-wide">Spend Target</th>
                   <th className="text-right px-3 py-2.5 font-medium tracking-wide">Funded $</th>
                   <th className="text-right px-3 py-2.5 font-medium tracking-wide">Funded $ Target</th>
-                  <th className="text-right px-3 py-2.5 font-medium tracking-wide">TOFU</th>
-                  <th className="text-right px-3 py-2.5 font-medium tracking-wide">TOFU Target</th>
+                  <th className="text-right px-3 py-2.5 font-medium tracking-wide">Funded ROAS</th>
+                  <th className="text-right px-3 py-2.5 font-medium tracking-wide">Target ROAS</th>
                   <th className="text-right px-3 py-2.5 font-medium tracking-wide">CP Funded</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((r, i) => {
+                  const fc = forecastByDate.get(r.date);
+                  const rowFundedRoas = r.actuals.spend > 0 ? (r.actuals.fundedDollars / r.actuals.spend) * 100 : 0;
+                  const rowTargetRoas = fc && fc.actuals.spend > 0 ? (fc.actuals.fundedDollars / fc.actuals.spend) * 100 : 0;
                   const cpFunded = r.actuals.funded > 0 ? r.actuals.spend / r.actuals.funded : 0;
                   return (
                     <tr
@@ -273,11 +316,11 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                     >
                       <td className="px-3 py-2 text-zinc-300 font-medium whitespace-nowrap">{r.date}</td>
                       <td className="px-3 py-2 text-right text-zinc-200">{fmt2(r.actuals.spend)}</td>
-                      <td className="px-3 py-2 text-right text-zinc-400">{fmt2(r.snapshot.spend)}</td>
+                      <td className="px-3 py-2 text-right text-zinc-400">{fc ? fmt2(fc.actuals.spend) : '—'}</td>
                       <td className="px-3 py-2 text-right text-zinc-200">{r.actuals.fundedDollars > 0 ? fmt2(r.actuals.fundedDollars) : '—'}</td>
-                      <td className="px-3 py-2 text-right text-zinc-400">{r.snapshot.fundedDollars > 0 ? fmt2(r.snapshot.fundedDollars) : '—'}</td>
-                      <td className="px-3 py-2 text-right text-zinc-200">{r.actuals.tofu > 0 ? fmtInt(r.actuals.tofu) : '—'}</td>
-                      <td className="px-3 py-2 text-right text-zinc-400">{r.snapshot.tofu > 0 ? fmtInt(r.snapshot.tofu) : '—'}</td>
+                      <td className="px-3 py-2 text-right text-zinc-400">{fc && fc.actuals.fundedDollars > 0 ? fmt2(fc.actuals.fundedDollars) : '—'}</td>
+                      <td className="px-3 py-2 text-right text-zinc-200">{rowFundedRoas > 0 ? fmtPct(rowFundedRoas) : '—'}</td>
+                      <td className="px-3 py-2 text-right text-zinc-400">{rowTargetRoas > 0 ? fmtPct(rowTargetRoas) : '—'}</td>
                       <td className="px-3 py-2 text-right text-zinc-400">{cpFunded > 0 ? fmt2(cpFunded) : '—'}</td>
                     </tr>
                   );
@@ -297,16 +340,26 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
       {channelList.length > 0 && (
         <div>
           <h3 className="text-sm font-semibold text-zinc-300 mb-2">Channel Breakdown ({rangeLabel})</h3>
-          <div className="overflow-x-auto">
-            <div className="bg-zinc-900 border border-zinc-700 rounded-xl min-w-[600px]">
+
+          {/* CHANGE 6: Top scrollbar mirror for table 2 */}
+          <div
+            ref={topScrollRef2}
+            className="overflow-x-auto"
+            style={{ height: '12px' }}
+          >
+            <div style={{ minWidth: '700px', height: '1px' }} />
+          </div>
+
+          <div ref={tableScrollRef2} className="overflow-x-auto">
+            <div className="bg-zinc-900 border border-zinc-700 rounded-xl" style={{ minWidth: '700px' }}>
               <table className="w-full text-xs">
                 <thead>
                   <tr className="border-b border-zinc-700 bg-zinc-800 text-zinc-400 uppercase text-xs">
                     <th className="text-left px-3 py-2.5 font-medium tracking-wide">Channel</th>
                     <th className="text-right px-3 py-2.5 font-medium tracking-wide">Spend</th>
                     <th className="text-right px-3 py-2.5 font-medium tracking-wide">Funded $</th>
-                    <th className="text-right px-3 py-2.5 font-medium tracking-wide">Funded Accts</th>
-                    <th className="text-right px-3 py-2.5 font-medium tracking-wide">CP Funded</th>
+                    <th className="text-right px-3 py-2.5 font-medium tracking-wide">Funded Investors</th>
+                    <th className="text-right px-3 py-2.5 font-medium tracking-wide">Cost per Funded</th>
                   </tr>
                 </thead>
                 <tbody>

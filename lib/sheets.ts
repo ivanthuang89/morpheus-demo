@@ -282,7 +282,7 @@ export function buildSheetsContext(daily: SheetRow[]): string {
           .filter(r => r.channels[ch]?.spend > 0)
           .map(r => {
             const m = r.channels[ch];
-            return `    ${r.date}: spend ${fmt(m.spend)} | funded ${m.funded} accts | funded$ ${fmt(m.fundedDollars)}`;
+            return `    ${r.date}: spend ${fmt(m.spend)} | funded ${m.funded} investors | funded$ ${fmt(m.fundedDollars)}`;
           });
         return `  ${ch}:\n${dayLines.join('\n')}`;
       }).join('\n')

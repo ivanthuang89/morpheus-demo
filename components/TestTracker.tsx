@@ -532,35 +532,6 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
           );
         })()}
 
-        {/* Date range buttons */}
-        <div className="flex bg-zinc-800 rounded-lg p-0.5 gap-0.5">
-          {(['last_7d', 'last_14d', 'last_30d', 'custom'] as const).map(type => (
-            <button
-              key={type}
-              onMouseDown={e => e.preventDefault()}
-              onClick={() => setDateRange({ type })}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                dateRange.type === type ? 'bg-cyan-700/50 text-cyan-300 border border-cyan-700' : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              {type === 'last_7d' ? '7d' : type === 'last_14d' ? '14d' : type === 'last_30d' ? '30d' : 'Custom'}
-            </button>
-          ))}
-        </div>
-
-        {/* Custom date inputs */}
-        {dateRange.type === 'custom' && (
-          <div className="flex items-center gap-2">
-            <input type="date" value={customStart} onChange={e => setCustomStart(e.target.value)}
-              className="bg-zinc-800 border border-zinc-700 rounded-lg px-2 py-1.5 text-white text-xs focus:outline-none focus:border-cyan-400"
-              style={{ colorScheme: 'dark' }} />
-            <span className="text-zinc-500 text-xs">→</span>
-            <input type="date" value={customEnd} onChange={e => setCustomEnd(e.target.value)}
-              className="bg-zinc-800 border border-zinc-700 rounded-lg px-2 py-1.5 text-white text-xs focus:outline-none focus:border-cyan-400"
-              style={{ colorScheme: 'dark' }} />
-          </div>
-        )}
-
         {/* Spacer */}
         <div className="flex-1" />
 

@@ -3,20 +3,23 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { AppData, DateRange } from '@/lib/types';
 import { parseCSVOrTSV, parseAPIResponse } from '@/lib/parseData';
-import { DEFAULT_THRESHOLDS, ThresholdSettings } from '@/lib/types';
+import { ThresholdSettings } from '@/lib/types';
 import { AD_ACCOUNTS } from '@/lib/accounts';
 
 interface LoadDataProps {
   onDataLoaded: (data: AppData) => void;
   thresholds: ThresholdSettings;
+  dateRange?: string;
+  customStart?: string;
+  customEnd?: string;
 }
 
-export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
+export default function LoadData({ onDataLoaded, thresholds, dateRange: propDateRange, customStart: propCustomStart, customEnd: propCustomEnd }: LoadDataProps) {
   const [apiUrl, setApiUrl] = useState('/api/meta');
   const [selectedAccountId, setSelectedAccountId] = useState(AD_ACCOUNTS[0].id);
-  const [dateRange, setDateRange] = useState<DateRange>({ type: 'last_7d' });
-  const [customStart, setCustomStart] = useState('');
-  const [customEnd, setCustomEnd] = useState('');
+  const dateRange: DateRange = { type: (propDateRange ?? 'last_7d') as DateRange['type'] };
+  const customStart = propCustomStart ?? '';
+  const customEnd = propCustomEnd ?? '';
   const [pasteText, setPasteText] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -215,61 +218,6 @@ export default function LoadData({ onDataLoaded, thresholds }: LoadDataProps) {
                 <option key={account.id} value={account.id}>{account.name}</option>
               ))}
             </select>
-          </div>
-
-          <div>
-            <label className="block text-sm text-zinc-400 mb-1.5">Date Range</label>
-            <div className="flex gap-2 flex-wrap">
-              {(['last_7d', 'last_14d', 'last_30d', 'custom'] as const).map(type => (
-                <button
-                  key={type}
-                  onClick={() => setDateRange({ type })}
-                  className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-                    dateRange.type === type
-                      ? 'bg-blue-600 text-white'
-                      : 'bg-zinc-800 text-zinc-400 hover:bg-zinc-700 hover:text-white border border-zinc-600'
-                  }`}
-                >
-                  {type === 'last_7d' ? 'Last 7 Days' : type === 'last_14d' ? 'Last 14 Days' : type === 'last_30d' ? 'Last 30 Days' : 'Custom'}
-                </button>
-              ))}
-            </div>
-
-            <p className="text-xs text-zinc-600 mt-1.5">
-              {dateRange.type === 'last_7d' ? 'Comparing vs prior 7 days' :
-               dateRange.type === 'last_14d' ? 'Comparing vs prior 14 days' :
-               dateRange.type === 'last_30d' ? 'Comparing vs prior 30 days' :
-               'Comparing vs equivalent prior period'}
-            </p>
-
-            {dateRange.type === 'custom' && (
-              <div className="flex gap-3 mt-3">
-                <div className="flex-1">
-                  <label htmlFor="date-start" className="block text-xs text-zinc-500 mb-1">Start Date</label>
-                  <input
-                    id="date-start"
-                    name="date-start"
-                    type="date"
-                    value={customStart}
-                    onChange={e => setCustomStart(e.target.value)}
-                    className="w-full bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-cyan-400"
-                    style={{ colorScheme: 'dark' }}
-                  />
-                </div>
-                <div className="flex-1">
-                  <label htmlFor="date-end" className="block text-xs text-zinc-500 mb-1">End Date</label>
-                  <input
-                    id="date-end"
-                    name="date-end"
-                    type="date"
-                    value={customEnd}
-                    onChange={e => setCustomEnd(e.target.value)}
-                    className="w-full bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-cyan-400"
-                    style={{ colorScheme: 'dark' }}
-                  />
-                </div>
-              </div>
-            )}
           </div>
 
           <div className="flex items-center gap-3">

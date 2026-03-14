@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
 import { AD_ACCOUNTS, KeyDates } from '@/lib/accounts';
 import { parseAdSetName } from '@/lib/parseData';
-import { fetchSheetsData, buildSheetsContext, SheetRow } from '@/lib/sheets';
+import { fetchSheetsData, buildSheetsContext } from '@/lib/sheets';
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
@@ -142,8 +142,6 @@ export async function POST(req: NextRequest) {
       systemPrompt: systemPromptOverride, systemPersona,
       clientContext, accountId, keyDates,
       accountName, dateLabel, userPreferences,
-      dateRange: clientDateRange, startDate, endDate,
-      reportMode, sheetsDaily, sheetsChannels, savedLearnings,
     } = await req.json();
 
     if (!adSets || !Array.isArray(adSets)) {
@@ -153,120 +151,15 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Helper to filter sheet rows to the selected date range
-    function filterSheetRows(rows: SheetRow[], range: string, start?: string, end?: string): SheetRow[] {
-      const today = new Date(); today.setHours(23, 59, 59, 999);
-      const parseD = (s: string) => {
-        const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2})$/);
-        return m ? new Date(2000 + parseInt(m[3]), parseInt(m[1]) - 1, parseInt(m[2])) : null;
-      };
-      if (range === 'custom' && start && end) {
-        const s = new Date(start); const e = new Date(end); e.setHours(23, 59, 59, 999);
-        return rows.filter(r => { const d = parseD(r.date); return d && d >= s && d <= e; });
-      }
-      const days = range === 'last_7d' ? 7 : range === 'last_14d' ? 14 : 30;
-      const cutoff = new Date(today); cutoff.setDate(today.getDate() - days);
-      return rows.filter(r => { const d = parseD(r.date); return d && d >= cutoff; });
-    }
-
     // Cross-channel Google Sheets context — injected into systemPrompt for ALL agents
     // (Vad, Alex, Chase all receive full channel breakdown; agent identity is set via systemPersona)
     let sheetsContext = '';
-    let sheetsData: Awaited<ReturnType<typeof fetchSheetsData>> | null = null;
     try {
-      sheetsData = await fetchSheetsData();
-      // Pass the FULL dataset so agents can reason about any period the user asks about
+      const sheetsData = await fetchSheetsData();
       sheetsContext = buildSheetsContext(sheetsData.daily);
     } catch {
       // Sheets unavailable — continue without it
     }
-
-    let vadContext = '';
-    if (sheetsData) {
-      // Compute Facebook Prospecting % of total cross-channel spend over the selected date range
-      const filteredDaily = filterSheetRows(sheetsData.daily, clientDateRange ?? 'last_30d', startDate, endDate);
-      const recentRows = filteredDaily.filter(r => r.actuals.spend > 0);
-      const totalSpend = recentRows.reduce((s, r) => s + r.actuals.spend, 0);
-      const fbProRows = recentRows.map(r => r.channels?.['Facebook Prospecting']?.spend ?? 0);
-      const fbProSpend = fbProRows.reduce((s, v) => s + v, 0);
-      const fbProPct = totalSpend > 0 ? ((fbProSpend / totalSpend) * 100).toFixed(1) : '0';
-      const periodDesc = clientDateRange === 'last_7d' ? 'the last 7 days'
-        : clientDateRange === 'last_14d' ? 'the last 14 days'
-        : clientDateRange === 'custom' && startDate && endDate ? `${startDate} to ${endDate}`
-        : 'the last 30 days';
-      vadContext = `\n\nCross-channel context: Facebook Prospecting represents ${fbProPct}% of total cross-channel spend over ${periodDesc}. Total cross-channel spend: $${Math.round(totalSpend).toLocaleString('en-US')}. Facebook Prospecting spend: $${Math.round(fbProSpend).toLocaleString('en-US')}.`;
-    }
-
-    // ── Report Mode ───────────────────────────────────────────────────────────
-    if (reportMode) {
-      const periodLabel = startDate && endDate ? `${startDate} to ${endDate}`
-        : clientDateRange === 'last_7d' ? 'the last 7 days'
-        : clientDateRange === 'last_14d' ? 'the last 14 days'
-        : 'the last 30 days';
-
-      const learningsBlock = (savedLearnings as string[] | undefined)?.length
-        ? `\n\nAccount learnings and context:\n${(savedLearnings as string[]).join('\n')}`
-        : '';
-
-      const reportSystemPrompt = `You are a senior strategist at DealMaker Reach writing a client-facing performance report. Write in clean, confident prose — no markdown symbols, no asterisks, no bullet points. Use short paragraphs. Be specific with numbers. Always cite actual figures.
-
-The report must cover these sections in order:
-
-Campaign Overview — summarize the date range, total cross-channel spend, total funded dollars, and overall Funded ROAS. One paragraph.
-
-Cross-Channel Performance — break down how each active channel performed. Reference specific spend, funded investors, and Cost per Funded per channel. Identify which channels are carrying the raise and which are underdelivering. Two to three paragraphs.
-
-Pacing vs Target — compare actual spend and funded dollars against targets for the period. Call out where we are ahead, on track, or behind. Be direct. One paragraph.
-
-Creative & Audience Insights — reference winning Meta ad sets and creative themes by name. Identify what is resonating and what is fatiguing. One to two paragraphs.
-
-Trends — identify any meaningful week-over-week or period-over-period trends in spend efficiency, conversion rates, or channel mix. One paragraph.
-
-Next Steps — three to five specific, actionable recommendations. Reference actual ad set names, channels, and numbers where possible. Write as direct sentences, not a list.
-
-Tone: confident, consultative, written for a sophisticated client who understands paid media. No hedging. No generic statements. Every sentence should contain a specific insight or number.
-
-Account: ${accountName || 'Unknown'}
-Period: ${periodLabel}${learningsBlock}${sheetsContext}${vadContext}`;
-
-      console.log('[report] system prompt preview (first 300 chars):', reportSystemPrompt.slice(0, 300));
-      console.log('[report] sheetsContext length:', sheetsContext.length);
-
-      const adSetSummary = (adSets as Record<string, unknown>[]).slice(0, 50).map((r: Record<string, unknown>) =>
-        `${r.adSetName}: spend $${((r.spend as number) ?? 0).toFixed(2)}, revenue $${((r.revenue as number) ?? 0).toFixed(2)}, ROAS ${(((r.roas as number) ?? 0) * 100).toFixed(0)}%, purchases ${r.purchases}`
-      ).join('\n');
-
-      const reportStream = await client.messages.stream({
-        model: 'claude-sonnet-4-5',
-        max_tokens: 4096,
-        system: reportSystemPrompt,
-        messages: [{ role: 'user', content: `Generate a client performance report based on the following Meta ad set data:\n\n${adSetSummary}` }],
-      });
-
-      const reportEncoder = new TextEncoder();
-      const reportReadable = new ReadableStream({
-        async start(controller) {
-          try {
-            for await (const chunk of reportStream) {
-              if (chunk.type === 'content_block_delta' && chunk.delta.type === 'text_delta') {
-                controller.enqueue(reportEncoder.encode(chunk.delta.text));
-              }
-            }
-          } finally {
-            controller.close();
-          }
-        },
-      });
-
-      return new Response(reportReadable, {
-        headers: {
-          'Content-Type': 'text/plain; charset=utf-8',
-          'Transfer-Encoding': 'chunked',
-          'X-Content-Type-Options': 'nosniff',
-        },
-      });
-    }
-    // ── End Report Mode ───────────────────────────────────────────────────────
 
     // Ground truth — always injected so totals are never ambiguous
     const groundTruth = buildGroundTruth(adSets, accountName, dateLabel);
@@ -300,14 +193,8 @@ Period: ${periodLabel}${learningsBlock}${sheetsContext}${vadContext}`;
       ? `\n\nUser communication preferences — follow these instructions for every response: ${userPreferences.trim()}`
       : '';
 
-    const periodLabel = clientDateRange === 'last_7d' ? 'the last 7 days'
-      : clientDateRange === 'last_14d' ? 'the last 14 days'
-      : clientDateRange === 'custom' && startDate && endDate ? `${startDate} to ${endDate}`
-      : 'the last 30 days';
-    const dateRangeContext = `\n\nAnalysis period: The user is currently viewing ${periodLabel} — use this as your default context. When the user asks about a specific period (e.g. "february", "last week", "3/1 to 3/10"), reason from the full dataset for that period instead.`;
-
     const basePrompt = systemPromptOverride ?? buildSystemPrompt(adSets, thresholds, systemPersona);
-    const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, sheetsContext, vadContext, dateRangeContext, clientContext].filter(Boolean).join('');
+    const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, sheetsContext, clientContext].filter(Boolean).join('');
 
     const stream = await client.messages.stream({
       model: 'claude-sonnet-4-5',

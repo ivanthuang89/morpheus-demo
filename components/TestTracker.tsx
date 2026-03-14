@@ -48,9 +48,41 @@ interface AdRow {
   ctr: number;
 }
 
-type SortKey = keyof AdSetRow | keyof ConceptRollup | keyof AdRow | '';
+type SortKey = keyof AdSetRow | keyof ConceptRollup | keyof AdRow | 'daysRunning' | '';
 type SortDir = 'asc' | 'desc';
 type ViewMode = 'adset' | 'concept' | 'ad';
+
+// ── Days running ──────────────────────────────────────────────────────────────
+// Parse MMDDYY date prefix from the first _ segment (e.g. "022426_...")
+function parseDaysRunning(name: string): number | null {
+  const prefix = name.split('_')[0] ?? '';
+  if (!/^\d{6}$/.test(prefix)) return null;
+  const mm = parseInt(prefix.slice(0, 2), 10);
+  const dd = parseInt(prefix.slice(2, 4), 10);
+  const yy = parseInt(prefix.slice(4, 6), 10);
+  if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return null;
+  const date = new Date(2000 + yy, mm - 1, dd);
+  if (isNaN(date.getTime())) return null;
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const diff = Math.floor((today.getTime() - date.getTime()) / 86400000);
+  return diff >= 0 ? diff : null;
+}
+function daysColor(d: number): string {
+  if (d < 14) return 'text-green-400';
+  if (d < 30) return 'text-amber-400';
+  return 'text-red-400';
+}
+
+// ── Campaign type (Milestone vs BAU) ──────────────────────────────────────────
+type CampaignType = 'Milestone' | 'BAU' | null;
+function detectCampaignType(campaignName: string): CampaignType {
+  if (!campaignName) return null;
+  const n = campaignName.toUpperCase();
+  if (n.includes('BAU')) return 'BAU';
+  if (n.includes('MILESTONE') || n.includes('SPI') || n.includes('BONUSSHARES') ||
+      n.includes('CLOSING') || n.includes('PERKS')) return 'Milestone';
+  return null;
+}
 
 const OUTCOME_OPTIONS: OutcomeType[] = [
   'PRO Winner',

@@ -200,6 +200,15 @@ function saveStatusMap(accountId: string, map: Record<string, ActionStatusEntry>
   localStorage.setItem(`actions_status2:${accountId}`, JSON.stringify(map));
 }
 
+// ── Date range label helper ────────────────────────────────────────────────────
+
+function dateRangeLabel(range?: string, start?: string, end?: string): string {
+  if (range === 'last_7d') return 'the last 7 days';
+  if (range === 'last_14d') return 'the last 14 days';
+  if (range === 'custom' && start && end) return `${start} – ${end}`;
+  return 'the last 30 days';
+}
+
 // ── Constants ─────────────────────────────────────────────────────────────────
 
 const PRIORITY_ORDER: Record<ActionPriority, number> = { URGENT: 0, HIGH: 1, MEDIUM: 2 };
@@ -617,7 +626,7 @@ export default function ActionsQueue({ data, thresholds, dateRange, customStart,
           <div className="flex items-center gap-3 mt-0.5">
             {generatedAt ? (
               <span className="text-xs text-zinc-500">
-                AI actions from {new Date(generatedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                Actions for {dateRangeLabel(dateRange, customStart, customEnd)} · Generated {new Date(generatedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
               </span>
             ) : (
               <span className="text-xs text-zinc-600">AI actions not yet generated</span>
@@ -647,7 +656,7 @@ export default function ActionsQueue({ data, thresholds, dateRange, customStart,
               <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
               </svg>
-              {aiActions.length > 0 ? 'Regenerate AI' : 'Generate AI Actions'}
+              Generate Actions
             </>
           )}
         </button>

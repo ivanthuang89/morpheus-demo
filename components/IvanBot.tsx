@@ -385,14 +385,16 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
     }
   };
 
-  const handleClearChat = () => {
-    abortRef.current?.abort();
-    clearChat(data.accountId, activeAgentId);
-    setMessages([]);
-    setSavedIds(new Set());
-    setError('');
-    setStreaming(false);
-  };
+  const clearSpecificAgentChat = useCallback((agentId: AgentId) => {
+    if (agentId === activeAgentId) {
+      abortRef.current?.abort();
+      setMessages([]);
+      setSavedIds(new Set());
+      setError('');
+      setStreaming(false);
+    }
+    clearChat(data.accountId, agentId);
+  }, [activeAgentId, data.accountId]);
 
   const isEmpty = messages.length === 0;
 
@@ -420,17 +422,6 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
           {rows.length > 0 && (
             <span className="text-xs text-zinc-500">{rows.length} ad sets loaded</span>
           )}
-          {messages.length > 0 && (
-            <button
-              onClick={handleClearChat}
-              title="Clear chat"
-              className="text-zinc-600 hover:text-zinc-400 transition-colors"
-            >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-              </svg>
-            </button>
-          )}
         </div>
       </div>
 
@@ -442,27 +433,37 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
           {AGENTS.map(ag => {
             const isActive = ag.id === activeAgentId;
             return (
-              <button
-                key={ag.id}
-                onClick={() => switchAgent(ag.id)}
-                className="flex flex-col items-center gap-1.5 w-full px-2 py-3 group transition-all rounded-lg hover:bg-zinc-800/50"
-              >
-                <div className={`rounded-full transition-all duration-200 ${
-                  isActive
-                    ? 'ring-2 ring-cyan-400 ring-offset-2 ring-offset-zinc-950 shadow-[0_0_14px_3px_rgba(34,211,238,0.3)]'
-                    : 'opacity-35 hover:opacity-65 ring-2 ring-transparent ring-offset-2 ring-offset-zinc-950'
-                }`}>
-                  <AgentAvatar agent={ag} size="md" />
-                </div>
-                <div className="text-center">
-                  <p className={`text-[11px] font-semibold leading-tight transition-colors ${isActive ? 'text-white' : 'text-zinc-500 group-hover:text-zinc-400'}`}>
-                    {ag.name}
-                  </p>
-                  <p className={`text-[9px] leading-tight mt-0.5 transition-colors ${isActive ? 'text-cyan-400' : 'text-zinc-600 group-hover:text-zinc-500'}`}>
-                    {ag.role}
-                  </p>
-                </div>
-              </button>
+              <div key={ag.id} className="relative w-full group/agent">
+                <button
+                  onClick={() => switchAgent(ag.id)}
+                  className="flex flex-col items-center gap-1.5 w-full px-2 py-3 transition-all rounded-lg hover:bg-zinc-800/50"
+                >
+                  <div className={`rounded-full transition-all duration-200 ${
+                    isActive
+                      ? 'ring-2 ring-cyan-400 ring-offset-2 ring-offset-zinc-950 shadow-[0_0_14px_3px_rgba(34,211,238,0.3)]'
+                      : 'opacity-35 hover:opacity-65 ring-2 ring-transparent ring-offset-2 ring-offset-zinc-950'
+                  }`}>
+                    <AgentAvatar agent={ag} size="md" />
+                  </div>
+                  <div className="text-center">
+                    <p className={`text-[11px] font-semibold leading-tight transition-colors ${isActive ? 'text-white' : 'text-zinc-500'}`}>
+                      {ag.name}
+                    </p>
+                    <p className={`text-[9px] leading-tight mt-0.5 transition-colors ${isActive ? 'text-cyan-400' : 'text-zinc-600'}`}>
+                      {ag.role}
+                    </p>
+                  </div>
+                </button>
+                <button
+                  onClick={(e) => { e.stopPropagation(); clearSpecificAgentChat(ag.id); }}
+                  title={`Clear ${ag.name}'s chat history`}
+                  className="absolute top-1 right-1 opacity-0 group-hover/agent:opacity-100 transition-opacity p-1 rounded text-zinc-600 hover:text-red-400 hover:bg-zinc-800"
+                >
+                  <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                  </svg>
+                </button>
+              </div>
             );
           })}
         </div>

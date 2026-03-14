@@ -156,7 +156,10 @@ export async function POST(req: NextRequest) {
     try {
       const sheetsData = await fetchSheetsData();
       sheetsContext = buildSheetsContext(sheetsData.daily);
-    } catch {
+      console.log('[analyze] sheetsContext preview (first 300 chars):', sheetsContext.slice(0, 300));
+      console.log('[analyze] sheetsContext total length:', sheetsContext.length);
+    } catch (e) {
+      console.log('[analyze] sheets fetch failed:', e);
       // Sheets unavailable — continue without it
     }
 

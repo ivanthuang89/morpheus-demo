@@ -246,9 +246,10 @@ export async function fetchSheetsData(): Promise<{ daily: SheetRow[]; forecast: 
 export function buildSheetsContext(daily: SheetRow[]): string {
   if (daily.length === 0) return '';
 
+  // Sheet is newest-first — take the first 30 rows (most recent dates)
   const rows = daily
     .filter(r => r.actuals.spend > 0 || r.forecast.spend > 0)
-    .slice(-30);
+    .slice(0, 30);
 
   if (rows.length === 0) return '';
 

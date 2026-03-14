@@ -151,15 +151,13 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Cross-channel Google Sheets context — injected if available, silently skipped on failure
+    // Cross-channel Google Sheets context — injected into systemPrompt for ALL agents
+    // (Vad, Alex, Chase all receive full channel breakdown; agent identity is set via systemPersona)
     let sheetsContext = '';
     try {
       const sheetsData = await fetchSheetsData();
       sheetsContext = buildSheetsContext(sheetsData.daily);
-      console.log('[analyze] sheetsContext preview (first 300 chars):', sheetsContext.slice(0, 300));
-      console.log('[analyze] sheetsContext total length:', sheetsContext.length);
-    } catch (e) {
-      console.log('[analyze] sheets fetch failed:', e);
+    } catch {
       // Sheets unavailable — continue without it
     }
 

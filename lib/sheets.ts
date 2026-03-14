@@ -253,13 +253,13 @@ export function buildSheetsContext(daily: SheetRow[]): string {
 
   if (rows.length === 0) return '';
 
-  const fmt      = (n: number) => n > 0 ? `$${Math.round(n).toLocaleString('en-US')}` : '—';
+  const fmt      = (n: number) => n > 0 ? `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—';
   const fmtDelta = (n: number) => n === 0 ? '—' : (n >= 0 ? '+' : '') + n.toFixed(1) + '%';
 
   // Daily totals summary (existing format)
   const dailyLines = rows.map(r => {
-    const cpTofu   = r.actuals.tofu   > 0 ? `$${Math.round(r.actuals.tofuDollars   / r.actuals.tofu).toLocaleString()}` : '—';
-    const cpFunded = r.actuals.funded > 0 ? `$${Math.round(r.actuals.fundedDollars / r.actuals.funded).toLocaleString()}` : '—';
+    const cpTofu   = r.actuals.tofu   > 0 ? `$${(r.actuals.tofuDollars   / r.actuals.tofu).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—';
+    const cpFunded = r.actuals.funded > 0 ? `$${(r.actuals.fundedDollars / r.actuals.funded).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—';
     return `  ${r.date}: spend ${fmt(r.actuals.spend)} (vs snapshot ${fmtDelta(r.forecast.spend)}) | funded$ ${fmt(r.actuals.fundedDollars)} (vs snapshot ${fmtDelta(r.forecast.fundedDollars)}) | CP TOFU ${cpTofu} | CP Funded ${cpFunded}`;
   });
 

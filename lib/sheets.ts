@@ -47,9 +47,11 @@ function metricField(raw: string): keyof SheetMetrics | null {
   if (s === 'traffic') return 'traffic';
   if (s === 'starts') return 'starts';
   if (s === 'tofu') return 'tofu';
-  if (s === 'tofu$') return 'tofuDollars';
-  if (s === 'funded') return 'funded';
-  if (s === 'funded$') return 'fundedDollars';
+  if (s === 'tofu$' || s === 'tofu$s') return 'tofuDollars';
+  // funded count: "Funded", "#Funded", "# Funded", "Funded #", "Funded Investors", "# Investors"
+  if (s === 'funded' || s === '#funded' || s === 'funded#' || s === 'fundedinvestors' || s === '#investors' || s === 'investors') return 'funded';
+  // funded dollars: "Funded$", "Funded $", "$Funded", "$ Funded", "FundedDollars", "FundedAmt"
+  if (s === 'funded$' || s === '$funded' || s === 'fundeddollars' || s === 'fundedamt' || s === 'funded$$') return 'fundedDollars';
   return null;
 }
 
@@ -71,6 +73,9 @@ function buildColMap(
     if (ch) current = ch;
     channels[i] = current;
   }
+
+  // Diagnostic: log the first 100 entries of metricRow so funded column names are visible in server logs
+  console.log('[sheets] metricRow (first 100 cols):', metricRow.slice(0, 100).map((v, i) => `${i}:${v}`).filter(s => s.split(':')[1]).join(', '));
 
   // Map columns, taking only the first occurrence of each metric per channel
   const seen: Record<string, Set<keyof SheetMetrics>> = {};
@@ -243,53 +248,157 @@ export async function fetchSheetsData(): Promise<{ daily: SheetRow[]; forecast: 
   return data;
 }
 
+// Authoritative daily totals from the Forecast (Daily) tab — matches Pacing tab display.
+// Agents should use these figures for total spend / funded dollar questions.
+export function buildForecastContext(forecast: SheetRow[]): string {
+  if (forecast.length === 0) return '';
+  const rows = forecast.filter(r => r.actuals.spend > 0);
+  if (rows.length === 0) return '';
+
+  const fmt = (n: number) => n > 0 ? `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—';
+
+  const totalSpend   = rows.reduce((s, r) => s + r.actuals.spend, 0);
+  const totalFunded$ = rows.reduce((s, r) => s + r.actuals.fundedDollars, 0);
+  const totalFunded  = rows.reduce((s, r) => s + r.actuals.funded, 0);
+
+  // Pre-compute monthly totals so agents don't need to sum individual rows
+  const MONTH_NAMES = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const monthMap: Record<string, { spend: number; fundedDollars: number; funded: number; label: string }> = {};
+  for (const r of rows) {
+    const m = r.date.match(/^(\d{1,2})\/\d{1,2}\/(\d{2,4})$/);
+    if (!m) continue;
+    const mo = parseInt(m[1]);
+    const yr = parseInt(m[2]);
+    const fullYear = yr < 100 ? 2000 + yr : yr;
+    const key = `${fullYear}-${mo.toString().padStart(2, '0')}`;
+    if (!monthMap[key]) monthMap[key] = { spend: 0, fundedDollars: 0, funded: 0, label: `${MONTH_NAMES[mo - 1]} ${fullYear}` };
+    monthMap[key].spend         += r.actuals.spend;
+    monthMap[key].fundedDollars += r.actuals.fundedDollars;
+    monthMap[key].funded        += r.actuals.funded;
+  }
+  const monthlySummary = Object.entries(monthMap)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([, d]) => {
+      const cpFunded = d.funded > 0 ? fmt(d.spend / d.funded) : '—';
+      return `  ${d.label}: spend ${fmt(d.spend)} | funded$ ${fmt(d.fundedDollars)} | funded# ${d.funded} | cp_funded ${cpFunded}`;
+    })
+    .join('\n');
+
+  // Last 14 days with pacing targets
+  const parseDate = (d: string): number => {
+    const m = d.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+    if (!m) return 0;
+    const yr = parseInt(m[3]); const fy = yr < 100 ? 2000 + yr : yr;
+    return fy * 10000 + parseInt(m[1]) * 100 + parseInt(m[2]);
+  };
+  const sortedRows = [...rows].sort((a, b) => parseDate(a.date) - parseDate(b.date));
+  const recentRows = sortedRows.slice(-14);
+  const recentLines = recentRows.map(r => {
+    const cpFunded = r.actuals.funded > 0 ? fmt(r.actuals.spend / r.actuals.funded) : '—';
+    return `  ${r.date}: spend ${fmt(r.actuals.spend)} | funded$ ${fmt(r.actuals.fundedDollars)} | funded# ${r.actuals.funded} | target_spend ${fmt(r.snapshot.spend)} | target_funded$ ${fmt(r.snapshot.fundedDollars)} | cp_funded ${cpFunded}`;
+  });
+
+  return `\n\nFORECAST (DAILY) TAB — authoritative daily totals (these match what the Pacing tab displays):
+IMPORTANT: These are the ONLY correct totals. Do NOT reconstruct totals from channel breakdown data — channel data excludes some channels (e.g. Partnerships) and will produce incorrect sums.
+
+PRE-COMPUTED MONTHLY TOTALS — use these directly for month-level questions:
+${monthlySummary}
+
+Dataset totals (all time): spend ${fmt(totalSpend)} | funded$ ${fmt(totalFunded$)} | funded# ${totalFunded}
+
+Recent daily rows (last 14 days) — for recent/day-specific questions:
+${recentLines.join('\n')}`;
+}
+
 export function buildSheetsContext(daily: SheetRow[]): string {
   if (daily.length === 0) return '';
 
-  // Sheet is newest-first — take the first 30 rows (most recent dates)
-  const rows = daily
-    .filter(r => r.actuals.spend > 0 || r.forecast.spend > 0)
-    .slice(0, 30);
-
+  const rows = daily.filter(r => r.actuals.spend > 0);
   if (rows.length === 0) return '';
 
-  const fmt      = (n: number) => n > 0 ? `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—';
-  const fmtDelta = (n: number) => n === 0 ? '—' : (n >= 0 ? '+' : '') + n.toFixed(1) + '%';
+  const fmtD = (n: number) => n > 0 ? `$${Math.round(n).toLocaleString('en-US')}` : '—';
+  const fmtN = (n: number) => n > 0 ? n.toLocaleString('en-US') : '—';
 
-  // Daily totals summary (existing format)
-  const dailyLines = rows.map(r => {
-    const cpTofu   = r.actuals.tofu   > 0 ? `$${(r.actuals.tofuDollars   / r.actuals.tofu).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—';
-    const cpFunded = r.actuals.funded > 0 ? `$${(r.actuals.fundedDollars / r.actuals.funded).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—';
-    return `  ${r.date}: spend ${fmt(r.actuals.spend)} (vs snapshot ${fmtDelta(r.forecast.spend)}) | funded$ ${fmt(r.actuals.fundedDollars)} (vs snapshot ${fmtDelta(r.forecast.fundedDollars)}) | CP TOFU ${cpTofu} | CP Funded ${cpFunded}`;
-  });
+  const MONTH_NAMES = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
-  // Channel breakdown: daily rows per channel so agents can look up specific dates.
-  // Collect all channel names that had spend in this period, ordered by total spend.
-  const channelSpend: Record<string, number> = {};
-  for (const r of rows) {
-    for (const [ch, m] of Object.entries(r.channels)) {
-      channelSpend[ch] = (channelSpend[ch] ?? 0) + m.spend;
+  const parseDateNum = (d: string): number => {
+    const m = d.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+    if (!m) return 0;
+    const yr = parseInt(m[3]); const fy = yr < 100 ? 2000 + yr : yr;
+    return fy * 10000 + parseInt(m[1]) * 100 + parseInt(m[2]);
+  };
+
+  const sorted = [...rows].sort((a, b) => parseDateNum(a.date) - parseDateNum(b.date));
+
+  // Monthly aggregation — totals + per-channel breakdown
+  interface MonthEntry {
+    label: string;
+    spend: number; traffic: number; starts: number;
+    tofu: number; tofuDollars: number; funded: number; fundedDollars: number;
+    channels: Record<string, { spend: number; funded: number; fundedDollars: number }>;
+  }
+  const monthMap: Record<string, MonthEntry> = {};
+
+  for (const r of sorted) {
+    const m = r.date.match(/^(\d{1,2})\/\d{1,2}\/(\d{2,4})$/);
+    if (!m) continue;
+    const mo = parseInt(m[1]); const yr = parseInt(m[2]);
+    const fy = yr < 100 ? 2000 + yr : yr;
+    const key = `${fy}-${mo.toString().padStart(2, '0')}`;
+    if (!monthMap[key]) {
+      monthMap[key] = {
+        label: `${MONTH_NAMES[mo - 1]} ${fy}`,
+        spend: 0, traffic: 0, starts: 0, tofu: 0,
+        tofuDollars: 0, funded: 0, fundedDollars: 0,
+        channels: {},
+      };
+    }
+    const e = monthMap[key];
+    e.spend         += r.actuals.spend;
+    e.traffic       += r.actuals.traffic;
+    e.starts        += r.actuals.starts;
+    e.tofu          += r.actuals.tofu;
+    e.tofuDollars   += r.actuals.tofuDollars;
+    e.funded        += r.actuals.funded;
+    e.fundedDollars += r.actuals.fundedDollars;
+    for (const [ch, cm] of Object.entries(r.channels)) {
+      if (!cm.spend && !cm.funded) continue;
+      if (!e.channels[ch]) e.channels[ch] = { spend: 0, funded: 0, fundedDollars: 0 };
+      e.channels[ch].spend         += cm.spend;
+      e.channels[ch].funded        += cm.funded;
+      e.channels[ch].fundedDollars += cm.fundedDollars;
     }
   }
-  const activeChannels = Object.keys(channelSpend)
-    .filter(ch => channelSpend[ch] > 0)
-    .sort((a, b) => channelSpend[b] - channelSpend[a]);
 
-  const channelSection = activeChannels.length > 0
-    ? `\n\nCHANNEL BREAKDOWN — daily rows, last ${rows.length} days:\n` +
-      activeChannels.map(ch => {
-        const dayLines = rows
-          .filter(r => r.channels[ch]?.spend > 0)
-          .map(r => {
-            const m = r.channels[ch];
-            return `    ${r.date}: spend ${fmt(m.spend)} | funded ${m.funded} investors | funded$ ${fmt(m.fundedDollars)}`;
-          });
-        return `  ${ch}:\n${dayLines.join('\n')}`;
-      }).join('\n')
-    : '';
+  const monthLines = Object.entries(monthMap)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([, e]) => {
+      const cpF = e.funded > 0 ? fmtD(e.spend / e.funded) : '—';
+      const header = `${e.label}: Spend ${fmtD(e.spend)} | Funded# ${fmtN(e.funded)} | Funded$ ${fmtD(e.fundedDollars)} | Traffic ${fmtN(e.traffic)} | Starts ${fmtN(e.starts)} | TOFU ${fmtN(e.tofu)} | CP Funded ${cpF}`;
+      const chLines = Object.entries(e.channels)
+        .filter(([, c]) => c.spend > 0)
+        .sort(([, a], [, b]) => b.spend - a.spend)
+        .map(([ch, c]) => `    ${ch}: Spend ${fmtD(c.spend)} | Funded# ${fmtN(c.funded)} | Funded$ ${fmtD(c.fundedDollars)}`);
+      return chLines.length > 0 ? `${header}\n${chLines.join('\n')}` : header;
+    })
+    .join('\n');
 
-  return `\n\nCross-channel actuals (Daily tab) — last ${rows.length} days, full-funnel totals, Meta spend is a subset:
-All dates are in 2026 unless otherwise noted. Dates are formatted M/D/26.
-Note: The Daily tab "forecast" columns show % variance between actuals and snapshot (Actuals vs Snapshot % delta — not dollar forecasts). The Forecast (Daily) tab contains forward-looking projections.
-${dailyLines.join('\n')}${channelSection}`;
+  // Last 14 days of daily detail
+  const recent = sorted.slice(-14);
+  const recentLines = recent.map(r => {
+    const t = r.actuals;
+    const cpF = t.funded > 0 ? fmtD(t.spend / t.funded) : '—';
+    const chSpend = Object.entries(r.channels)
+      .filter(([, c]) => c.spend > 0)
+      .sort(([, a], [, b]) => b.spend - a.spend)
+      .map(([ch, c]) => `${ch} ${fmtD(c.spend)}`);
+    return `  ${r.date}: Spend ${fmtD(t.spend)} | Funded# ${t.funded} | Funded$ ${fmtD(t.fundedDollars)} | Traffic ${fmtN(t.traffic)} | CP Funded ${cpF}${chSpend.length ? ` | ${chSpend.join(', ')}` : ''}`;
+  });
+
+  return `\n\nCROSS-CHANNEL MONTHLY SUMMARY (Daily tab — full-funnel, Meta is a subset):
+NOTE: Use the monthly total row for spend/funded questions. Channel lines are a breakdown of that total.
+${monthLines}
+
+DAILY DETAIL — Last 14 days (for recent or day-specific questions):
+${recentLines.join('\n')}`;
 }

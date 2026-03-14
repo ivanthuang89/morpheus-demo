@@ -203,10 +203,10 @@ export default function Home() {
             {/* Status */}
             <div className="flex items-center gap-3">
               {dataCount > 0 && (
-                <div className="flex items-center gap-1.5 text-sm">
-                  <div className="w-2 h-2 bg-green-400 rounded-full animate-pulse"></div>
-                  <span className="text-zinc-400 hidden sm:block">{dataCount} ad sets loaded</span>
-                  <span className="text-zinc-400 sm:hidden">{dataCount}</span>
+                <div className="flex items-center gap-1.5">
+                  <div className="w-1.5 h-1.5 bg-green-400 rounded-full animate-pulse"></div>
+                  <span className="text-xs text-zinc-500 hidden sm:block">{dataCount} ad sets loaded</span>
+                  <span className="text-xs text-zinc-500 sm:hidden">{dataCount}</span>
                 </div>
               )}
               {appData.loadedAt && (

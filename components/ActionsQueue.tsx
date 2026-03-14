@@ -544,10 +544,10 @@ export default function ActionsQueue({ data, thresholds, dateRange, customStart,
         {action.rawAdSetName ? (
           <div className="mt-2.5">
             <p className={`text-sm font-semibold leading-tight ${isResolved ? 'line-through text-zinc-500' : 'text-white'}`}>
-              {parseConceptName(action.rawAdSetName)}
+              {parseAdSetName(action.rawAdSetName)}{detectFormat(action.rawAdSetName) !== 'Unknown' ? ` · ${detectFormat(action.rawAdSetName)}` : ''}
             </p>
             <p className={`text-[11px] leading-tight mt-0.5 ${isResolved ? 'text-zinc-600' : 'text-zinc-500'}`}>
-              {parseAdSetName(action.rawAdSetName)}{detectFormat(action.rawAdSetName) !== 'Unknown' ? ` · ${detectFormat(action.rawAdSetName)}` : ''}
+              {parseConceptName(action.rawAdSetName)}
             </p>
             {action.title.includes(' — ') && (
               <p className={`text-xs mt-1.5 ${isResolved ? 'text-zinc-600' : 'text-zinc-400'}`}>

@@ -135,8 +135,8 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [channelSort, setChannelSort] = useState<'spend' | 'roas' | 'funded' | 'cpFunded'>('spend');
-  const [channelTypeFilter, setChannelTypeFilter] = useState<Set<string>>(new Set());
-  const [channelStatusFilter, setChannelStatusFilter] = useState<Set<string>>(new Set());
+  const [channelTypeFilter, setChannelTypeFilter] = useState<string>('');
+  const [channelStatusFilter, setChannelStatusFilter] = useState<string>('');
 
   useEffect(() => {
     // Use cached data if fresh
@@ -288,17 +288,11 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
             <div className="flex items-center gap-1">
               <span className="text-xs text-zinc-500 mr-0.5">Type:</span>
               {(['All', 'Paid', 'Organic', 'Email'] as const).map(t => {
-                const key = t.toLowerCase();
-                const active = t === 'All' ? channelTypeFilter.size === 0 : channelTypeFilter.has(key);
+                const key = t === 'All' ? '' : t.toLowerCase();
+                const active = channelTypeFilter === key;
                 return (
-                  <button key={t} onClick={() => {
-                    if (t === 'All') { setChannelTypeFilter(new Set()); return; }
-                    setChannelTypeFilter(prev => {
-                      const next = new Set(prev);
-                      if (next.has(key)) next.delete(key); else next.add(key);
-                      return next;
-                    });
-                  }} className={`text-xs px-2.5 py-1 rounded-lg border transition-colors ${active ? 'bg-cyan-900/60 border-cyan-700 text-cyan-300' : 'bg-zinc-800 border-zinc-700 text-zinc-500 hover:text-zinc-300'}`}>
+                  <button key={t} onClick={() => setChannelTypeFilter(active ? '' : key)}
+                    className={`text-xs px-2.5 py-1 rounded-lg border transition-colors ${active ? 'bg-cyan-900/60 border-cyan-700 text-cyan-300' : 'bg-zinc-800 border-zinc-700 text-zinc-500 hover:text-zinc-300'}`}>
                     {t}
                   </button>
                 );
@@ -309,16 +303,11 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
             <div className="flex items-center gap-1">
               <span className="text-xs text-zinc-500 mr-0.5">Status:</span>
               {(['All', 'Scale', 'Monitor', 'Cut'] as const).map(s => {
-                const active = s === 'All' ? channelStatusFilter.size === 0 : channelStatusFilter.has(s);
+                const key = s === 'All' ? '' : s;
+                const active = channelStatusFilter === key;
                 return (
-                  <button key={s} onClick={() => {
-                    if (s === 'All') { setChannelStatusFilter(new Set()); return; }
-                    setChannelStatusFilter(prev => {
-                      const next = new Set(prev);
-                      if (next.has(s)) next.delete(s); else next.add(s);
-                      return next;
-                    });
-                  }} className={`text-xs px-2.5 py-1 rounded-lg border transition-colors ${active ? 'bg-cyan-900/60 border-cyan-700 text-cyan-300' : 'bg-zinc-800 border-zinc-700 text-zinc-500 hover:text-zinc-300'}`}>
+                  <button key={s} onClick={() => setChannelStatusFilter(active ? '' : key)}
+                    className={`text-xs px-2.5 py-1 rounded-lg border transition-colors ${active ? 'bg-cyan-900/60 border-cyan-700 text-cyan-300' : 'bg-zinc-800 border-zinc-700 text-zinc-500 hover:text-zinc-300'}`}>
                     {s}
                   </button>
                 );
@@ -341,8 +330,8 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {[...channelList]
               .filter(ch => {
-                const typeOk = channelTypeFilter.size === 0 || channelTypeFilter.has(getChannelType(ch.name));
-                const statusOk = channelStatusFilter.size === 0 || channelStatusFilter.has(getChannelRec(ch).label);
+                const typeOk = !channelTypeFilter || getChannelType(ch.name) === channelTypeFilter;
+                const statusOk = !channelStatusFilter || getChannelRec(ch).label === channelStatusFilter;
                 return typeOk && statusOk;
               })
               .sort((a, b) => {

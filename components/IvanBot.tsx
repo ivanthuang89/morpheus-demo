@@ -401,7 +401,7 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
   const isEmpty = messages.length === 0;
 
   return (
-    <div className="bg-zinc-900 border border-zinc-700 rounded-xl relative">
+    <div className="bg-zinc-900 border border-zinc-700 rounded-xl relative flex flex-col" style={{ height: 'calc(100vh - 8.5rem)' }}>
 
       {/* Toast */}
       {toast && (
@@ -414,7 +414,7 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
       )}
 
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800 shrink-0">
         <div className="flex items-center gap-2">
           <div className="w-2 h-2 rounded-full bg-cyan-400"></div>
           <span className="text-sm font-semibold text-white">Agents</span>
@@ -428,10 +428,10 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
       </div>
 
       {/* Body: left sidebar + right content */}
-      <div className="flex">
+      <div className="flex flex-1 overflow-hidden">
 
-        {/* Agent sidebar — sticky so it stays visible while scrolling */}
-        <div className="w-[110px] shrink-0 border-r border-zinc-800 flex flex-col items-center gap-1 py-3 sticky top-[105px] self-start">
+        {/* Agent sidebar — stays visible via flex, no sticky needed */}
+        <div className="w-[110px] shrink-0 border-r border-zinc-800 flex flex-col items-center gap-1 py-3 overflow-y-auto">
           {AGENTS.map(ag => {
             const isActive = ag.id === activeAgentId;
             return (
@@ -471,10 +471,10 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
         </div>
 
         {/* Right panel: messages + input */}
-        <div className="flex-1 min-w-0 flex flex-col">
+        <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
 
-          {/* Messages */}
-          <div className="px-4 py-4 space-y-4 flex-1">
+          {/* Messages — scrolls independently, header + sidebar always visible */}
+          <div className="px-4 py-4 space-y-4 flex-1 overflow-y-auto">
             {isEmpty && (
               <div className="flex flex-col items-center text-center gap-5 py-14">
                 <div>
@@ -527,8 +527,8 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
             <div ref={bottomRef} />
           </div>
 
-          {/* Input */}
-          <div className="border-t border-zinc-800 p-3">
+          {/* Input — pinned at bottom */}
+          <div className="border-t border-zinc-800 p-3 shrink-0">
             <div className="flex gap-2 items-end">
               <textarea
                 ref={inputRef}

@@ -88,7 +88,7 @@ const colDefW = (k: string) => COL_DEF_W[k] ?? 120;
 const colMinW = (k: string) => COL_MIN_W[k] ?? 80;
 
 const ADSET_COL_KEYS  = ['adSetName','campaignType','funnel','format','spend','revenue','purchases','roas','cpa','ctr','status'] as const;
-const CONCEPT_COL_KEYS = ['concept','funnel','format','adSetCount','totalSpend','totalRevenue','totalPurchases','roas','cpa','avgCtr','status'] as const;
+const CONCEPT_COL_KEYS = ['concept','funnel','format','totalSpend','totalRevenue','totalPurchases','roas','cpa','avgCtr','status'] as const;
 const AD_COL_KEYS     = ['adName','adSetName','campaignName','spend','impressions','clicks','purchases','revenue','roas','ctr'] as const;
 
 export default function TestTracker({ data, thresholds, onThresholdsChange, onDataLoaded }: TestTrackerProps) {
@@ -922,7 +922,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                   <Th k="roas" label="ROAS" center viewKey="adset" />
                   <Th k="cpa" label="CPA" center viewKey="adset" />
                   <Th k="ctr" label="CTR" center viewKey="adset" />
-                  <th className="px-3 py-3 text-center text-xs font-semibold text-zinc-400 uppercase tracking-wide relative">
+                  <th className="px-3 py-3 text-left text-xs font-semibold text-zinc-400 uppercase tracking-wide relative">
                     Status{dh('adset', 'status')}
                   </th>
                 </tr>
@@ -961,7 +961,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                     <td className={`px-3 py-3 text-center font-mono font-semibold ${roasColor(row.roas, row.funnel, thresholds)}`}>{formatROAS(row.roas)}</td>
                     <td className={`px-3 py-3 text-center font-mono ${cpaColor(row.cpa, row.funnel, thresholds)}`}>{row.cpa > 0 ? formatCurrency(row.cpa) : '—'}</td>
                     <td className="px-3 py-3 text-center text-zinc-300">{formatPercent(row.ctr)}</td>
-                    <td className="px-3 py-3 text-center overflow-hidden">
+                    <td className="px-3 py-3 overflow-hidden">
                       <span className={`text-xs font-medium px-2 py-1 rounded-full whitespace-nowrap ${outcomeColor(row.outcome)}`}>
                         {row.outcome}
                       </span>
@@ -989,14 +989,13 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                   <Th k="concept" label="Concept" viewKey="concept" />
                   <Th k="funnel" label="Funnel" viewKey="concept" />
                   <Th k="format" label="Format" center viewKey="concept" />
-                  <Th k="adSetCount" label="# Sets" center viewKey="concept" />
                   <Th k="totalSpend" label="Spend" center viewKey="concept" />
                   <Th k="totalRevenue" label="Revenue" center viewKey="concept" />
                   <Th k="totalPurchases" label="Purch." center viewKey="concept" />
                   <Th k="roas" label="ROAS" center viewKey="concept" />
                   <Th k="cpa" label="CPA" center viewKey="concept" />
                   <Th k="avgCtr" label="CTR" center viewKey="concept" />
-                  <th className="px-3 py-3 text-center text-xs font-semibold text-zinc-400 uppercase tracking-wide relative">
+                  <th className="px-3 py-3 text-left text-xs font-semibold text-zinc-400 uppercase tracking-wide relative">
                     Status{dh('concept', 'status')}
                   </th>
                 </tr>
@@ -1018,14 +1017,13 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                         {c.format}
                       </span>
                     </td>
-                    <td className="px-3 py-3 text-center text-zinc-400">{c.adSetCount}</td>
                     <td className="px-3 py-3 text-center font-mono text-zinc-200">{formatCurrency(c.totalSpend)}</td>
                     <td className="px-3 py-3 text-center font-mono text-zinc-200">{formatCurrency(c.totalRevenue)}</td>
                     <td className="px-3 py-3 text-center text-zinc-200">{c.totalPurchases}</td>
                     <td className={`px-3 py-3 text-center font-mono font-semibold ${roasColor(c.roas, c.funnel, thresholds)}`}>{formatROAS(c.roas)}</td>
                     <td className={`px-3 py-3 text-center font-mono ${cpaColor(c.cpa, c.funnel, thresholds)}`}>{c.cpa > 0 ? formatCurrency(c.cpa) : '—'}</td>
                     <td className="px-3 py-3 text-center text-zinc-300">{formatPercent(c.avgCtr)}</td>
-                    <td className="px-3 py-3 text-center overflow-hidden">
+                    <td className="px-3 py-3 overflow-hidden">
                       <span className={`text-xs font-medium px-2 py-1 rounded-full whitespace-nowrap ${outcomeColor(c.outcome)}`}>
                         {c.outcome}
                       </span>

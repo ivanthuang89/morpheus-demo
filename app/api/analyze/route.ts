@@ -208,20 +208,6 @@ export async function POST(req: NextRequest) {
         ? `\n\nAccount learnings and context:\n${(savedLearnings as string[]).join('\n')}`
         : '';
 
-      const sheetsDailyBlock = (sheetsDaily as Record<string, unknown>[] | undefined)?.length
-        ? `\n\nForecast (Daily) tab — actuals vs targets (${periodLabel}):\n` +
-          (sheetsDaily as Record<string, unknown>[]).map((r: Record<string, unknown>) =>
-            `  ${r.date}: spend $${r.actualSpend} (target $${r.targetSpend}, Δ${r.spendDelta}%) | funded$ $${r.actualFunded} (target $${r.targetFunded}, Δ${r.fundedDelta}%)`
-          ).join('\n')
-        : '';
-
-      const sheetsChannelsBlock = (sheetsChannels as Record<string, unknown>[] | undefined)?.length
-        ? `\n\nChannel breakdown (${periodLabel}):\n` +
-          (sheetsChannels as Record<string, unknown>[]).map((c: Record<string, unknown>) =>
-            `  ${c.channel}: spend $${c.spend} | funded investors ${c.funded} | funded$ $${c.fundedDollars} | CP Funded $${c.cpFunded}`
-          ).join('\n')
-        : '';
-
       const reportSystemPrompt = `You are a senior strategist at DealMaker Reach writing a client-facing performance report. Write in clean, confident prose — no markdown symbols, no asterisks, no bullet points. Use short paragraphs. Be specific with numbers. Always cite actual figures.
 
 The report must cover these sections in order:
@@ -241,7 +227,10 @@ Next Steps — three to five specific, actionable recommendations. Reference act
 Tone: confident, consultative, written for a sophisticated client who understands paid media. No hedging. No generic statements. Every sentence should contain a specific insight or number.
 
 Account: ${accountName || 'Unknown'}
-Period: ${periodLabel}${learningsBlock}${sheetsDailyBlock}${sheetsChannelsBlock}`;
+Period: ${periodLabel}${learningsBlock}${sheetsContext}${vadContext}`;
+
+      console.log('[report] system prompt preview (first 300 chars):', reportSystemPrompt.slice(0, 300));
+      console.log('[report] sheetsContext length:', sheetsContext.length);
 
       const adSetSummary = (adSets as Record<string, unknown>[]).slice(0, 50).map((r: Record<string, unknown>) =>
         `${r.adSetName}: spend $${((r.spend as number) ?? 0).toFixed(2)}, revenue $${((r.revenue as number) ?? 0).toFixed(2)}, ROAS ${(((r.roas as number) ?? 0) * 100).toFixed(0)}%, purchases ${r.purchases}`

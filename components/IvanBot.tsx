@@ -43,7 +43,7 @@ interface Agent {
 const AGENTS: Agent[] = [
   {
     id: 'vad',
-    name: 'Agent Vad',
+    name: 'Agent Pishkov',
     role: 'The Tactician',
     image: '/agents/vad.jpg?v=2',
     sendBtn: 'bg-blue-600 hover:bg-blue-700',
@@ -63,7 +63,7 @@ Formatting rules you must follow without exception: Zero asterisks anywhere — 
   },
   {
     id: 'alex',
-    name: 'Agent Alex',
+    name: 'Agent Portera',
     role: 'The Architect',
     image: '/agents/alex.jpg?v=2',
     sendBtn: 'bg-amber-600 hover:bg-amber-700',
@@ -83,7 +83,7 @@ Formatting rules you must follow without exception: Zero asterisks anywhere — 
   },
   {
     id: 'chase',
-    name: 'Agent Chase',
+    name: 'Agent Borden',
     role: 'The Oracle',
     image: '/agents/chase.jpg?v=2',
     sendBtn: 'bg-violet-600 hover:bg-violet-700',

@@ -1,14 +1,16 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Image from 'next/image';
 import { Bot, BookOpen } from 'lucide-react';
 import { AppData, ThresholdSettings, DEFAULT_THRESHOLDS } from '@/lib/types';
+import { SheetRow } from '@/lib/sheets';
 import TestTracker from '@/components/TestTracker';
 import IvanBot from '@/components/IvanBot';
 import ClientHub from '@/components/ClientHub';
 import ActionsQueue from '@/components/ActionsQueue';
 import PacingTab from '@/components/PacingTab';
+import AlertPanel from '@/components/AlertPanel';
 
 type Tab = 'tracker' | 'pacing' | 'actions' | 'ivanbot' | 'clienthub';
 
@@ -124,6 +126,13 @@ export default function Home() {
   const [customEnd, setCustomEnd] = useState<string>('');
   const [fetchKey, setFetchKey] = useState(0);
 
+  // ── Sheets data for AlertPanel ─────────────────────────────────────────────
+  const [sheetsData, setSheetsData] = useState<{ daily: SheetRow[]; forecast: SheetRow[] } | null>(null);
+
+  useEffect(() => {
+    fetch('/api/sheets').then(r => r.json()).then(setSheetsData).catch(() => {});
+  }, []);
+
   const handleSetDateRange = (v: string) => {
     setDateRange(v);
     // Only increment fetchKey for non-custom ranges (custom waits for both dates)
@@ -201,8 +210,8 @@ export default function Home() {
                 </button>
               ))}
             </nav>
-            {/* Global date range selector */}
-            <div className="py-2">
+            {/* Global date range selector + alerts */}
+            <div className="py-2 flex items-center gap-2">
               <DateRangeSelectorGlobal
                 dateRange={dateRange}
                 customStart={customStart}
@@ -210,6 +219,14 @@ export default function Home() {
                 setDateRange={handleSetDateRange}
                 setCustomStart={handleSetCustomStart}
                 setCustomEnd={handleSetCustomEnd}
+              />
+              <AlertPanel
+                sheetsData={sheetsData}
+                accountId={appData.accountId}
+                accountName={appData.accountName}
+                dateRange={dateRange}
+                customStart={customStart}
+                customEnd={customEnd}
               />
             </div>
           </div>

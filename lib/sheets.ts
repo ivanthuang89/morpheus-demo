@@ -248,6 +248,30 @@ export async function fetchSheetsData(): Promise<{ daily: SheetRow[]; forecast: 
   return data;
 }
 
+// Authoritative daily totals from the Forecast (Daily) tab — matches Pacing tab display.
+// Agents should use these figures for total spend / funded dollar questions.
+export function buildForecastContext(forecast: SheetRow[]): string {
+  if (forecast.length === 0) return '';
+  const rows = forecast.filter(r => r.actuals.spend > 0);
+  if (rows.length === 0) return '';
+
+  const fmt = (n: number) => n > 0 ? `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—';
+
+  const totalSpend   = rows.reduce((s, r) => s + r.actuals.spend, 0);
+  const totalFunded$ = rows.reduce((s, r) => s + r.actuals.fundedDollars, 0);
+  const totalFunded  = rows.reduce((s, r) => s + r.actuals.funded, 0);
+
+  const lines = rows.map(r => {
+    const cpFunded = r.actuals.funded > 0 ? fmt(r.actuals.spend / r.actuals.funded) : '—';
+    return `  ${r.date}: spend ${fmt(r.actuals.spend)} | funded$ ${fmt(r.actuals.fundedDollars)} | funded# ${r.actuals.funded} | target_spend ${fmt(r.snapshot.spend)} | target_funded$ ${fmt(r.snapshot.fundedDollars)} | cp_funded ${cpFunded}`;
+  });
+
+  return `\n\nFORECAST (DAILY) TAB — authoritative daily totals, ${rows.length} days (these match what the Pacing tab displays):
+All dates in 2026. Format M/D/26. When asked about any date range, sum the matching rows from this section.
+Dataset totals: spend ${fmt(totalSpend)} | funded$ ${fmt(totalFunded$)} | funded# ${totalFunded}
+${lines.join('\n')}`;
+}
+
 export function buildSheetsContext(daily: SheetRow[]): string {
   if (daily.length === 0) return '';
 

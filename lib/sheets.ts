@@ -106,6 +106,18 @@ function parseFullSheet(rawRows: string[][]): SheetRow[] {
 
   const colMap = buildColMap(channelRow, metricRow);
 
+  // DIAGNOSTIC
+  console.log(`[sheets] total raw rows returned: ${rawRows.length}`);
+  console.log(`[sheets] data rows (after slice(4)): ${dataRows.length}`);
+  console.log('[sheets] col A values for raw rows 5–30 (indices 4–29):');
+  for (let i = 4; i < Math.min(30, rawRows.length); i++) {
+    const raw = rawRows[i]?.[0] ?? '(empty)';
+    const normalized = normalizeDate(raw.trim());
+    const skipped = !normalized || isSkippableDate(normalized);
+    console.log(`  rawRows[${i}] (sheet row ${i + 1}): raw="${raw}" → "${normalized}" skipped=${skipped}`);
+  }
+  // END DIAGNOSTIC
+
   const results: SheetRow[] = [];
   for (const r of dataRows) {
     const date = normalizeDate(r[0]?.trim() ?? '');

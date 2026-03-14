@@ -48,7 +48,7 @@ interface AdRow {
   ctr: number;
 }
 
-type SortKey = keyof AdSetRow | keyof ConceptRollup | keyof AdRow | 'daysRunning' | '';
+type SortKey = keyof AdSetRow | keyof ConceptRollup | keyof AdRow | 'daysRunning' | 'campaignType' | '';
 type SortDir = 'asc' | 'desc';
 type ViewMode = 'adset' | 'concept' | 'ad';
 
@@ -100,17 +100,19 @@ const COL_DEF_W: Record<string, number> = {
   ctr: 100, avgCtr: 100, impressions: 100, clicks: 100,
   funnel: 90, format: 90, adSetCount: 80,
   campaignName: 140, outcome: 150, nextStep: 200, thumbnail: 48,
+  daysRunning: 85, campaignType: 90,
 };
 const COL_MIN_W: Record<string, number> = {
   adSetName: 150, concept: 150, adName: 150, campaignName: 100,
   outcome: 100, nextStep: 120, thumbnail: 48,
+  daysRunning: 70, campaignType: 80,
 };
 const colDefW = (k: string) => COL_DEF_W[k] ?? 120;
 const colMinW = (k: string) => COL_MIN_W[k] ?? 80;
 
-const ADSET_COL_KEYS  = ['thumbnail','adSetName','funnel','format','spend','revenue','purchases','roas','cpa','ctr','outcome','nextStep'] as const;
+const ADSET_COL_KEYS  = ['thumbnail','adSetName','campaignType','funnel','format','spend','revenue','purchases','roas','cpa','ctr','daysRunning','outcome','nextStep'] as const;
 const CONCEPT_COL_KEYS = ['concept','funnel','format','adSetCount','totalSpend','totalRevenue','totalPurchases','roas','cpa','avgCtr','outcome','nextStep'] as const;
-const AD_COL_KEYS     = ['adName','adSetName','campaignName','spend','impressions','clicks','purchases','revenue','roas','ctr'] as const;
+const AD_COL_KEYS     = ['adName','adSetName','campaignName','spend','impressions','clicks','purchases','revenue','roas','ctr','daysRunning'] as const;
 
 export default function TestTracker({ data, thresholds, onThresholdsChange, onDataLoaded }: TestTrackerProps) {
   // ── Toolbar / fetch state ────────────────────────────────────────────────
@@ -147,6 +149,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
   const [filterConceptName, setFilterConceptName] = useState<string>('All');
   const [filterAdName, setFilterAdName] = useState<string>('All');
   const [filterAdCampaign, setFilterAdCampaign] = useState<string>('All');
+  const [filterCampaignType, setFilterCampaignType] = useState<string>('All');
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('spend');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
@@ -232,12 +235,12 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
   const hasActiveFilters =
     filterFunnel !== 'All' || filterFormat !== 'All' || filterOutcome !== 'All' ||
     filterAdSetName !== 'All' || filterCampaign !== 'All' || filterConceptName !== 'All' ||
-    filterAdName !== 'All' || filterAdCampaign !== 'All' || !!search;
+    filterAdName !== 'All' || filterAdCampaign !== 'All' || filterCampaignType !== 'All' || !!search;
 
   const clearFilters = () => {
     setFilterFunnel('All'); setFilterFormat('All'); setFilterOutcome('All');
     setFilterAdSetName('All'); setFilterCampaign('All'); setFilterConceptName('All');
-    setFilterAdName('All'); setFilterAdCampaign('All'); setSearch('');
+    setFilterAdName('All'); setFilterAdCampaign('All'); setFilterCampaignType('All'); setSearch('');
   };
 
   const switchView = (newView: ViewMode) => {
@@ -253,6 +256,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
     if (filterOutcome !== 'All') filtered = filtered.filter(r => r.outcome === filterOutcome);
     if (filterAdSetName !== 'All') filtered = filtered.filter(r => parseAdSetName(r.adSetName) === filterAdSetName);
     if (filterCampaign !== 'All') filtered = filtered.filter(r => r.campaignName === filterCampaign);
+    if (filterCampaignType !== 'All') filtered = filtered.filter(r => detectCampaignType(r.campaignName) === filterCampaignType);
     if (search) {
       const s = search.toLowerCase();
       filtered = filtered.filter(r =>
@@ -260,12 +264,17 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
       );
     }
     return [...filtered].sort((a, b) => {
+      if (sortKey === 'daysRunning') {
+        const da = parseDaysRunning(a.adSetName) ?? -1;
+        const db = parseDaysRunning(b.adSetName) ?? -1;
+        return sortDir === 'desc' ? db - da : da - db;
+      }
       const ak = (a as unknown as Record<string, unknown>)[sortKey as string] ?? 0;
       const bk = (b as unknown as Record<string, unknown>)[sortKey as string] ?? 0;
       const cmp = typeof ak === 'string' ? ak.localeCompare(bk as string) : (ak as number) - (bk as number);
       return sortDir === 'desc' ? -cmp : cmp;
     });
-  }, [liveRows, filterFunnel, filterFormat, filterOutcome, filterAdSetName, filterCampaign, search, sortKey, sortDir]);
+  }, [liveRows, filterFunnel, filterFormat, filterOutcome, filterAdSetName, filterCampaign, filterCampaignType, search, sortKey, sortDir]);
 
   const filteredConcepts = useMemo(() => {
     let filtered = concepts;
@@ -394,6 +403,11 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
       );
     }
     return [...filtered].sort((a, b) => {
+      if (sortKey === 'daysRunning') {
+        const da = parseDaysRunning(a.adName) ?? -1;
+        const db = parseDaysRunning(b.adName) ?? -1;
+        return sortDir === 'desc' ? db - da : da - db;
+      }
       const ak = (a as unknown as Record<string, unknown>)[sortKey as string] ?? 0;
       const bk = (b as unknown as Record<string, unknown>)[sortKey as string] ?? 0;
       const cmp = typeof ak === 'string' ? ak.localeCompare(bk as string) : (ak as number) - (bk as number);
@@ -770,6 +784,8 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
               options={adSetNameOptions} />
             <SearchableSelect label="Campaign" value={filterCampaign} onChange={setFilterCampaign}
               options={campaignOptions} />
+            <FilterSelect label="Type" value={filterCampaignType} onChange={setFilterCampaignType}
+              options={['All', 'Milestone', 'BAU']} />
           </>)}
           {view === 'concept' && (<>
             <FilterSelect label="Format" value={filterFormat} onChange={setFilterFormat}
@@ -861,6 +877,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                     <Th k="revenue" label="Revenue" right viewKey="ad" />
                     <Th k="roas" label="ROAS" right viewKey="ad" />
                     <Th k="ctr" label="CTR" right viewKey="ad" />
+                    <Th k="daysRunning" label="Days" right viewKey="ad" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-800">
@@ -885,6 +902,13 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                       <td className="px-3 py-3 text-right font-mono text-zinc-200">{formatCurrency(row.revenue)}</td>
                       <td className={`px-3 py-3 text-right font-mono font-semibold ${row.roas >= 1.5 ? 'text-green-400' : row.roas > 0 ? 'text-yellow-400' : 'text-zinc-500'}`}>{formatROAS(row.roas)}</td>
                       <td className="px-3 py-3 text-right text-zinc-300">{formatPercent(row.ctr)}</td>
+                      <td className="px-3 py-3 text-right">
+                        {(() => {
+                          const d = parseDaysRunning(row.adName);
+                          if (d === null) return <span className="text-zinc-600 text-xs">—</span>;
+                          return <span className={`text-xs font-mono ${daysColor(d)}`}>{d}d</span>;
+                        })()}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -906,6 +930,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                 <tr>
                   <th className="px-3 py-3 relative">{dh('adset', 'thumbnail')}</th>
                   <Th k="adSetName" label="Ad Set Name" viewKey="adset" />
+                  <Th k="campaignType" label="Type" viewKey="adset" />
                   <Th k="funnel" label="Funnel" viewKey="adset" />
                   <Th k="format" label="Format" viewKey="adset" />
                   <Th k="spend" label="Spend" right viewKey="adset" />
@@ -914,6 +939,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                   <Th k="roas" label="ROAS" right viewKey="adset" />
                   <Th k="cpa" label="CPA" right viewKey="adset" />
                   <Th k="ctr" label="CTR" right viewKey="adset" />
+                  <Th k="daysRunning" label="Days" right viewKey="adset" />
                   <Th k="outcome" label="Outcome" viewKey="adset" />
                   <th className="px-3 py-3 text-left text-xs font-semibold text-zinc-400 uppercase tracking-wide relative">
                     Next Step{dh('adset', 'nextStep')}
@@ -943,6 +969,17 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                       <div className="text-zinc-500 text-[11px] leading-tight truncate mt-0.5">{parseConceptName(row.adSetName)}{row.format !== 'Unknown' ? ` · ${row.format}` : ''}</div>
                     </td>
                     <td className="px-3 py-3">
+                      {(() => {
+                        const ct = detectCampaignType(row.campaignName);
+                        if (!ct) return <span className="text-zinc-600 text-xs">—</span>;
+                        return (
+                          <span className={`text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap ${ct === 'Milestone' ? 'bg-amber-900/50 text-amber-300 border border-amber-700/50' : 'bg-zinc-800 text-zinc-400 border border-zinc-700'}`}>
+                            {ct}
+                          </span>
+                        );
+                      })()}
+                    </td>
+                    <td className="px-3 py-3">
                       <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${row.funnel === 'PRO' ? 'bg-blue-900 text-blue-300' : row.funnel === 'RTG' ? 'bg-purple-900 text-purple-300' : 'bg-zinc-800 text-zinc-400'}`}>
                         {row.funnel}
                       </span>
@@ -958,6 +995,13 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                     <td className={`px-3 py-3 text-right font-mono font-semibold ${roasColor(row.roas, row.funnel, thresholds)}`}>{formatROAS(row.roas)}</td>
                     <td className={`px-3 py-3 text-right font-mono ${cpaColor(row.cpa, row.funnel, thresholds)}`}>{row.cpa > 0 ? formatCurrency(row.cpa) : '—'}</td>
                     <td className="px-3 py-3 text-right text-zinc-300">{formatPercent(row.ctr)}</td>
+                    <td className="px-3 py-3 text-right">
+                      {(() => {
+                        const d = parseDaysRunning(row.adSetName);
+                        if (d === null) return <span className="text-zinc-600 text-xs">—</span>;
+                        return <span className={`text-xs font-mono ${daysColor(d)}`}>{d}d</span>;
+                      })()}
+                    </td>
                     <td className="px-3 py-3">
                       <span className={`text-xs font-medium px-2 py-1 rounded-full whitespace-nowrap ${outcomeColor(row.outcome)}`}>
                         {row.outcome}

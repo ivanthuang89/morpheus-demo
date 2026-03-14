@@ -415,7 +415,7 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
       <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800">
         <div className="flex items-center gap-2">
           <div className="w-2 h-2 rounded-full bg-cyan-400"></div>
-          <span className="text-sm font-semibold text-white">Neo Bot</span>
+          <span className="text-sm font-semibold text-white">Agents</span>
           <span className="text-xs text-zinc-500">claude-sonnet-4</span>
         </div>
         <div className="flex items-center gap-3">

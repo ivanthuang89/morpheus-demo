@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { AppData, ThresholdSettings, DEFAULT_THRESHOLDS } from '@/lib/types';
 import { AD_ACCOUNTS } from '@/lib/accounts';
-import { StoredDoc, getDocs, saveDocs, getKeyDates, saveKeyDates, KeyDates, getClientContext } from '@/lib/clientDocs';
+import { StoredDoc, getDocs, saveDocs, getKeyDates, saveKeyDates, KeyDates, getClientContext, getLearnings } from '@/lib/clientDocs';
 
 function renderMd(text: string): string {
   return text
@@ -16,9 +16,12 @@ function renderMd(text: string): string {
 interface ClientHubProps {
   data: AppData;
   thresholds?: ThresholdSettings;
+  dateRange?: string;
+  customStart?: string;
+  customEnd?: string;
 }
 
-export default function ClientHub({ data, thresholds = DEFAULT_THRESHOLDS }: ClientHubProps) {
+export default function ClientHub({ data, thresholds = DEFAULT_THRESHOLDS, dateRange = 'last_30d', customStart = '', customEnd = '' }: ClientHubProps) {
   const [selectedAccountId, setSelectedAccountId] = useState(
     data.accountId ?? AD_ACCOUNTS[0].id
   );
@@ -62,19 +65,13 @@ export default function ClientHub({ data, thresholds = DEFAULT_THRESHOLDS }: Cli
     setReportLoading(true);
     reportAbortRef.current = new AbortController();
 
-    const sorted = [...data.current].sort((a, b) => b.spend - a.spend);
-    const dataBlock = sorted.map(r =>
-      `${r.adSetName} (${r.campaignName}): spend $${r.spend.toFixed(0)}, revenue $${r.revenue.toFixed(0)}, ROAS ${(r.roas * 100).toFixed(0)}%, ${r.purchases} purchases, CPA ${r.cpa > 0 ? '$' + r.cpa.toFixed(0) : 'N/A'}, outcome: ${r.outcome}`
-    ).join('\n');
+    // Build saved learnings as string array from localStorage
+    const rawLearnings = getLearnings(selectedAccountId);
+    const savedLearnings: string[] = rawLearnings.map(l => `[${l.agentName} — ${new Date(l.timestamp).toLocaleDateString()}] ${l.text}`);
 
-    const accountLine = data.accountName ? ` for ${data.accountName}` : '';
-    const dateLine = data.dateLabel ? ` over ${data.dateLabel}` : '';
-
-    const systemPrompt =
-      `You are a professional digital marketing strategist preparing a performance report for a client. Write a structured, client-facing narrative designed to be copy-pasted into a client email or deck. Professional but accessible tone. Specific numbers throughout. Formatting rules without exception: zero asterisks anywhere, no bullet points, no bold text, no dashes, no markdown of any kind. Write in clean prose paragraphs. No preamble, no sign-off phrases. Structure the report as four paragraphs in this exact order: (1) Opening summary — 2-3 sentences covering overall period performance with total spend, ROAS, and top-level result. (2) What is working — highlight the 2-3 best-performing ad sets by name with their numbers, explain why they are succeeding. (3) What needs attention — call out 1-3 underperformers with specific numbers, be direct but constructive. (4) Recommended next steps — 2-3 clear actions for the coming period. Start directly with the opening summary, no title or header.`;
-
-    const userPrompt =
-      `Write a client performance report${accountLine}${dateLine}. Use real ad set names and exact numbers from the data below.\n\nData:\n${dataBlock}`;
+    // Determine startDate / endDate for the API call
+    const startDate = dateRange === 'custom' ? customStart : '';
+    const endDate   = dateRange === 'custom' ? customEnd   : '';
 
     try {
       const res = await fetch('/api/analyze', {
@@ -84,14 +81,16 @@ export default function ClientHub({ data, thresholds = DEFAULT_THRESHOLDS }: Cli
         body: JSON.stringify({
           adSets: data.current,
           thresholds,
-          systemPrompt,
+          reportMode: true,
+          dateRange,
+          startDate,
+          endDate,
+          accountName: data.accountName ?? '',
           clientContext: getClientContext(selectedAccountId),
           accountId: selectedAccountId,
-          accountName: data.accountName,
           dateLabel: data.dateLabel,
           keyDates: getKeyDates(selectedAccountId),
-
-          messages: [{ role: 'user', content: userPrompt }],
+          savedLearnings,
         }),
       });
       if (!res.ok) {
@@ -334,11 +333,17 @@ export default function ClientHub({ data, thresholds = DEFAULT_THRESHOLDS }: Cli
               <span className="w-1.5 h-1.5 bg-violet-400 rounded-full"></span>
               Client Report
             </span>
-            {data.current.length > 0 && (
-              <p className="text-xs text-zinc-500 mt-0.5 ml-3">
-                {data.current.length} ad sets{data.accountName ? ` · ${data.accountName}` : ''}{data.dateLabel ? ` · ${data.dateLabel}` : ''}
-              </p>
-            )}
+            {data.current.length > 0 && (() => {
+              const dateLabel = dateRange === 'last_7d' ? 'Last 7 Days'
+                : dateRange === 'last_14d' ? 'Last 14 Days'
+                : dateRange === 'custom' && customStart && customEnd ? `${customStart} to ${customEnd}`
+                : 'Last 30 Days';
+              return (
+                <p className="text-xs text-zinc-500 mt-0.5 ml-3">
+                  {data.accountName ? `${data.accountName} · ` : ''}{dateLabel}
+                </p>
+              );
+            })()}
           </div>
           <div className="flex items-center gap-2">
             {reportText && !reportLoading && (

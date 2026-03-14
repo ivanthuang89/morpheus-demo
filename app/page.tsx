@@ -42,7 +42,7 @@ const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
   },
   {
     id: 'ivanbot',
-    label: 'Neo Bot',
+    label: 'Agents',
     icon: <Bot className="w-4 h-4" />,
   },
   {
@@ -259,6 +259,9 @@ export default function Home() {
           <ClientHub
             data={appData}
             thresholds={thresholds}
+            dateRange={dateRange}
+            customStart={customStart}
+            customEnd={customEnd}
           />
         )}
       </main>

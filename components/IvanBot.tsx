@@ -312,8 +312,8 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
   };
 
   const sendMessage = useCallback(async (text: string) => {
-    console.log('[sendMessage] text:', text.trim(), 'streaming:', streaming, 'rows:', rows.length);
-    if (!text.trim() || streaming || rows.length === 0) return;
+    console.log('[sendMessage] rows:', rows.length, 'text:', text.trim());
+    if (!text.trim() || streaming) return;
     console.log('[sendMessage] sending request...');
 
     const userMessage: Message = { role: 'user', content: text.trim() };

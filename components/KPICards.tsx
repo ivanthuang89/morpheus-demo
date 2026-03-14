@@ -1,7 +1,7 @@
 'use client';
 
 import { KPISummary } from '@/lib/types';
-import { formatCurrencyFull, formatROAS, formatPercent } from '@/lib/utils';
+import { formatCurrencyFull, formatROAS } from '@/lib/utils';
 
 interface KPICardsProps {
   current: KPISummary;
@@ -73,40 +73,6 @@ export default function KPICards({ current, previous, priorLabel }: KPICardsProp
       icon: '🛒',
       accent: 'border-l-purple-600',
     },
-    {
-      label: 'Avg CPA',
-      value: current.avgCpa > 0 ? formatCurrencyFull(current.avgCpa) : '—',
-      prev: previous?.avgCpa,
-      curr: current.avgCpa,
-      icon: '🎯',
-      accent: 'border-l-orange-600',
-      invert: true,
-    },
-    {
-      label: 'Avg CTR',
-      value: formatPercent(current.avgCtr),
-      prev: previous?.avgCtr,
-      curr: current.avgCtr,
-      icon: '👆',
-      accent: 'border-l-cyan-600',
-    },
-    {
-      label: 'Winners',
-      value: current.winners.toString(),
-      prev: previous?.winners,
-      curr: current.winners,
-      icon: '🏆',
-      accent: 'border-l-green-500',
-    },
-    {
-      label: 'Losers',
-      value: current.losers.toString(),
-      prev: previous?.losers,
-      curr: current.losers,
-      icon: '📉',
-      accent: 'border-l-red-600',
-      invert: true,
-    },
   ];
 
   return (
@@ -130,7 +96,6 @@ export default function KPICards({ current, previous, priorLabel }: KPICardsProp
                   curr={card.curr}
                   prev={card.prev}
                   neutral={card.neutral}
-                  invert={card.invert}
                 />
               )}
               <span className="text-sm font-semibold text-white tabular-nums">{card.value}</span>

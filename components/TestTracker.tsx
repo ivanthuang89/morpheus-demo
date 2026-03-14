@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
-import { AdSetRow, OutcomeType, ThresholdSettings, AppData, ConceptRollup, DateRange } from '@/lib/types';
-import { computeKPIs, computeOutcome, computeNextStep, rollupConcepts, outcomeColor, roasColor, cpaColor, formatCurrency, formatROAS, formatPercent, detectFormat } from '@/lib/utils';
+import { AdSetRow, OutcomeType, ThresholdSettings, AppData, DateRange } from '@/lib/types';
+import { computeKPIs, computeOutcome, computeNextStep, outcomeColor, roasColor, cpaColor, formatCurrency, formatROAS, formatPercent, detectFormat } from '@/lib/utils';
 import { parseAPIResponse, parseAdName, parseAdSetName, parseConceptName } from '@/lib/parseData';
 import { AD_ACCOUNTS } from '@/lib/accounts';
 import { getKeyDates } from '@/lib/clientDocs';
@@ -48,20 +48,9 @@ interface AdRow {
   ctr: number;
 }
 
-type SortKey = keyof AdSetRow | keyof ConceptRollup | keyof AdRow | 'campaignType' | '';
+type SortKey = keyof AdSetRow | keyof AdRow | '';
 type SortDir = 'asc' | 'desc';
-type ViewMode = 'adset' | 'concept' | 'ad';
-
-// ── Campaign type (Milestone vs BAU) ──────────────────────────────────────────
-type CampaignType = 'Milestone' | 'BAU' | null;
-function detectCampaignType(campaignName: string): CampaignType {
-  if (!campaignName) return null;
-  const n = campaignName.toUpperCase();
-  if (n.includes('BAU')) return 'BAU';
-  if (n.includes('MILESTONE') || n.includes('SPI') || n.includes('BONUSSHARES') ||
-      n.includes('CLOSING') || n.includes('PERKS')) return 'Milestone';
-  return null;
-}
+type ViewMode = 'adset' | 'ad';
 
 const OUTCOME_OPTIONS: OutcomeType[] = [
   'PRO Winner',
@@ -73,22 +62,21 @@ const OUTCOME_OPTIONS: OutcomeType[] = [
 
 // ── Column resize configuration ────────────────────────────────────────────────
 const COL_DEF_W: Record<string, number> = {
-  adSetName: 280, concept: 280, adName: 280,
-  spend: 100, revenue: 100, totalSpend: 100, totalRevenue: 100,
-  purchases: 100, totalPurchases: 100, roas: 100, cpa: 100,
-  ctr: 100, avgCtr: 100, impressions: 100, clicks: 100,
-  funnel: 90, format: 90, adSetCount: 80,
-  campaignName: 140, status: 220, campaignType: 90,
+  adSetName: 280, adName: 280,
+  spend: 100, revenue: 100,
+  purchases: 100, roas: 100, cpa: 100,
+  ctr: 100, impressions: 100, clicks: 100,
+  funnel: 90, format: 90,
+  campaignName: 140, status: 220,
 };
 const COL_MIN_W: Record<string, number> = {
-  adSetName: 150, concept: 150, adName: 150, campaignName: 100,
-  status: 120, campaignType: 80,
+  adSetName: 150, adName: 150, campaignName: 100,
+  status: 120,
 };
 const colDefW = (k: string) => COL_DEF_W[k] ?? 120;
 const colMinW = (k: string) => COL_MIN_W[k] ?? 80;
 
-const ADSET_COL_KEYS  = ['adSetName','campaignType','funnel','format','spend','revenue','purchases','roas','cpa','ctr','status'] as const;
-const CONCEPT_COL_KEYS = ['concept','funnel','format','totalSpend','totalRevenue','totalPurchases','roas','cpa','avgCtr','status'] as const;
+const ADSET_COL_KEYS  = ['adSetName','funnel','format','spend','revenue','purchases','roas','cpa','ctr','status'] as const;
 const AD_COL_KEYS     = ['adName','adSetName','campaignName','spend','impressions','clicks','purchases','revenue','roas','ctr'] as const;
 
 export default function TestTracker({ data, thresholds, onThresholdsChange, onDataLoaded }: TestTrackerProps) {
@@ -123,10 +111,8 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
   const [filterOutcome, setFilterOutcome] = useState<string>('All');
   const [filterAdSetName, setFilterAdSetName] = useState<string>('All');
   const [filterCampaign, setFilterCampaign] = useState<string>('All');
-  const [filterConceptName, setFilterConceptName] = useState<string>('All');
   const [filterAdName, setFilterAdName] = useState<string>('All');
   const [filterAdCampaign, setFilterAdCampaign] = useState<string>('All');
-  const [filterCampaignType, setFilterCampaignType] = useState<string>('All');
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('spend');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
@@ -144,7 +130,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
 
   useEffect(() => {
     const saved: Record<string, Record<string, number>> = {};
-    for (const v of ['adset', 'concept', 'ad']) {
+    for (const v of ['adset', 'ad']) {
       try { const r = localStorage.getItem(`columnWidths:${v}`); if (r) saved[v] = JSON.parse(r); } catch { /* ignore */ }
     }
     if (Object.keys(saved).length) { colWidthsRef.current = saved; setColWidths(saved); }
@@ -210,15 +196,11 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
   const currentKPIs = useMemo(() => computeKPIs(liveRows), [liveRows]);
   const previousKPIs = useMemo(() => (prevRows ? computeKPIs(prevRows) : undefined), [prevRows]);
 
-  const concepts = useMemo(() => rollupConcepts(liveRows, thresholds), [liveRows, thresholds]);
-
   // ── Dynamic filter options ────────────────────────────────────────────────
   const adSetNameOptions = useMemo(() =>
     ['All', ...Array.from(new Set(liveRows.map(r => parseAdSetName(r.adSetName)))).sort()], [liveRows]);
   const campaignOptions = useMemo(() =>
     ['All', ...Array.from(new Set(liveRows.map(r => r.campaignName).filter(Boolean))).sort()], [liveRows]);
-  const conceptNameOptions = useMemo(() =>
-    ['All', ...Array.from(new Set(concepts.map(c => c.concept))).sort()], [concepts]);
   const adNameOptions = useMemo(() =>
     ['All', ...Array.from(new Set(adRows.map(r => parseAdName(r.adName)).filter(Boolean))).sort()], [adRows]);
   const adCampaignOptions = useMemo(() =>
@@ -226,13 +208,13 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
 
   const hasActiveFilters =
     filterFunnel !== 'All' || filterFormat !== 'All' || filterOutcome !== 'All' ||
-    filterAdSetName !== 'All' || filterCampaign !== 'All' || filterConceptName !== 'All' ||
-    filterAdName !== 'All' || filterAdCampaign !== 'All' || filterCampaignType !== 'All' || !!search;
+    filterAdSetName !== 'All' || filterCampaign !== 'All' ||
+    filterAdName !== 'All' || filterAdCampaign !== 'All' || !!search;
 
   const clearFilters = () => {
     setFilterFunnel('All'); setFilterFormat('All'); setFilterOutcome('All');
-    setFilterAdSetName('All'); setFilterCampaign('All'); setFilterConceptName('All');
-    setFilterAdName('All'); setFilterAdCampaign('All'); setFilterCampaignType('All'); setSearch('');
+    setFilterAdSetName('All'); setFilterCampaign('All');
+    setFilterAdName('All'); setFilterAdCampaign('All'); setSearch('');
   };
 
   const switchView = (newView: ViewMode) => {
@@ -248,7 +230,6 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
     if (filterOutcome !== 'All') filtered = filtered.filter(r => r.outcome === filterOutcome);
     if (filterAdSetName !== 'All') filtered = filtered.filter(r => parseAdSetName(r.adSetName) === filterAdSetName);
     if (filterCampaign !== 'All') filtered = filtered.filter(r => r.campaignName === filterCampaign);
-    if (filterCampaignType !== 'All') filtered = filtered.filter(r => detectCampaignType(r.campaignName) === filterCampaignType);
     if (search) {
       const s = search.toLowerCase();
       filtered = filtered.filter(r =>
@@ -261,24 +242,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
       const cmp = typeof ak === 'string' ? ak.localeCompare(bk as string) : (ak as number) - (bk as number);
       return sortDir === 'desc' ? -cmp : cmp;
     });
-  }, [liveRows, filterFunnel, filterFormat, filterOutcome, filterAdSetName, filterCampaign, filterCampaignType, search, sortKey, sortDir]);
-
-  const filteredConcepts = useMemo(() => {
-    let filtered = concepts;
-    if (filterFormat !== 'All') filtered = filtered.filter(r => r.format === filterFormat);
-    if (filterOutcome !== 'All') filtered = filtered.filter(r => r.outcome === filterOutcome);
-    if (filterConceptName !== 'All') filtered = filtered.filter(r => r.concept === filterConceptName);
-    if (search) {
-      const s = search.toLowerCase();
-      filtered = filtered.filter(r => r.concept.toLowerCase().includes(s));
-    }
-    return [...filtered].sort((a, b) => {
-      const ak = (a as unknown as Record<string, unknown>)[sortKey as string] ?? 0;
-      const bk = (b as unknown as Record<string, unknown>)[sortKey as string] ?? 0;
-      const cmp = typeof ak === 'string' ? ak.localeCompare(bk as string) : (ak as number) - (bk as number);
-      return sortDir === 'desc' ? -cmp : cmp;
-    });
-  }, [concepts, filterFormat, filterOutcome, filterConceptName, search, sortKey, sortDir]);
+  }, [liveRows, filterFunnel, filterFormat, filterOutcome, filterAdSetName, filterCampaign, search, sortKey, sortDir]);
 
   const fetchAdView = useCallback(async (preset: string) => {
     setAdViewLoading(true);
@@ -404,7 +368,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
     const accountName = slugify(AD_ACCOUNTS.find(a => a.id === selectedAccountId)?.name ?? selectedAccountId);
     const rangePart = dateRange.type === 'custom' ? `${customStart}_${customEnd}` : dateRange.type.replace('last_', '');
     const datePart = new Date().toISOString().slice(0, 10);
-    const viewLabel = view === 'adset' ? 'adset' : view === 'concept' ? 'concept' : 'ad';
+    const viewLabel = view === 'adset' ? 'adset' : 'ad';
     const baseName = `morpheus_${accountName}_${rangePart}_${viewLabel}_${datePart}`;
 
     let headers: string[];
@@ -418,15 +382,6 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
         r.purchases, r.cpa > 0 ? parseFloat(r.cpa.toFixed(2)) : 0,
         parseFloat((r.ctr * 100).toFixed(4)),
         r.outcome, r.nextStep,
-      ]);
-    } else if (view === 'concept') {
-      headers = ['Concept', 'Funnel', 'Format', '# Ad Sets', 'Spend', 'Revenue', 'ROAS %', 'Purchases', 'CPA', 'Avg CTR %', 'Outcome', 'Next Step'];
-      rowData = filteredConcepts.map(c => [
-        c.concept, c.funnel, c.format, c.adSetCount,
-        c.totalSpend, c.totalRevenue, parseFloat((c.roas * 100).toFixed(0)),
-        c.totalPurchases, c.cpa > 0 ? parseFloat(c.cpa.toFixed(2)) : 0,
-        parseFloat((c.avgCtr * 100).toFixed(4)),
-        c.outcome, c.nextStep,
       ]);
     } else {
       headers = ['Ad Name', 'Ad Set', 'Campaign', 'Spend', 'Impressions', 'Clicks', 'Purchases', 'Revenue', 'ROAS %', 'CTR %'];
@@ -448,7 +403,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
       XLSX.utils.book_append_sheet(wb, ws, viewLabel);
       XLSX.writeFile(wb, `${baseName}.xlsx`);
     }
-  }, [view, filteredRows, filteredConcepts, filteredAdRows, selectedAccountId, dateRange, customStart, customEnd]);
+  }, [view, filteredRows, filteredAdRows, selectedAccountId, dateRange, customStart, customEnd]);
 
   const handleSort = (key: SortKey) => {
     if (sortKey === key) setSortDir(d => d === 'asc' ? 'desc' : 'asc');
@@ -691,8 +646,6 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
 
   const currentTableWidth = view === 'adset'
     ? tableW('adset', ADSET_COL_KEYS)
-    : view === 'concept'
-    ? tableW('concept', CONCEPT_COL_KEYS)
     : tableW('ad', AD_COL_KEYS);
 
   return (
@@ -714,12 +667,6 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
               className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${view === 'adset' ? 'bg-zinc-600 text-white' : 'text-zinc-400 hover:text-white'}`}
             >
               Ad Set View
-            </button>
-            <button
-              onClick={() => switchView('concept')}
-              className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${view === 'concept' ? 'bg-zinc-600 text-white' : 'text-zinc-400 hover:text-white'}`}
-            >
-              Concept Rollup
             </button>
             <button
               onClick={() => switchView('ad')}
@@ -772,16 +719,6 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
               options={adSetNameOptions} />
             <SearchableSelect label="Campaign" value={filterCampaign} onChange={setFilterCampaign}
               options={campaignOptions} />
-            <FilterSelect label="Type" value={filterCampaignType} onChange={setFilterCampaignType}
-              options={['All', 'Milestone', 'BAU']} />
-          </>)}
-          {view === 'concept' && (<>
-            <FilterSelect label="Format" value={filterFormat} onChange={setFilterFormat}
-              options={['All', 'Video', 'Static', 'Mixed', 'Unknown']} />
-            <FilterSelect label="Outcome" value={filterOutcome} onChange={setFilterOutcome}
-              options={['All', ...OUTCOME_OPTIONS]} />
-            <SearchableSelect label="Concept" value={filterConceptName} onChange={setFilterConceptName}
-              options={conceptNameOptions} />
           </>)}
           {view === 'ad' && (<>
             <SearchableSelect label="Ad Name" value={filterAdName} onChange={setFilterAdName}
@@ -795,7 +732,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
           <div className="text-xs text-zinc-500">
             {view === 'ad'
               ? (adViewLoading ? 'Loading ads…' : `Showing ${filteredAdRows.length} / ${adRows.length} ads`)
-              : `Showing ${view === 'adset' ? filteredRows.length : filteredConcepts.length} / ${view === 'adset' ? liveRows.length : concepts.length} ${view === 'adset' ? 'ad sets' : 'concepts'}`}
+              : `Showing ${filteredRows.length} / ${liveRows.length} ad sets`}
           </div>
           <div className="flex items-center gap-3">
             {hasCustomWidths(view) && (
@@ -898,7 +835,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                 </tbody>
               </table>
             )
-          ) : view === 'adset' ? (
+          ) : (
             filteredRows.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-16 text-zinc-500 gap-3">
                 <svg className="w-10 h-10 opacity-30" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -913,7 +850,6 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
               <thead className="bg-zinc-800/50 border-b border-zinc-700">
                 <tr>
                   <Th k="adSetName" label="Ad Set Name" viewKey="adset" />
-                  <Th k="campaignType" label="Type" viewKey="adset" />
                   <Th k="funnel" label="Funnel" viewKey="adset" />
                   <Th k="format" label="Format" center viewKey="adset" />
                   <Th k="spend" label="Spend" center viewKey="adset" />
@@ -933,17 +869,6 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                     <td className="px-3 py-3 overflow-hidden">
                       <div className="text-white font-medium text-xs leading-tight truncate" title={row.adSetName}>{parseAdSetName(row.adSetName)}</div>
                       <div className="text-zinc-500 text-[11px] leading-tight truncate mt-0.5">{parseConceptName(row.adSetName)}{row.format !== 'Unknown' ? ` · ${row.format}` : ''}</div>
-                    </td>
-                    <td className="px-3 py-3">
-                      {(() => {
-                        const ct = detectCampaignType(row.campaignName);
-                        if (!ct) return <span className="text-zinc-600 text-xs">—</span>;
-                        return (
-                          <span className={`text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap ${ct === 'Milestone' ? 'bg-amber-900/50 text-amber-300 border border-amber-700/50' : 'bg-zinc-800 text-zinc-400 border border-zinc-700'}`}>
-                            {ct}
-                          </span>
-                        );
-                      })()}
                     </td>
                     <td className="px-3 py-3">
                       <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${row.funnel === 'PRO' ? 'bg-blue-900 text-blue-300' : row.funnel === 'RTG' ? 'bg-purple-900 text-purple-300' : 'bg-zinc-800 text-zinc-400'}`}>
@@ -966,68 +891,6 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                         {row.outcome}
                       </span>
                       {row.nextStep && <div className="text-zinc-500 text-[11px] leading-tight truncate mt-1" title={row.nextStep}>{row.nextStep}</div>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            )
-          ) : (
-            filteredConcepts.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-16 text-zinc-500 gap-3">
-                <svg className="w-10 h-10 opacity-30" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-                <p className="text-sm font-medium">No concepts match your filters</p>
-                <p className="text-xs">Try adjusting the search or filter options.</p>
-              </div>
-            ) : (
-            <table style={{ tableLayout: 'fixed', width: `${tableW('concept', CONCEPT_COL_KEYS)}px` }} className="text-sm animate-fade-in">
-              {colgroupEl('concept', CONCEPT_COL_KEYS)}
-              <thead className="bg-zinc-800/50 border-b border-zinc-700">
-                <tr>
-                  <Th k="concept" label="Concept" viewKey="concept" />
-                  <Th k="funnel" label="Funnel" viewKey="concept" />
-                  <Th k="format" label="Format" center viewKey="concept" />
-                  <Th k="totalSpend" label="Spend" center viewKey="concept" />
-                  <Th k="totalRevenue" label="Revenue" center viewKey="concept" />
-                  <Th k="totalPurchases" label="Purch." center viewKey="concept" />
-                  <Th k="roas" label="ROAS" center viewKey="concept" />
-                  <Th k="cpa" label="CPA" center viewKey="concept" />
-                  <Th k="avgCtr" label="CTR" center viewKey="concept" />
-                  <th className="px-3 py-3 text-left text-xs font-semibold text-zinc-400 uppercase tracking-wide relative">
-                    Status{dh('concept', 'status')}
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-800">
-                {filteredConcepts.map((c, i) => (
-                  <tr key={i} className="hover:bg-zinc-800/40 transition-colors">
-                    <td className="px-3 py-3 overflow-hidden">
-                      <div className="text-white font-medium text-xs leading-tight truncate" title={c.concept}>{c.concept}</div>
-                      {c.format !== 'Unknown' && <div className="text-zinc-500 text-[11px] leading-tight truncate mt-0.5">{c.format}</div>}
-                    </td>
-                    <td className="px-3 py-3">
-                      <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${c.funnel === 'PRO' ? 'bg-blue-900 text-blue-300' : c.funnel === 'RTG' ? 'bg-purple-900 text-purple-300' : 'bg-zinc-800 text-zinc-400'}`}>
-                        {c.funnel}
-                      </span>
-                    </td>
-                    <td className="px-3 py-3 text-center">
-                      <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${c.format === 'Video' ? 'bg-orange-900 text-orange-300' : c.format === 'Static' ? 'bg-teal-900 text-teal-300' : c.format === 'Mixed' ? 'bg-violet-900 text-violet-300' : 'bg-zinc-800 text-zinc-400'}`}>
-                        {c.format}
-                      </span>
-                    </td>
-                    <td className="px-3 py-3 text-center font-mono text-zinc-200">{formatCurrency(c.totalSpend)}</td>
-                    <td className="px-3 py-3 text-center font-mono text-zinc-200">{formatCurrency(c.totalRevenue)}</td>
-                    <td className="px-3 py-3 text-center text-zinc-200">{c.totalPurchases}</td>
-                    <td className={`px-3 py-3 text-center font-mono font-semibold ${roasColor(c.roas, c.funnel, thresholds)}`}>{formatROAS(c.roas)}</td>
-                    <td className={`px-3 py-3 text-center font-mono ${cpaColor(c.cpa, c.funnel, thresholds)}`}>{c.cpa > 0 ? formatCurrency(c.cpa) : '—'}</td>
-                    <td className="px-3 py-3 text-center text-zinc-300">{formatPercent(c.avgCtr)}</td>
-                    <td className="px-3 py-3 overflow-hidden">
-                      <span className={`text-xs font-medium px-2 py-1 rounded-full whitespace-nowrap ${outcomeColor(c.outcome)}`}>
-                        {c.outcome}
-                      </span>
-                      {c.nextStep && <div className="text-zinc-500 text-[11px] leading-tight truncate mt-1">{c.nextStep}</div>}
                     </td>
                   </tr>
                 ))}

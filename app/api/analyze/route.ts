@@ -4,8 +4,6 @@ import { AD_ACCOUNTS, KeyDates } from '@/lib/accounts';
 import { parseAdSetName } from '@/lib/parseData';
 import { fetchSheetsData, buildSheetsContext, buildForecastContext, SheetRow } from '@/lib/sheets';
 
-const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-
 // Audience segment patterns to extract from ad set names
 const AUDIENCE_PATTERNS: { label: string; pattern: RegExp }[] = [
   { label: 'LLA 1%',          pattern: /LLA\s*1%/i },
@@ -135,6 +133,8 @@ export async function POST(req: NextRequest) {
       headers: { 'Content-Type': 'application/json' },
     });
   }
+
+  const client = new Anthropic({ apiKey });
 
   try {
     const {

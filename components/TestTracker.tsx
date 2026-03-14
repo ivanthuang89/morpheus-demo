@@ -5,7 +5,6 @@ import { AdSetRow, OutcomeType, ThresholdSettings, AppData, DateRange } from '@/
 import { computeKPIs, computeOutcome, computeNextStep, outcomeColor, roasColor, cpaColor, formatCurrency, formatROAS, formatPercent, detectFormat } from '@/lib/utils';
 import { parseAPIResponse, parseAdName, parseAdSetName, parseConceptName } from '@/lib/parseData';
 import { AD_ACCOUNTS } from '@/lib/accounts';
-import { getKeyDates } from '@/lib/clientDocs';
 
 // ── Export helpers ─────────────────────────────────────────────────────────────
 
@@ -33,6 +32,7 @@ interface TestTrackerProps {
   thresholds: ThresholdSettings;
   onThresholdsChange: (t: ThresholdSettings) => void;
   onDataLoaded: (data: AppData) => void;
+  onAccountChange?: (accountId: string) => void;
   dateRange?: string;
   customStart?: string;
   customEnd?: string;
@@ -83,7 +83,7 @@ const colMinW = (k: string) => COL_MIN_W[k] ?? 80;
 const ADSET_COL_KEYS  = ['adSetName','funnel','format','spend','revenue','purchases','roas','cpa','ctr','status'] as const;
 const AD_COL_KEYS     = ['adName','adSetName','campaignName','spend','impressions','clicks','purchases','revenue','roas','ctr'] as const;
 
-export default function TestTracker({ data, thresholds, onThresholdsChange, onDataLoaded, dateRange: globalDateRange, customStart: globalCustomStart, customEnd: globalCustomEnd, fetchKey }: TestTrackerProps) {
+export default function TestTracker({ data, thresholds, onThresholdsChange, onDataLoaded, onAccountChange, dateRange: globalDateRange, customStart: globalCustomStart, customEnd: globalCustomEnd, fetchKey }: TestTrackerProps) {
   // ── Toolbar / fetch state ────────────────────────────────────────────────
   const [selectedAccountId, setSelectedAccountId] = useState(data.accountId ?? AD_ACCOUNTS[0].id);
   const [dateRange, setDateRange] = useState<DateRange>({ type: (globalDateRange ?? 'last_30d') as DateRange['type'] });
@@ -339,6 +339,9 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
     }
   }, [thresholds, onDataLoaded, showToast]);
 
+  // Notify parent when account changes (for nav bar countdown)
+  useEffect(() => { onAccountChange?.(selectedAccountId); }, [selectedAccountId]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Sync global date range into local state when it changes from parent
   useEffect(() => {
     if (globalDateRange) {
@@ -493,44 +496,6 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
         >
           {AD_ACCOUNTS.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
         </select>
-
-        {/* Key date countdown */}
-        {(() => {
-          const kd = getKeyDates(selectedAccountId);
-          const entries: { label: string; value: string }[] = [
-            { label: 'Period 1', value: kd.period1 },
-            { label: 'Period 2', value: kd.period2 },
-            { label: 'Period 3', value: kd.period3 },
-            { label: 'End Date', value: kd.endDate },
-          ];
-          const today = new Date(); today.setHours(0, 0, 0, 0);
-          const hasAny = entries.some(e => e.value);
-          if (!hasAny) return null;
-          const upcoming = entries.find(e => {
-            if (!e.value) return false;
-            const d = new Date(e.value + 'T00:00:00');
-            return d.getTime() >= today.getTime();
-          });
-          if (!upcoming) {
-            return (
-              <span className="flex items-center gap-1.5 text-xs text-zinc-500 bg-zinc-800 border border-zinc-700 rounded-full px-3 py-1">
-                ⏱ Closed
-              </span>
-            );
-          }
-          const close = new Date(upcoming.value + 'T00:00:00');
-          const days = Math.ceil((close.getTime() - today.getTime()) / 86400000);
-          const color = days <= 3
-            ? 'text-red-300 bg-red-950/50 border-red-700'
-            : days <= 7
-            ? 'text-amber-300 bg-amber-950/50 border-amber-700'
-            : 'text-cyan-300 bg-cyan-950/50 border-cyan-700';
-          return (
-            <span className={`flex items-center gap-1.5 text-xs font-medium border rounded-full px-3 py-1 ${color}`}>
-              ⏱ {upcoming.label} — {days}d
-            </span>
-          );
-        })()}
 
         {/* Spacer */}
         <div className="flex-1" />

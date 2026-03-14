@@ -5,6 +5,7 @@ import Image from 'next/image';
 import { Bot, BookOpen } from 'lucide-react';
 import { AppData, ThresholdSettings, DEFAULT_THRESHOLDS } from '@/lib/types';
 import { SheetRow } from '@/lib/sheets';
+import { getKeyDates } from '@/lib/clientDocs';
 import TestTracker from '@/components/TestTracker';
 import IvanBot from '@/components/IvanBot';
 import ClientHub from '@/components/ClientHub';
@@ -115,10 +116,42 @@ function DateRangeSelectorGlobal({
   );
 }
 
+function KeyDateCountdown({ accountId }: { accountId: string }) {
+  const kd = getKeyDates(accountId);
+  const entries = [
+    { label: 'Period 1', value: kd.period1 },
+    { label: 'Period 2', value: kd.period2 },
+    { label: 'Period 3', value: kd.period3 },
+    { label: 'End Date', value: kd.endDate },
+  ];
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  if (!entries.some(e => e.value)) return null;
+  const upcoming = entries.find(e => e.value && new Date(e.value + 'T00:00:00').getTime() >= today.getTime());
+  if (!upcoming) {
+    return (
+      <span className="flex items-center gap-1.5 text-xs text-zinc-500 bg-zinc-800 border border-zinc-700 rounded-full px-3 py-1">
+        ⏱ Closed
+      </span>
+    );
+  }
+  const days = Math.ceil((new Date(upcoming.value + 'T00:00:00').getTime() - today.getTime()) / 86400000);
+  const color = days <= 3 ? 'text-red-300 bg-red-950/50 border-red-700'
+    : days <= 7 ? 'text-amber-300 bg-amber-950/50 border-amber-700'
+    : 'text-cyan-300 bg-cyan-950/50 border-cyan-700';
+  return (
+    <span className={`flex items-center gap-1.5 text-xs font-medium border rounded-full px-3 py-1 ${color}`}>
+      ⏱ {upcoming.label} — {days}d
+    </span>
+  );
+}
+
 export default function Home() {
   const [activeTab, setActiveTab] = useState<Tab>('tracker');
   const [appData, setAppData] = useState<AppData>({ current: [] });
   const [thresholds, setThresholds] = useState<ThresholdSettings>(DEFAULT_THRESHOLDS);
+
+  // ── Selected account (for key date countdown) ─────────────────────────────
+  const [selectedAccountId, setSelectedAccountId] = useState<string>('');
 
   // ── Global date range state ────────────────────────────────────────────────
   const [dateRange, setDateRange] = useState<string>('last_30d');
@@ -210,8 +243,9 @@ export default function Home() {
                 </button>
               ))}
             </nav>
-            {/* Global date range selector + alerts */}
+            {/* Global date range selector + key date + alerts */}
             <div className="py-2 flex items-center gap-2">
+              {selectedAccountId && <KeyDateCountdown accountId={selectedAccountId} />}
               <DateRangeSelectorGlobal
                 dateRange={dateRange}
                 customStart={customStart}
@@ -241,6 +275,7 @@ export default function Home() {
             thresholds={thresholds}
             onThresholdsChange={setThresholds}
             onDataLoaded={setAppData}
+            onAccountChange={setSelectedAccountId}
             dateRange={dateRange}
             customStart={customStart}
             customEnd={customEnd}

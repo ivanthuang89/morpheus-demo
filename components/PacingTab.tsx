@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState, useRef, useCallback } from 'react';
+import { useEffect, useState } from 'react';
 import { SheetRow } from '@/lib/sheets';
 
 interface PacingData {
@@ -103,21 +103,27 @@ function SkeletonCards() {
   );
 }
 
-function SkeletonTable() {
-  return (
-    <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden animate-pulse">
-      <div className="h-10 bg-zinc-800 border-b border-zinc-700"></div>
-      {[0, 1, 2, 3, 4, 5].map(i => (
-        <div key={i} className="h-9 border-b border-zinc-800 bg-zinc-900 flex items-center px-4 gap-4">
-          <div className="h-3 bg-zinc-800 rounded w-16"></div>
-          <div className="h-3 bg-zinc-800 rounded w-24"></div>
-          <div className="h-3 bg-zinc-800 rounded w-20"></div>
-        </div>
-      ))}
-    </div>
-  );
+interface ChannelEntry {
+  name: string; spend: number; fundedDollars: number;
+  funded: number; cpFunded: number; roas: number;
 }
 
+function getChannelType(name: string): string {
+  if (/facebook|google|bing|tiktok|twitter|linkedin|taboola/i.test(name)) return 'paid';
+  if (/referral|homepage/i.test(name)) return 'organic';
+  if (/email|flow|sms/i.test(name)) return 'email';
+  return 'other';
+}
+
+function getChannelRec(ch: ChannelEntry) {
+  if (ch.funded === 0)
+    return { label: 'No Data', color: 'border-zinc-700', badge: 'bg-zinc-800 text-zinc-500', dot: 'bg-zinc-600' };
+  if (ch.roas > 200 && ch.cpFunded > 0 && ch.cpFunded < 1500)
+    return { label: 'Scale', color: 'border-emerald-800', badge: 'bg-emerald-950 text-emerald-400', dot: 'bg-emerald-400' };
+  if (ch.roas < 50 && ch.spend > 500)
+    return { label: 'Cut', color: 'border-red-900', badge: 'bg-red-950 text-red-400', dot: 'bg-red-500' };
+  return { label: 'Monitor', color: 'border-amber-900/60', badge: 'bg-amber-950 text-amber-400', dot: 'bg-amber-400' };
+}
 
 // Module-level cache so tab switches don't re-fetch
 let sheetsCache: { daily: SheetRow[]; forecast: SheetRow[] } | null = null;
@@ -129,18 +135,8 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [channelSort, setChannelSort] = useState<'spend' | 'roas' | 'funded' | 'cpFunded'>('spend');
-
-  // Inline scroll sync — mirror ref scrolls table and vice versa
-  const dailyMirrorRef = useRef<HTMLDivElement>(null);
-  const dailyTableRef  = useRef<HTMLDivElement>(null);
-  const onDailyMirrorScroll = useCallback(() => {
-    if (dailyTableRef.current && dailyMirrorRef.current)
-      dailyTableRef.current.scrollLeft = dailyMirrorRef.current.scrollLeft;
-  }, []);
-  const onDailyTableScroll = useCallback(() => {
-    if (dailyMirrorRef.current && dailyTableRef.current)
-      dailyMirrorRef.current.scrollLeft = dailyTableRef.current.scrollLeft;
-  }, []);
+  const [channelTypeFilter, setChannelTypeFilter] = useState<Set<string>>(new Set());
+  const [channelStatusFilter, setChannelStatusFilter] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     // Use cached data if fresh
@@ -168,7 +164,6 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
           <h2 className="text-lg font-semibold text-white">Pacing</h2>
         </div>
         <SkeletonCards />
-        <SkeletonTable />
       </div>
     );
   }
@@ -279,92 +274,63 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
         </div>
       </div>
 
-      {/* Daily breakdown table */}
-      <div>
-        <h3 className="text-sm font-semibold text-zinc-300 mb-2">Daily Breakdown</h3>
-
-        {/* Top mirror scrollbar */}
-        <div
-          ref={dailyMirrorRef}
-          onScroll={onDailyMirrorScroll}
-          style={{ overflowX: 'auto', width: '100%', height: '12px' }}
-        >
-          <div style={{ minWidth: '900px', height: '1px' }} />
-        </div>
-
-        <div ref={dailyTableRef} onScroll={onDailyTableScroll} style={{ overflowX: 'auto', width: '100%' }}>
-          <div className="bg-zinc-900 border border-zinc-700 rounded-xl">
-            <table className="w-full text-xs" style={{ minWidth: '900px' }}>
-              <thead>
-                <tr className="border-b border-zinc-700 bg-zinc-800 text-zinc-400 uppercase text-xs">
-                  <th className="text-left px-3 py-2.5 font-medium tracking-wide whitespace-nowrap">Date</th>
-                  <th className="text-right px-3 py-2.5 font-medium tracking-wide whitespace-nowrap">Spend</th>
-                  <th className="text-right px-3 py-2.5 font-medium tracking-wide whitespace-nowrap">Spend Target</th>
-                  <th className="text-right px-3 py-2.5 font-medium tracking-wide whitespace-nowrap">Spend Δ</th>
-                  <th className="text-right px-3 py-2.5 font-medium tracking-wide whitespace-nowrap">Funded $</th>
-                  <th className="text-right px-3 py-2.5 font-medium tracking-wide whitespace-nowrap">Funded $ Target</th>
-                  <th className="text-right px-3 py-2.5 font-medium tracking-wide whitespace-nowrap">Funded Δ</th>
-                  <th className="text-right px-3 py-2.5 font-medium tracking-wide whitespace-nowrap">Funded ROAS</th>
-                  <th className="text-right px-3 py-2.5 font-medium tracking-wide whitespace-nowrap">ROAS Target</th>
-                  <th className="text-right px-3 py-2.5 font-medium tracking-wide whitespace-nowrap">CP Funded</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r, i) => {
-                  // r.forecast = pre-calculated % deltas from columns I-O
-                  const spendDelta   = r.forecast.spend;
-                  const fundedDelta  = r.forecast.fundedDollars;
-                  const fmtDelta     = (n: number) => n === 0 ? '—' : `${n >= 0 ? '+' : ''}${n.toFixed(1)}%`;
-                  const rowActualRoas = r.actuals.spend > 0 ? (r.actuals.fundedDollars / r.actuals.spend) * 100 : 0;
-                  const rowTargetRoas = r.snapshot.spend > 0 ? (r.snapshot.fundedDollars / r.snapshot.spend) * 100 : 0;
-                  const cpFunded      = r.actuals.funded > 0 ? r.actuals.spend / r.actuals.funded : 0;
-                  return (
-                    <tr
-                      key={r.date}
-                      className={`border-b border-zinc-800 last:border-0 hover:bg-zinc-800/40 transition-colors ${i % 2 === 0 ? 'bg-zinc-900' : 'bg-zinc-800/40'}`}
-                    >
-                      <td className="px-3 py-2 text-zinc-300 font-medium whitespace-nowrap">{r.date}</td>
-                      <td className="px-3 py-2 text-right text-zinc-200 whitespace-nowrap">{fmt2(r.actuals.spend)}</td>
-                      <td className="px-3 py-2 text-right text-zinc-400 whitespace-nowrap">{r.snapshot.spend > 0 ? fmt2(r.snapshot.spend) : '—'}</td>
-                      <td className={`px-3 py-2 text-right whitespace-nowrap text-xs font-medium ${deltaColor(spendDelta)}`}>{fmtDelta(spendDelta)}</td>
-                      <td className="px-3 py-2 text-right text-zinc-200 whitespace-nowrap">{r.actuals.fundedDollars > 0 ? fmt2(r.actuals.fundedDollars) : '—'}</td>
-                      <td className="px-3 py-2 text-right text-zinc-400 whitespace-nowrap">{r.snapshot.fundedDollars > 0 ? fmt2(r.snapshot.fundedDollars) : '—'}</td>
-                      <td className={`px-3 py-2 text-right whitespace-nowrap text-xs font-medium ${deltaColor(fundedDelta)}`}>{fmtDelta(fundedDelta)}</td>
-                      <td className="px-3 py-2 text-right text-zinc-200 whitespace-nowrap">{rowActualRoas > 0 ? fmtPct(rowActualRoas) : '—'}</td>
-                      <td className="px-3 py-2 text-right text-zinc-400 whitespace-nowrap">{rowTargetRoas > 0 ? fmtPct(rowTargetRoas) : '—'}</td>
-                      <td className="px-3 py-2 text-right text-zinc-400 whitespace-nowrap">{cpFunded > 0 ? fmt2(cpFunded) : '—'}</td>
-                    </tr>
-                  );
-                })}
-                {rows.length === 0 && (
-                  <tr>
-                    <td colSpan={10} className="px-3 py-6 text-center text-zinc-500">No data available for this date range</td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
       {/* Channel breakdown — card grid */}
       {channelList.length > 0 && (
         <div>
-          {/* Header + sort controls */}
+          {/* Header */}
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-sm font-semibold text-zinc-300">Channel Breakdown ({rangeLabel})</h3>
+          </div>
+
+          {/* Filter + sort chips */}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-3">
+            {/* Type filter */}
             <div className="flex items-center gap-1">
-              <span className="text-xs text-zinc-500 mr-1">Sort:</span>
+              <span className="text-xs text-zinc-500 mr-0.5">Type:</span>
+              {(['All', 'Paid', 'Organic', 'Email'] as const).map(t => {
+                const key = t.toLowerCase();
+                const active = t === 'All' ? channelTypeFilter.size === 0 : channelTypeFilter.has(key);
+                return (
+                  <button key={t} onClick={() => {
+                    if (t === 'All') { setChannelTypeFilter(new Set()); return; }
+                    setChannelTypeFilter(prev => {
+                      const next = new Set(prev);
+                      if (next.has(key)) next.delete(key); else next.add(key);
+                      return next;
+                    });
+                  }} className={`text-xs px-2.5 py-1 rounded-lg border transition-colors ${active ? 'bg-cyan-900/60 border-cyan-700 text-cyan-300' : 'bg-zinc-800 border-zinc-700 text-zinc-500 hover:text-zinc-300'}`}>
+                    {t}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Status filter */}
+            <div className="flex items-center gap-1">
+              <span className="text-xs text-zinc-500 mr-0.5">Status:</span>
+              {(['All', 'Scale', 'Monitor', 'Cut'] as const).map(s => {
+                const active = s === 'All' ? channelStatusFilter.size === 0 : channelStatusFilter.has(s);
+                return (
+                  <button key={s} onClick={() => {
+                    if (s === 'All') { setChannelStatusFilter(new Set()); return; }
+                    setChannelStatusFilter(prev => {
+                      const next = new Set(prev);
+                      if (next.has(s)) next.delete(s); else next.add(s);
+                      return next;
+                    });
+                  }} className={`text-xs px-2.5 py-1 rounded-lg border transition-colors ${active ? 'bg-cyan-900/60 border-cyan-700 text-cyan-300' : 'bg-zinc-800 border-zinc-700 text-zinc-500 hover:text-zinc-300'}`}>
+                    {s}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Sort */}
+            <div className="flex items-center gap-1">
+              <span className="text-xs text-zinc-500 mr-0.5">Sort:</span>
               {(['spend', 'roas', 'funded', 'cpFunded'] as const).map(k => (
-                <button
-                  key={k}
-                  onClick={() => setChannelSort(k)}
-                  className={`text-xs px-2.5 py-1 rounded-lg border transition-colors ${
-                    channelSort === k
-                      ? 'bg-cyan-900/60 border-cyan-700 text-cyan-300'
-                      : 'bg-zinc-800 border-zinc-700 text-zinc-500 hover:text-zinc-300'
-                  }`}
-                >
+                <button key={k} onClick={() => setChannelSort(k)}
+                  className={`text-xs px-2.5 py-1 rounded-lg border transition-colors ${channelSort === k ? 'bg-cyan-900/60 border-cyan-700 text-cyan-300' : 'bg-zinc-800 border-zinc-700 text-zinc-500 hover:text-zinc-300'}`}>
                   {k === 'spend' ? 'Spend' : k === 'roas' ? 'ROAS' : k === 'funded' ? 'Funded $' : 'CP Funded'}
                 </button>
               ))}
@@ -374,6 +340,11 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
           {/* Cards grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {[...channelList]
+              .filter(ch => {
+                const typeOk = channelTypeFilter.size === 0 || channelTypeFilter.has(getChannelType(ch.name));
+                const statusOk = channelStatusFilter.size === 0 || channelStatusFilter.has(getChannelRec(ch).label);
+                return typeOk && statusOk;
+              })
               .sort((a, b) => {
                 if (channelSort === 'roas') return b.roas - a.roas;
                 if (channelSort === 'funded') return b.fundedDollars - a.fundedDollars;
@@ -384,15 +355,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                 const spendPctOfTotal = actualSpend > 0 ? (ch.spend / actualSpend) * 100 : 0;
                 const isPro = /prospecting/i.test(ch.name);
                 const isRtg = /retargeting/i.test(ch.name);
-
-                // Scale/cut recommendation
-                const rec = ch.funded === 0
-                  ? { label: 'No Data', color: 'border-zinc-700', badge: 'bg-zinc-800 text-zinc-500', dot: 'bg-zinc-600' }
-                  : ch.roas > 200 && ch.cpFunded > 0 && ch.cpFunded < 1500
-                  ? { label: 'Scale', color: 'border-emerald-800', badge: 'bg-emerald-950 text-emerald-400', dot: 'bg-emerald-400' }
-                  : ch.roas < 50 && ch.spend > 500
-                  ? { label: 'Cut', color: 'border-red-900', badge: 'bg-red-950 text-red-400', dot: 'bg-red-500' }
-                  : { label: 'Monitor', color: 'border-amber-900/60', badge: 'bg-amber-950 text-amber-400', dot: 'bg-amber-400' };
+                const rec = getChannelRec(ch);
 
                 return (
                   <div key={ch.name} className={`bg-zinc-900 border ${rec.color} rounded-xl p-4`}>

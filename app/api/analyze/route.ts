@@ -175,8 +175,8 @@ export async function POST(req: NextRequest) {
     let sheetsData: Awaited<ReturnType<typeof fetchSheetsData>> | null = null;
     try {
       sheetsData = await fetchSheetsData();
-      const filteredDaily = filterSheetRows(sheetsData.daily, clientDateRange ?? 'last_30d', startDate, endDate);
-      sheetsContext = buildSheetsContext(filteredDaily);
+      // Pass the FULL dataset so agents can reason about any period the user asks about
+      sheetsContext = buildSheetsContext(sheetsData.daily);
     } catch {
       // Sheets unavailable — continue without it
     }
@@ -304,7 +304,7 @@ Period: ${periodLabel}${learningsBlock}${sheetsContext}${vadContext}`;
       : clientDateRange === 'last_14d' ? 'the last 14 days'
       : clientDateRange === 'custom' && startDate && endDate ? `${startDate} to ${endDate}`
       : 'the last 30 days';
-    const dateRangeContext = `\n\nAnalysis period: The user is currently viewing data for ${periodLabel}. All analysis and recommendations must be scoped to this period unless the user explicitly asks about a different time window.`;
+    const dateRangeContext = `\n\nAnalysis period: The user is currently viewing ${periodLabel} — use this as your default context. When the user asks about a specific period (e.g. "february", "last week", "3/1 to 3/10"), reason from the full dataset for that period instead.`;
 
     const basePrompt = systemPromptOverride ?? buildSystemPrompt(adSets, thresholds, systemPersona);
     const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, sheetsContext, vadContext, dateRangeContext, clientContext].filter(Boolean).join('');

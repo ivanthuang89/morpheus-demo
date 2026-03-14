@@ -33,6 +33,9 @@ yarn-error.log*
 # env files (can opt-in for committing if needed)
 .env*
 
+# credentials (hardcoded service account key)
+lib/sheets.ts
+
 # vercel
 .vercel
 

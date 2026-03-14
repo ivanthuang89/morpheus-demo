@@ -256,8 +256,10 @@ Period: ${periodLabel}${learningsBlock}${sheetsContext}${vadContext}`;
                 controller.enqueue(reportEncoder.encode(chunk.delta.text));
               }
             }
-          } finally {
             controller.close();
+          } catch (err) {
+            console.error('[analyze] report stream error:', err);
+            controller.error(err);
           }
         },
       });
@@ -332,8 +334,10 @@ Period: ${periodLabel}${learningsBlock}${sheetsContext}${vadContext}`;
               controller.enqueue(encoder.encode(chunk.delta.text));
             }
           }
-        } finally {
           controller.close();
+        } catch (err) {
+          console.error('[analyze] stream error:', err);
+          controller.error(err);
         }
       },
     });

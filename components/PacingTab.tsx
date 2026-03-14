@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef, useCallback } from 'react';
 import { SheetRow } from '@/lib/sheets';
 
 interface PacingData {
@@ -118,20 +118,6 @@ function SkeletonTable() {
   );
 }
 
-// CHANGE 6: Scroll sync helper
-function useSyncScroll(topRef: React.RefObject<HTMLDivElement | null>, tableRef: React.RefObject<HTMLDivElement | null>) {
-  useEffect(() => {
-    const top = topRef.current;
-    const table = tableRef.current;
-    if (!top || !table) return;
-    let syncing = false;
-    const onTop   = () => { if (!syncing) { syncing = true; table.scrollLeft = top.scrollLeft;  syncing = false; } };
-    const onTable = () => { if (!syncing) { syncing = true; top.scrollLeft   = table.scrollLeft; syncing = false; } };
-    top.addEventListener('scroll', onTop);
-    table.addEventListener('scroll', onTable);
-    return () => { top.removeEventListener('scroll', onTop); table.removeEventListener('scroll', onTable); };
-  });
-}
 
 // Module-level cache so tab switches don't re-fetch
 let sheetsCache: { daily: SheetRow[]; forecast: SheetRow[] } | null = null;
@@ -142,15 +128,19 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
   const [data, setData] = useState<PacingData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [channelSort, setChannelSort] = useState<'spend' | 'roas' | 'funded' | 'cpFunded'>('spend');
 
-  // CHANGE 6: Refs for scroll sync
-  const topScrollRef1 = useRef<HTMLDivElement>(null);
-  const tableScrollRef1 = useRef<HTMLDivElement>(null);
-  const topScrollRef2 = useRef<HTMLDivElement>(null);
-  const tableScrollRef2 = useRef<HTMLDivElement>(null);
-
-  useSyncScroll(topScrollRef1, tableScrollRef1);
-  useSyncScroll(topScrollRef2, tableScrollRef2);
+  // Inline scroll sync — mirror ref scrolls table and vice versa
+  const dailyMirrorRef = useRef<HTMLDivElement>(null);
+  const dailyTableRef  = useRef<HTMLDivElement>(null);
+  const onDailyMirrorScroll = useCallback(() => {
+    if (dailyTableRef.current && dailyMirrorRef.current)
+      dailyTableRef.current.scrollLeft = dailyMirrorRef.current.scrollLeft;
+  }, []);
+  const onDailyTableScroll = useCallback(() => {
+    if (dailyMirrorRef.current && dailyTableRef.current)
+      dailyMirrorRef.current.scrollLeft = dailyTableRef.current.scrollLeft;
+  }, []);
 
   useEffect(() => {
     // Use cached data if fresh
@@ -231,13 +221,13 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
   }
   const channelList = Object.entries(channelData)
     .filter(([, d]) => d.spend > 0)
-    .sort(([, a], [, b]) => b.spend - a.spend)
     .map(([name, d]) => ({
       name,
       spend: d.spend,
       fundedDollars: d.fundedDollars,
       funded: d.funded,
       cpFunded: d.funded > 0 ? d.spend / d.funded : 0,
+      roas: d.spend > 0 ? (d.fundedDollars / d.spend) * 100 : 0,
     }));
 
   const rangeLabel = dateRange === 'last_7d' ? 'Last 7 Days'
@@ -293,18 +283,18 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
       <div>
         <h3 className="text-sm font-semibold text-zinc-300 mb-2">Daily Breakdown</h3>
 
-        {/* CHANGE 6: Top scrollbar mirror for table 1 */}
+        {/* Top mirror scrollbar */}
         <div
-          ref={topScrollRef1}
-          className="overflow-x-auto"
-          style={{ height: '12px' }}
+          ref={dailyMirrorRef}
+          onScroll={onDailyMirrorScroll}
+          style={{ overflowX: 'auto', width: '100%', height: '12px' }}
         >
-          <div style={{ minWidth: '1100px', height: '1px' }} />
+          <div style={{ minWidth: '900px', height: '1px' }} />
         </div>
 
-        <div ref={tableScrollRef1} className="overflow-x-auto">
-          <div className="bg-zinc-900 border border-zinc-700 rounded-xl" style={{ minWidth: '1100px' }}>
-            <table className="w-full text-xs">
+        <div ref={dailyTableRef} onScroll={onDailyTableScroll} style={{ overflowX: 'auto', width: '100%' }}>
+          <div className="bg-zinc-900 border border-zinc-700 rounded-xl">
+            <table className="w-full text-xs" style={{ minWidth: '900px' }}>
               <thead>
                 <tr className="border-b border-zinc-700 bg-zinc-800 text-zinc-400 uppercase text-xs">
                   <th className="text-left px-3 py-2.5 font-medium tracking-wide whitespace-nowrap">Date</th>
@@ -357,48 +347,107 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
         </div>
       </div>
 
-      {/* Channel breakdown */}
+      {/* Channel breakdown — card grid */}
       {channelList.length > 0 && (
         <div>
-          <h3 className="text-sm font-semibold text-zinc-300 mb-2">Channel Breakdown ({rangeLabel})</h3>
-
-          {/* CHANGE 6: Top scrollbar mirror for table 2 */}
-          <div
-            ref={topScrollRef2}
-            className="overflow-x-auto"
-            style={{ height: '12px' }}
-          >
-            <div style={{ minWidth: '700px', height: '1px' }} />
+          {/* Header + sort controls */}
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-sm font-semibold text-zinc-300">Channel Breakdown ({rangeLabel})</h3>
+            <div className="flex items-center gap-1">
+              <span className="text-xs text-zinc-500 mr-1">Sort:</span>
+              {(['spend', 'roas', 'funded', 'cpFunded'] as const).map(k => (
+                <button
+                  key={k}
+                  onClick={() => setChannelSort(k)}
+                  className={`text-xs px-2.5 py-1 rounded-lg border transition-colors ${
+                    channelSort === k
+                      ? 'bg-cyan-900/60 border-cyan-700 text-cyan-300'
+                      : 'bg-zinc-800 border-zinc-700 text-zinc-500 hover:text-zinc-300'
+                  }`}
+                >
+                  {k === 'spend' ? 'Spend' : k === 'roas' ? 'ROAS' : k === 'funded' ? 'Funded $' : 'CP Funded'}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div ref={tableScrollRef2} className="overflow-x-auto">
-            <div className="bg-zinc-900 border border-zinc-700 rounded-xl" style={{ minWidth: '700px' }}>
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-b border-zinc-700 bg-zinc-800 text-zinc-400 uppercase text-xs">
-                    <th className="text-left px-3 py-2.5 font-medium tracking-wide">Channel</th>
-                    <th className="text-right px-3 py-2.5 font-medium tracking-wide">Spend</th>
-                    <th className="text-right px-3 py-2.5 font-medium tracking-wide">Funded $</th>
-                    <th className="text-right px-3 py-2.5 font-medium tracking-wide">Funded Investors</th>
-                    <th className="text-right px-3 py-2.5 font-medium tracking-wide">Cost per Funded</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {channelList.map((ch, i) => (
-                    <tr
-                      key={ch.name}
-                      className={`border-b border-zinc-800 last:border-0 hover:bg-zinc-800/40 transition-colors ${i % 2 === 0 ? 'bg-zinc-900' : 'bg-zinc-800/40'}`}
-                    >
-                      <td className="px-3 py-2 text-zinc-300 font-medium">{ch.name}</td>
-                      <td className="px-3 py-2 text-right text-zinc-200">{fmt2(ch.spend)}</td>
-                      <td className="px-3 py-2 text-right text-zinc-200">{ch.fundedDollars > 0 ? fmt2(ch.fundedDollars) : '—'}</td>
-                      <td className="px-3 py-2 text-right text-zinc-400">{ch.funded > 0 ? fmtInt(ch.funded) : '—'}</td>
-                      <td className="px-3 py-2 text-right text-zinc-400">{ch.cpFunded > 0 ? fmt2(ch.cpFunded) : '—'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+          {/* Cards grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {[...channelList]
+              .sort((a, b) => {
+                if (channelSort === 'roas') return b.roas - a.roas;
+                if (channelSort === 'funded') return b.fundedDollars - a.fundedDollars;
+                if (channelSort === 'cpFunded') return (a.cpFunded || Infinity) - (b.cpFunded || Infinity);
+                return b.spend - a.spend;
+              })
+              .map(ch => {
+                const spendPctOfTotal = actualSpend > 0 ? (ch.spend / actualSpend) * 100 : 0;
+                const isPro = /prospecting/i.test(ch.name);
+                const isRtg = /retargeting/i.test(ch.name);
+
+                // Scale/cut recommendation
+                const rec = ch.funded === 0
+                  ? { label: 'No Data', color: 'border-zinc-700', badge: 'bg-zinc-800 text-zinc-500', dot: 'bg-zinc-600' }
+                  : ch.roas > 200 && ch.cpFunded > 0 && ch.cpFunded < 1500
+                  ? { label: 'Scale', color: 'border-emerald-800', badge: 'bg-emerald-950 text-emerald-400', dot: 'bg-emerald-400' }
+                  : ch.roas < 50 && ch.spend > 500
+                  ? { label: 'Cut', color: 'border-red-900', badge: 'bg-red-950 text-red-400', dot: 'bg-red-500' }
+                  : { label: 'Monitor', color: 'border-amber-900/60', badge: 'bg-amber-950 text-amber-400', dot: 'bg-amber-400' };
+
+                return (
+                  <div key={ch.name} className={`bg-zinc-900 border ${rec.color} rounded-xl p-4`}>
+                    {/* Card header */}
+                    <div className="flex items-start justify-between mb-3">
+                      <div>
+                        <p className="text-sm font-semibold text-white leading-tight">{ch.name}</p>
+                        {(isPro || isRtg) && (
+                          <span className="inline-block mt-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-zinc-700 text-zinc-400 uppercase tracking-wide">
+                            {isPro ? 'PRO' : 'RTG'}
+                          </span>
+                        )}
+                      </div>
+                      <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1 ${rec.badge}`}>
+                        <span className={`w-1.5 h-1.5 rounded-full ${rec.dot}`} />
+                        {rec.label}
+                      </span>
+                    </div>
+
+                    {/* 2×2 metric grid */}
+                    <div className="grid grid-cols-2 gap-2">
+                      {/* Spend */}
+                      <div>
+                        <p className="text-[10px] text-zinc-500 uppercase tracking-wide mb-0.5">Spend</p>
+                        <p className="text-sm font-semibold text-cyan-300">{fmt2(ch.spend)}</p>
+                        <div className="mt-1 h-1 w-full bg-zinc-800 rounded-full overflow-hidden">
+                          <div className="h-full bg-cyan-600/50 rounded-full" style={{ width: `${Math.min(spendPctOfTotal, 100)}%` }} />
+                        </div>
+                        <p className="text-[10px] text-zinc-600 mt-0.5">{spendPctOfTotal.toFixed(0)}% of total</p>
+                      </div>
+
+                      {/* Funded ROAS */}
+                      <div>
+                        <p className="text-[10px] text-zinc-500 uppercase tracking-wide mb-0.5">Funded ROAS</p>
+                        <p className={`text-sm font-semibold ${ch.roas > 200 ? 'text-emerald-400' : ch.roas < 50 ? 'text-red-400' : 'text-amber-400'}`}>
+                          {ch.roas > 0 ? fmtPct(ch.roas) : '—'}
+                        </p>
+                      </div>
+
+                      {/* Funded $ */}
+                      <div>
+                        <p className="text-[10px] text-zinc-500 uppercase tracking-wide mb-0.5">Funded $</p>
+                        <p className="text-sm font-semibold text-cyan-300">{ch.fundedDollars > 0 ? fmt2(ch.fundedDollars) : '—'}</p>
+                        {ch.funded > 0 && <p className="text-[10px] text-zinc-600 mt-0.5">{fmtInt(ch.funded)} investors</p>}
+                      </div>
+
+                      {/* Cost per Funded */}
+                      <div>
+                        <p className="text-[10px] text-zinc-500 uppercase tracking-wide mb-0.5">Cost per Funded</p>
+                        <p className="text-sm font-semibold text-zinc-300">{ch.cpFunded > 0 ? fmt2(ch.cpFunded) : '—'}</p>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
           </div>
         </div>
       )}

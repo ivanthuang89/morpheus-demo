@@ -2,7 +2,9 @@ import { NextRequest } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
 import { AD_ACCOUNTS, KeyDates } from '@/lib/accounts';
 import { parseAdSetName } from '@/lib/parseData';
-import { fetchSheetsData, buildSheetsContext, buildForecastContext, SheetRow } from '@/lib/sheets';
+import { fetchSheetsData, buildSheetsContext, SheetRow } from '@/lib/sheets';
+
+const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
 // Audience segment patterns to extract from ad set names
 const AUDIENCE_PATTERNS: { label: string; pattern: RegExp }[] = [
@@ -134,8 +136,6 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  const client = new Anthropic({ apiKey });
-
   try {
     const {
       adSets, thresholds, messages,
@@ -172,15 +172,11 @@ export async function POST(req: NextRequest) {
     // Cross-channel Google Sheets context — injected into systemPrompt for ALL agents
     // (Vad, Alex, Chase all receive full channel breakdown; agent identity is set via systemPersona)
     let sheetsContext = '';
-    let forecastContext = '';
     let sheetsData: Awaited<ReturnType<typeof fetchSheetsData>> | null = null;
     try {
       sheetsData = await fetchSheetsData();
-      // Daily tab: channel breakdown (per-channel spend/funded rows)
+      // Pass the FULL dataset so agents can reason about any period the user asks about
       sheetsContext = buildSheetsContext(sheetsData.daily);
-      // Forecast (Daily) tab: authoritative daily totals — matches Pacing tab numbers
-      forecastContext = buildForecastContext(sheetsData.forecast);
-      console.log(`[analyze] sheets context: ${sheetsData.daily.length} daily rows, ${sheetsData.forecast.length} forecast rows injected`);
     } catch {
       // Sheets unavailable — continue without it
     }
@@ -256,10 +252,8 @@ Period: ${periodLabel}${learningsBlock}${sheetsContext}${vadContext}`;
                 controller.enqueue(reportEncoder.encode(chunk.delta.text));
               }
             }
+          } finally {
             controller.close();
-          } catch (err) {
-            console.error('[analyze] report stream error:', err);
-            controller.error(err);
           }
         },
       });
@@ -310,10 +304,10 @@ Period: ${periodLabel}${learningsBlock}${sheetsContext}${vadContext}`;
       : clientDateRange === 'last_14d' ? 'the last 14 days'
       : clientDateRange === 'custom' && startDate && endDate ? `${startDate} to ${endDate}`
       : 'the last 30 days';
-    const dateRangeContext = `\n\nAnalysis period: The user's dashboard is currently set to show ${periodLabel}. For questions about the current view, focus on that window. For questions about any other date range — "February", "last week", "3/1 to 3/10", etc. — sum the matching rows from the FORECAST (DAILY) TAB section above. That section contains all available data. Do not filter to the dashboard date range when answering historical questions.`;
+    const dateRangeContext = `\n\nAnalysis period: The user is currently viewing ${periodLabel} — use this as your default context. When the user asks about a specific period (e.g. "february", "last week", "3/1 to 3/10"), reason from the full dataset for that period instead.`;
 
     const basePrompt = systemPromptOverride ?? buildSystemPrompt(adSets, thresholds, systemPersona);
-    const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, forecastContext, sheetsContext, vadContext, dateRangeContext, clientContext].filter(Boolean).join('');
+    const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, sheetsContext, vadContext, dateRangeContext, clientContext].filter(Boolean).join('');
 
     const stream = await client.messages.stream({
       model: 'claude-sonnet-4-20250514',
@@ -334,10 +328,8 @@ Period: ${periodLabel}${learningsBlock}${sheetsContext}${vadContext}`;
               controller.enqueue(encoder.encode(chunk.delta.text));
             }
           }
+        } finally {
           controller.close();
-        } catch (err) {
-          console.error('[analyze] stream error:', err);
-          controller.error(err);
         }
       },
     });

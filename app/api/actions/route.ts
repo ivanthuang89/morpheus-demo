@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const { adSets, ads, thresholds, keyDates, clientContext, accountName, dateLabel, userPreferences } = await req.json();
+    const { adSets, ads, thresholds, keyDates, clientContext, accountName, dateLabel, userPreferences, dateRange: clientDateRange } = await req.json();
 
     if (!adSets || !Array.isArray(adSets)) {
       return new Response(JSON.stringify({ error: 'Invalid data' }), {
@@ -44,8 +44,11 @@ export async function POST(req: NextRequest) {
       keyDatesStr = `\nKey campaign dates: ${parts.join(', ')}`;
     }
 
-    // All ad sets sorted by spend — no row cap
-    const sorted = [...adSets].sort(
+    // Filter out low-spend ad sets for action generation (keep in ground truth)
+    const actionableAdSets = adSets.filter((r: Record<string, unknown>) => ((r.spend as number) || 0) >= 500);
+
+    // All actionable ad sets sorted by spend — no row cap
+    const sorted = [...actionableAdSets].sort(
       (a: Record<string, unknown>, b: Record<string, unknown>) => (b.spend as number) - (a.spend as number)
     );
 
@@ -89,6 +92,11 @@ export async function POST(req: NextRequest) {
     const thresholdStr = thresholds
       ? `PRO ROAS target: ${((thresholds.proWinnerRoas ?? 1.5) * 100).toFixed(0)}%, PRO CPA target: $${thresholds.proWinnerCpa ?? 2500}, RTG ROAS target: ${((thresholds.rtgWinnerRoas ?? 2.0) * 100).toFixed(0)}%, RTG CPA target: $${thresholds.rtgWinnerCpa ?? 1000}, min purchases for winner: ${thresholds.minPurchases ?? 2}`
       : 'PRO ROAS target: 150%, RTG ROAS target: 200%';
+
+    const periodLabel = clientDateRange === 'last_7d' ? 'last 7 days'
+      : clientDateRange === 'last_14d' ? 'last 14 days'
+      : 'last 30 days';
+    const dateRangeStr = `\nAnalysis period: ${periodLabel}. All recommendations should be scoped to this period.`;
 
     const userPrefsBlock = userPreferences?.trim()
       ? `User communication preferences — follow these instructions for every response: ${userPreferences.trim()}\n\n`
@@ -150,12 +158,12 @@ For Deal Level actions specifically, flag:
 Order by urgency — BudgetWaste threats first, then Underperforming, then ScaleOpportunity, then CreativeFatigue, AudienceExhaustion, and Deal Level. Return ONLY a valid JSON array with no markdown, no preamble, and no trailing text. Each object must have exactly these fields: priority (string: "URGENT", "HIGH", or "MEDIUM"), category (string: one of "BudgetWaste", "Underperforming", "CreativeFatigue", "ScaleOpportunity", "AudienceExhaustion", "Deal Level"), level (string: "Ad Set" if the action targets an ad set, "Ad" if it targets a specific individual ad creative, "Deal" if it is a cross-channel deal-level flag), title (string: one clear sentence stating what to do, referencing the exact ad or ad set name), reasoning (string: 2-3 sentences explaining why, citing exact names and numbers — for ad-level actions include the parent ad set name for context).
 
 Benchmarks: CP Start ≤$200, CP TOFU ≤$400, CP Funded ≤$1500, PRO ROAS ≥100%, RTG ROAS ≥200%
-Account thresholds: ${thresholdStr}${keyDatesStr}
+Account thresholds: ${thresholdStr}${keyDatesStr}${dateRangeStr}
 
 DATA GROUND TRUTH — your actions must reconcile with these authoritative figures:
 ${groundTruthLines}${pacingContext}`;
 
-    const userContent = `AD SET DATA (all ${sorted.length} ad sets by spend):\n${adSetDataStr}${adLevelSection}${clientContext ? `\n\n${clientContext}` : ''}`;
+    const userContent = `AD SET DATA (${sorted.length} ad sets with $500+ spend, out of ${adSets.length} total):\n${adSetDataStr}${adLevelSection}${clientContext ? `\n\n${clientContext}` : ''}`;
 
     const response = await client.messages.create({
       model: 'claude-sonnet-4-20250514',

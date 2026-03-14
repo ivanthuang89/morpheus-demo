@@ -52,10 +52,94 @@ const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
   },
 ];
 
+// ── Date Range Selector (global, rendered in nav bar) ─────────────────────────
+
+const DATE_BUTTONS = [
+  { label: '7d',   value: 'last_7d'  },
+  { label: '14d',  value: 'last_14d' },
+  { label: '30d',  value: 'last_30d' },
+  { label: 'Custom', value: 'custom' },
+] as const;
+
+interface DateRangeSelectorGlobalProps {
+  dateRange: string;
+  customStart: string;
+  customEnd: string;
+  setDateRange: (v: string) => void;
+  setCustomStart: (v: string) => void;
+  setCustomEnd: (v: string) => void;
+}
+
+function DateRangeSelectorGlobal({
+  dateRange, customStart, customEnd,
+  setDateRange, setCustomStart, setCustomEnd,
+}: DateRangeSelectorGlobalProps) {
+  return (
+    <div className="flex items-center gap-1.5">
+      {DATE_BUTTONS.map(btn => (
+        <button
+          key={btn.value}
+          onClick={() => setDateRange(btn.value)}
+          onMouseDown={e => e.preventDefault()}
+          className={`px-2.5 py-1 rounded text-xs font-medium border transition-colors ${
+            dateRange === btn.value
+              ? 'bg-cyan-900 text-cyan-300 border-cyan-700'
+              : 'bg-zinc-800 text-zinc-400 border-zinc-700 hover:text-zinc-200 hover:border-zinc-600'
+          }`}
+        >
+          {btn.label}
+        </button>
+      ))}
+      {dateRange === 'custom' && (
+        <div className="flex items-center gap-1.5 ml-1">
+          <input
+            type="date"
+            value={customStart}
+            onChange={e => setCustomStart(e.target.value)}
+            className="bg-zinc-800 border border-zinc-700 rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-cyan-500"
+            style={{ colorScheme: 'dark' }}
+          />
+          <span className="text-zinc-600 text-xs">—</span>
+          <input
+            type="date"
+            value={customEnd}
+            onChange={e => setCustomEnd(e.target.value)}
+            className="bg-zinc-800 border border-zinc-700 rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-cyan-500"
+            style={{ colorScheme: 'dark' }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Home() {
   const [activeTab, setActiveTab] = useState<Tab>('tracker');
   const [appData, setAppData] = useState<AppData>({ current: [] });
   const [thresholds, setThresholds] = useState<ThresholdSettings>(DEFAULT_THRESHOLDS);
+
+  // ── Global date range state ────────────────────────────────────────────────
+  const [dateRange, setDateRange] = useState<string>('last_30d');
+  const [customStart, setCustomStart] = useState<string>('');
+  const [customEnd, setCustomEnd] = useState<string>('');
+  const [fetchKey, setFetchKey] = useState(0);
+
+  const handleSetDateRange = (v: string) => {
+    setDateRange(v);
+    // Only increment fetchKey for non-custom ranges (custom waits for both dates)
+    if (v !== 'custom') setFetchKey(k => k + 1);
+  };
+
+  const handleSetCustomStart = (v: string) => {
+    setCustomStart(v);
+    // Trigger re-fetch once both dates are set
+    if (v && customEnd) setFetchKey(k => k + 1);
+  };
+
+  const handleSetCustomEnd = (v: string) => {
+    setCustomEnd(v);
+    if (customStart && v) setFetchKey(k => k + 1);
+  };
 
   const dataCount = appData.current.length;
 
@@ -96,26 +180,39 @@ export default function Home() {
       {/* Tab Navigation */}
       <div className="border-b border-zinc-800 bg-zinc-950/80 backdrop-blur-md sticky top-14 z-40">
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
-          <nav className="flex gap-1">
-            {TABS.map(tab => (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                onMouseDown={e => e.preventDefault()}
-                className={`flex items-center gap-2 px-4 py-3.5 text-sm font-medium border-b-2 transition-[color,border-color] duration-200 ${
-                  activeTab === tab.id
-                    ? 'border-cyan-400 text-cyan-400'
-                    : 'border-transparent text-zinc-500 hover:text-zinc-300 hover:border-zinc-600'
-                }`}
-              >
-                {tab.icon}
-                <span>{tab.label}</span>
-                {tab.id === 'tracker' && dataCount > 0 && (
-                  <span className="bg-blue-600 text-white text-xs px-1.5 py-0.5 rounded-full">{dataCount}</span>
-                )}
-              </button>
-            ))}
-          </nav>
+          <div className="flex items-center justify-between">
+            <nav className="flex gap-1">
+              {TABS.map(tab => (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  onMouseDown={e => e.preventDefault()}
+                  className={`flex items-center gap-2 px-4 py-3.5 text-sm font-medium border-b-2 transition-[color,border-color] duration-200 ${
+                    activeTab === tab.id
+                      ? 'border-cyan-400 text-cyan-400'
+                      : 'border-transparent text-zinc-500 hover:text-zinc-300 hover:border-zinc-600'
+                  }`}
+                >
+                  {tab.icon}
+                  <span>{tab.label}</span>
+                  {tab.id === 'tracker' && dataCount > 0 && (
+                    <span className="bg-blue-600 text-white text-xs px-1.5 py-0.5 rounded-full">{dataCount}</span>
+                  )}
+                </button>
+              ))}
+            </nav>
+            {/* Global date range selector */}
+            <div className="py-2">
+              <DateRangeSelectorGlobal
+                dateRange={dateRange}
+                customStart={customStart}
+                customEnd={customEnd}
+                setDateRange={handleSetDateRange}
+                setCustomStart={handleSetCustomStart}
+                setCustomEnd={handleSetCustomEnd}
+              />
+            </div>
+          </div>
         </div>
       </div>
 
@@ -127,21 +224,35 @@ export default function Home() {
             thresholds={thresholds}
             onThresholdsChange={setThresholds}
             onDataLoaded={setAppData}
+            dateRange={dateRange}
+            customStart={customStart}
+            customEnd={customEnd}
+            fetchKey={fetchKey}
           />
         )}
         {activeTab === 'pacing' && (
-          <PacingTab />
+          <PacingTab
+            dateRange={dateRange}
+            customStart={customStart}
+            customEnd={customEnd}
+          />
         )}
         {activeTab === 'actions' && (
           <ActionsQueue
             data={appData}
             thresholds={thresholds}
+            dateRange={dateRange}
+            customStart={customStart}
+            customEnd={customEnd}
           />
         )}
         {activeTab === 'ivanbot' && (
           <IvanBot
             data={appData}
             thresholds={thresholds}
+            dateRange={dateRange}
+            customStart={customStart}
+            customEnd={customEnd}
           />
         )}
         {activeTab === 'clienthub' && (

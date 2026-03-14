@@ -216,9 +216,12 @@ const SNOOZE_OPTIONS = [
 interface ActionsQueueProps {
   data: AppData;
   thresholds: ThresholdSettings;
+  dateRange?: string;
+  customStart?: string;
+  customEnd?: string;
 }
 
-export default function ActionsQueue({ data, thresholds }: ActionsQueueProps) {
+export default function ActionsQueue({ data, thresholds, dateRange, customStart, customEnd }: ActionsQueueProps) {
   const accountId = data.accountId ?? '';
   const sig = dataSignature(data);
 
@@ -358,6 +361,7 @@ export default function ActionsQueue({ data, thresholds }: ActionsQueueProps) {
           clientContext: getClientContext(accountId),
           userPreferences: accountId ? getUserPreferences(accountId) || undefined : undefined,
           accountName: data.accountName, dateLabel: data.dateLabel,
+          dateRange: dateRange ?? 'last_30d',
         }),
       });
       if (!res.ok) { const j = await res.json(); throw new Error(j.error ?? 'Request failed'); }

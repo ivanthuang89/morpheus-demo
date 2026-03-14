@@ -15,6 +15,9 @@ function renderMd(text: string): string {
 interface IvanBotProps {
   data: AppData;
   thresholds: ThresholdSettings;
+  dateRange?: string;
+  customStart?: string;
+  customEnd?: string;
 }
 
 interface Message {
@@ -228,7 +231,7 @@ function clearChat(accountId: string | undefined, agentId: AgentId): void {
 
 // ─── Main component ───────────────────────────────────────────────────────────
 
-export default function IvanBot({ data, thresholds }: IvanBotProps) {
+export default function IvanBot({ data, thresholds, dateRange, customStart, customEnd }: IvanBotProps) {
   const [activeAgentId, setActiveAgentId] = useState<AgentId>('vad');
   const [messages, setMessages] = useState<Message[]>(() => loadChat(data.accountId, 'vad'));
   const [input, setInput] = useState('');
@@ -336,6 +339,9 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
           dateLabel: data.dateLabel,
           keyDates: data.accountId ? getKeyDates(data.accountId) : undefined,
           userPreferences: data.accountId ? getUserPreferences(data.accountId) || undefined : undefined,
+          dateRange: dateRange ?? 'last_30d',
+          startDate: customStart,
+          endDate: customEnd,
         }),
       });
 

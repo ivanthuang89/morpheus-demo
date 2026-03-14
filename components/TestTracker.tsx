@@ -33,6 +33,10 @@ interface TestTrackerProps {
   thresholds: ThresholdSettings;
   onThresholdsChange: (t: ThresholdSettings) => void;
   onDataLoaded: (data: AppData) => void;
+  dateRange?: string;
+  customStart?: string;
+  customEnd?: string;
+  fetchKey?: number;
 }
 
 interface AdRow {
@@ -79,12 +83,12 @@ const colMinW = (k: string) => COL_MIN_W[k] ?? 80;
 const ADSET_COL_KEYS  = ['adSetName','funnel','format','spend','revenue','purchases','roas','cpa','ctr','status'] as const;
 const AD_COL_KEYS     = ['adName','adSetName','campaignName','spend','impressions','clicks','purchases','revenue','roas','ctr'] as const;
 
-export default function TestTracker({ data, thresholds, onThresholdsChange, onDataLoaded }: TestTrackerProps) {
+export default function TestTracker({ data, thresholds, onThresholdsChange, onDataLoaded, dateRange: globalDateRange, customStart: globalCustomStart, customEnd: globalCustomEnd, fetchKey }: TestTrackerProps) {
   // ── Toolbar / fetch state ────────────────────────────────────────────────
   const [selectedAccountId, setSelectedAccountId] = useState(data.accountId ?? AD_ACCOUNTS[0].id);
-  const [dateRange, setDateRange] = useState<DateRange>({ type: 'last_30d' });
-  const [customStart, setCustomStart] = useState('');
-  const [customEnd, setCustomEnd] = useState('');
+  const [dateRange, setDateRange] = useState<DateRange>({ type: (globalDateRange ?? 'last_30d') as DateRange['type'] });
+  const [customStart, setCustomStart] = useState(globalCustomStart ?? '');
+  const [customEnd, setCustomEnd] = useState(globalCustomEnd ?? '');
   const [fetchLoading, setFetchLoading] = useState(false);
   const [fetchError, setFetchError] = useState('');
   const [toastVisible, setToastVisible] = useState(false);
@@ -334,6 +338,32 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
       setFetchLoading(false);
     }
   }, [thresholds, onDataLoaded, showToast]);
+
+  // Sync global date range into local state when it changes from parent
+  useEffect(() => {
+    if (globalDateRange) {
+      const type = globalDateRange as DateRange['type'];
+      setDateRange({ type });
+    }
+  }, [globalDateRange]);
+
+  useEffect(() => {
+    if (globalCustomStart !== undefined) setCustomStart(globalCustomStart);
+  }, [globalCustomStart]);
+
+  useEffect(() => {
+    if (globalCustomEnd !== undefined) setCustomEnd(globalCustomEnd);
+  }, [globalCustomEnd]);
+
+  // Re-fetch when fetchKey increments (triggered by global date range changes)
+  useEffect(() => {
+    if (fetchKey === undefined || fetchKey === 0) return;
+    const type = (globalDateRange ?? 'last_30d') as DateRange['type'];
+    const start = globalCustomStart ?? '';
+    const end = globalCustomEnd ?? '';
+    if (type === 'custom' && (!start || !end)) return;
+    fetchData(selectedAccountId, { type }, start, end);
+  }, [fetchKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-fetch on mount and when account or date range changes
   useEffect(() => {

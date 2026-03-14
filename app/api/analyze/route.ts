@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
 import { AD_ACCOUNTS, KeyDates } from '@/lib/accounts';
 import { parseAdSetName } from '@/lib/parseData';
-import { fetchSheetsData, buildSheetsContext } from '@/lib/sheets';
+import { fetchSheetsData, buildSheetsContext, SheetRow } from '@/lib/sheets';
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
@@ -142,6 +142,7 @@ export async function POST(req: NextRequest) {
       systemPrompt: systemPromptOverride, systemPersona,
       clientContext, accountId, keyDates,
       accountName, dateLabel, userPreferences,
+      dateRange: clientDateRange, startDate, endDate,
     } = await req.json();
 
     if (!adSets || !Array.isArray(adSets)) {
@@ -151,27 +152,48 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    // Helper to filter sheet rows to the selected date range
+    function filterSheetRows(rows: SheetRow[], range: string, start?: string, end?: string): SheetRow[] {
+      const today = new Date(); today.setHours(23, 59, 59, 999);
+      const parseD = (s: string) => {
+        const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2})$/);
+        return m ? new Date(2000 + parseInt(m[3]), parseInt(m[1]) - 1, parseInt(m[2])) : null;
+      };
+      if (range === 'custom' && start && end) {
+        const s = new Date(start); const e = new Date(end); e.setHours(23, 59, 59, 999);
+        return rows.filter(r => { const d = parseD(r.date); return d && d >= s && d <= e; });
+      }
+      const days = range === 'last_7d' ? 7 : range === 'last_14d' ? 14 : 30;
+      const cutoff = new Date(today); cutoff.setDate(today.getDate() - days);
+      return rows.filter(r => { const d = parseD(r.date); return d && d >= cutoff; });
+    }
+
     // Cross-channel Google Sheets context — injected into systemPrompt for ALL agents
     // (Vad, Alex, Chase all receive full channel breakdown; agent identity is set via systemPersona)
     let sheetsContext = '';
     let sheetsData: Awaited<ReturnType<typeof fetchSheetsData>> | null = null;
     try {
       sheetsData = await fetchSheetsData();
-      sheetsContext = buildSheetsContext(sheetsData.daily);
+      const filteredDaily = filterSheetRows(sheetsData.daily, clientDateRange ?? 'last_30d', startDate, endDate);
+      sheetsContext = buildSheetsContext(filteredDaily);
     } catch {
       // Sheets unavailable — continue without it
     }
 
     let vadContext = '';
     if (sheetsData) {
-      // Compute Facebook Prospecting % of total cross-channel spend over last 30 days
-      // sheetsData.daily is newest-first; take first 30 rows with actuals.spend > 0
-      const recentRows = sheetsData.daily.filter(r => r.actuals.spend > 0).slice(0, 30);
+      // Compute Facebook Prospecting % of total cross-channel spend over the selected date range
+      const filteredDaily = filterSheetRows(sheetsData.daily, clientDateRange ?? 'last_30d', startDate, endDate);
+      const recentRows = filteredDaily.filter(r => r.actuals.spend > 0);
       const totalSpend = recentRows.reduce((s, r) => s + r.actuals.spend, 0);
       const fbProRows = recentRows.map(r => r.channels?.['Facebook Prospecting']?.spend ?? 0);
       const fbProSpend = fbProRows.reduce((s, v) => s + v, 0);
       const fbProPct = totalSpend > 0 ? ((fbProSpend / totalSpend) * 100).toFixed(1) : '0';
-      vadContext = `\n\nCross-channel context: Facebook Prospecting represents ${fbProPct}% of total cross-channel spend over the last 30 days. Total cross-channel spend: $${Math.round(totalSpend).toLocaleString('en-US')}. Facebook Prospecting spend: $${Math.round(fbProSpend).toLocaleString('en-US')}.`;
+      const periodDesc = clientDateRange === 'last_7d' ? 'the last 7 days'
+        : clientDateRange === 'last_14d' ? 'the last 14 days'
+        : clientDateRange === 'custom' && startDate && endDate ? `${startDate} to ${endDate}`
+        : 'the last 30 days';
+      vadContext = `\n\nCross-channel context: Facebook Prospecting represents ${fbProPct}% of total cross-channel spend over ${periodDesc}. Total cross-channel spend: $${Math.round(totalSpend).toLocaleString('en-US')}. Facebook Prospecting spend: $${Math.round(fbProSpend).toLocaleString('en-US')}.`;
     }
 
     // Ground truth — always injected so totals are never ambiguous
@@ -206,8 +228,14 @@ export async function POST(req: NextRequest) {
       ? `\n\nUser communication preferences — follow these instructions for every response: ${userPreferences.trim()}`
       : '';
 
+    const periodLabel = clientDateRange === 'last_7d' ? 'the last 7 days'
+      : clientDateRange === 'last_14d' ? 'the last 14 days'
+      : clientDateRange === 'custom' && startDate && endDate ? `${startDate} to ${endDate}`
+      : 'the last 30 days';
+    const dateRangeContext = `\n\nAnalysis period: The user is currently viewing data for ${periodLabel}. All analysis and recommendations must be scoped to this period unless the user explicitly asks about a different time window.`;
+
     const basePrompt = systemPromptOverride ?? buildSystemPrompt(adSets, thresholds, systemPersona);
-    const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, sheetsContext, vadContext, clientContext].filter(Boolean).join('');
+    const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, sheetsContext, vadContext, dateRangeContext, clientContext].filter(Boolean).join('');
 
     const stream = await client.messages.stream({
       model: 'claude-sonnet-4-20250514',

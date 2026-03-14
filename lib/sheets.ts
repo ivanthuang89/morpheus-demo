@@ -124,13 +124,15 @@ export function buildSheetsContext(daily: SheetRow[]): string {
     return (d >= 0 ? '+' : '') + d.toFixed(1) + '%';
   };
 
+  const fmtDelta = (n: number) => n === 0 ? '—' : (n >= 0 ? '+' : '') + n.toFixed(1) + '%';
+
   const lines = rows.map(r => {
     const cpTofu = r.actuals.tofu > 0 ? `$${Math.round(r.actuals.tofuDollars / r.actuals.tofu).toLocaleString()}` : '—';
     const cpFunded = r.actuals.funded > 0 ? `$${Math.round(r.actuals.fundedDollars / r.actuals.funded).toLocaleString()}` : '—';
-    return `  ${r.date}: actual spend ${fmt(r.actuals.spend)} vs forecast ${fmt(r.forecast.spend)} (${pct(r.actuals.spend, r.forecast.spend)}) | actual funded$ ${fmt(r.actuals.fundedDollars)} vs forecast ${fmt(r.forecast.fundedDollars)} (${pct(r.actuals.fundedDollars, r.forecast.fundedDollars)}) | CP TOFU ${cpTofu} | CP Funded ${cpFunded}`;
+    return `  ${r.date}: spend ${fmt(r.actuals.spend)} (vs snapshot ${fmtDelta(r.forecast.spend)}) | funded$ ${fmt(r.actuals.fundedDollars)} (vs snapshot ${fmtDelta(r.forecast.fundedDollars)}) | CP TOFU ${cpTofu} | CP Funded ${cpFunded}`;
   });
 
-  return `\n\nCROSS-CHANNEL PERFORMANCE (last ${rows.length} days — total program, not Meta-only):
-Note: these are full-funnel cross-channel totals. Meta spend is a subset of actual spend shown here.
+  return `\n\nCross-channel actuals (Daily tab) — last ${rows.length} days, full-funnel totals, Meta spend is a subset:
+Note: The Daily tab "forecast" columns show % variance between actuals and snapshot (Actuals vs Snapshot % delta — not dollar forecasts). The Forecast (Daily) tab contains forward-looking projections.
 ${lines.join('\n')}`;
 }

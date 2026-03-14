@@ -512,15 +512,6 @@ export default function IvanBot({ data, thresholds }: IvanBotProps) {
         <div ref={bottomRef} />
       </div>
 
-      {/* Data provenance */}
-      {rows.length > 0 && (
-        <div className="px-3 pt-2 pb-0">
-          <span className="inline-flex items-center gap-1.5 text-xs text-zinc-500 bg-zinc-800/60 border border-zinc-700 rounded-full px-2.5 py-0.5">
-            <span className="w-1.5 h-1.5 bg-green-400 rounded-full"></span>
-            Based on {rows.length} ad sets{data.accountName ? ` · ${data.accountName}` : ''}{data.dateLabel ? ` · ${data.dateLabel}` : ''}
-          </span>
-        </div>
-      )}
 
       {/* Input */}
       <div className="border-t border-zinc-800 p-3">

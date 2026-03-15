@@ -127,11 +127,10 @@ Threshold Settings:
 }
 
 export async function POST(req: NextRequest) {
-  if (!process.env.ANTHROPIC_API_KEY) {
-    return new Response(JSON.stringify({ error: 'ANTHROPIC_API_KEY not configured' }), {
-      status: 500,
-      headers: { 'Content-Type': 'application/json' },
-    });
+  const apiKey = process.env.ANTHROPIC_API_KEY;
+  console.log('[analyze] API key present:', !!apiKey, 'length:', apiKey?.length);
+  if (!apiKey) {
+    return new Response(JSON.stringify({ error: 'Missing ANTHROPIC_API_KEY' }), { status: 500 });
   }
 
   try {

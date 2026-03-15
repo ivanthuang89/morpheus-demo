@@ -199,34 +199,38 @@ export async function POST(req: NextRequest) {
     const basePrompt = systemPromptOverride ?? buildSystemPrompt(adSets, thresholds, systemPersona);
     const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, sheetsContext, clientContext].filter(Boolean).join('');
 
-    const stream = await anthropic.messages.stream({
-      model: 'claude-sonnet-4-5',
-      max_tokens: 1000,
-      system: systemPrompt,
-      messages: messages,
-    });
+    try {
+      const stream = await anthropic.messages.stream({
+        model: 'claude-sonnet-4-5',
+        max_tokens: 1000,
+        system: systemPrompt,
+        messages: messages,
+      });
 
-    const readable = new ReadableStream({
-      async start(controller) {
-        try {
-          for await (const chunk of stream) {
-            if (chunk.type === 'content_block_delta' && chunk.delta.type === 'text_delta') {
-              controller.enqueue(new TextEncoder().encode(chunk.delta.text));
+      const readable = new ReadableStream({
+        async start(controller) {
+          try {
+            for await (const chunk of stream) {
+              if (chunk.type === 'content_block_delta' && chunk.delta.type === 'text_delta') {
+                controller.enqueue(new TextEncoder().encode(chunk.delta.text));
+              }
             }
+          } catch (streamError) {
+            console.error('[analyze] stream error:', streamError);
+            controller.enqueue(new TextEncoder().encode(`Stream error: ${streamError}`));
+          } finally {
+            controller.close();
           }
-        } finally {
-          controller.close();
-        }
-      },
-    });
+        },
+      });
 
-    return new Response(readable, {
-      headers: {
-        'Content-Type': 'text/plain; charset=utf-8',
-        'Transfer-Encoding': 'chunked',
-        'X-Content-Type-Options': 'nosniff',
-      },
-    });
+      return new Response(readable, {
+        headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+      });
+    } catch (initError) {
+      console.error('[analyze] init error:', initError);
+      return new Response(JSON.stringify({ error: String(initError) }), { status: 500 });
+    }
   } catch (error) {
     console.error('Analysis error:', error);
     return new Response(

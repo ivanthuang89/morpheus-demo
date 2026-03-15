@@ -17,20 +17,20 @@ type Tab = 'tracker' | 'pacing' | 'actions' | 'ivanbot' | 'clienthub';
 
 const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
   {
-    id: 'tracker',
-    label: 'Meta Ads Tracker',
-    icon: (
-      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-      </svg>
-    ),
-  },
-  {
     id: 'pacing',
     label: 'Pacing',
     icon: (
       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
+      </svg>
+    ),
+  },
+  {
+    id: 'tracker',
+    label: 'Meta Ads Tracker',
+    icon: (
+      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
       </svg>
     ),
   },
@@ -158,7 +158,7 @@ function KeyDateCountdown({ accountId }: { accountId: string }) {
 }
 
 export default function Home() {
-  const [activeTab, setActiveTab] = useState<Tab>('tracker');
+  const [activeTab, setActiveTab] = useState<Tab>('pacing');
   const [appData, setAppData] = useState<AppData>({ current: [] });
   const [thresholds, setThresholds] = useState<ThresholdSettings>(DEFAULT_THRESHOLDS);
 
@@ -166,7 +166,7 @@ export default function Home() {
   const [selectedAccountId, setSelectedAccountId] = useState<string>('');
 
   // ── Global date range state ────────────────────────────────────────────────
-  const [dateRange, setDateRange] = useState<string>('last_30d');
+  const [dateRange, setDateRange] = useState<string>('mtd');
   const [customStart, setCustomStart] = useState<string>('');
   const [customEnd, setCustomEnd] = useState<string>('');
   const [fetchKey, setFetchKey] = useState(0);
@@ -209,7 +209,6 @@ export default function Home() {
               <div>
                 <span className="text-white text-lg tracking-tight" style={{ fontFamily: "'Graduate', serif" }}>morpheus</span>
               </div>
-              <span className="hidden sm:block text-xs text-zinc-600 border border-zinc-700 rounded px-1.5 py-0.5 ml-1">Meta Ads</span>
             </div>
 
             {/* Status */}

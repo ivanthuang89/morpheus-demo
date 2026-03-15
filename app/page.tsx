@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import Image from 'next/image';
-import { Bot, BookOpen } from 'lucide-react';
+import { Bot, BookOpen, ChevronDown } from 'lucide-react';
 import { AppData, ThresholdSettings, DEFAULT_THRESHOLDS } from '@/lib/types';
 import { SheetRow } from '@/lib/sheets';
 import { getKeyDates } from '@/lib/clientDocs';
@@ -16,57 +16,41 @@ import AlertPanel from '@/components/AlertPanel';
 
 type Tab = 'tracker' | 'pacing' | 'actions' | 'ivanbot' | 'clienthub';
 
-const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
-  {
-    id: 'pacing',
-    label: 'Pacing',
-    icon: (
-      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
-      </svg>
-    ),
-  },
-  {
-    id: 'tracker',
-    label: 'Meta Ads Tracker',
-    icon: (
-      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-      </svg>
-    ),
-  },
-  {
-    id: 'actions',
-    label: 'Actions',
-    icon: (
-      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
-      </svg>
-    ),
-  },
-  {
-    id: 'ivanbot',
-    label: 'Agents',
-    icon: <Bot className="w-4 h-4" />,
-  },
-  {
-    id: 'clienthub',
-    label: 'Client Hub',
-    icon: <BookOpen className="w-4 h-4" />,
-  },
+const TABS: { id: Tab; label: string }[] = [
+  { id: 'pacing',    label: 'Pacing' },
+  { id: 'tracker',  label: 'Meta Ads Tracker' },
+  { id: 'actions',  label: 'Actions' },
+  { id: 'ivanbot',  label: 'Agents' },
+  { id: 'clienthub', label: 'Client Hub' },
 ];
 
-// ── Date Range Selector (global, rendered in nav bar) ─────────────────────────
-
-const DATE_BUTTONS = [
-  { label: '7d',     value: 'last_7d'  },
-  { label: '14d',    value: 'last_14d' },
-  { label: '30d',    value: 'last_30d' },
-  { label: 'MTD',    value: 'mtd'      },
-  { label: 'Custom', value: 'custom'   },
+const DATE_OPTIONS = [
+  { label: 'Last 7d',  value: 'last_7d'  },
+  { label: 'Last 14d', value: 'last_14d' },
+  { label: 'Last 30d', value: 'last_30d' },
+  { label: 'MTD',      value: 'mtd'      },
+  { label: 'Custom…',  value: 'custom'   },
 ] as const;
 
-interface DateRangeSelectorGlobalProps {
+function getDateLabel(range: string, start: string, end: string): string {
+  if (range === 'last_7d')  return 'Last 7d';
+  if (range === 'last_14d') return 'Last 14d';
+  if (range === 'last_30d') return 'Last 30d';
+  if (range === 'mtd') {
+    const t = new Date();
+    return `${t.toLocaleString('default', { month: 'short' })} 1 – ${t.getDate()}`;
+  }
+  if (range === 'custom' && start && end) {
+    const fmt = (s: string) => {
+      const d = new Date(s + 'T00:00:00');
+      return `${d.toLocaleString('default', { month: 'short' })} ${d.getDate()}`;
+    };
+    return `${fmt(start)} – ${fmt(end)}`;
+  }
+  return 'Date Range';
+}
+
+interface DateRangePillProps {
   dateRange: string;
   customStart: string;
   customEnd: string;
@@ -75,54 +59,86 @@ interface DateRangeSelectorGlobalProps {
   setCustomEnd: (v: string) => void;
 }
 
-function DateRangeSelectorGlobal({
-  dateRange, customStart, customEnd,
-  setDateRange, setCustomStart, setCustomEnd,
-}: DateRangeSelectorGlobalProps) {
-  const endDateRef = useRef<HTMLInputElement>(null);
+function DateRangePill({ dateRange, customStart, customEnd, setDateRange, setCustomStart, setCustomEnd }: DateRangePillProps) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const endDateRef   = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [open]);
+
+  const handleSelect = (value: string) => {
+    setDateRange(value);
+    if (value !== 'custom') setOpen(false);
+  };
 
   const handleStartChange = (v: string) => {
     setCustomStart(v);
-    if (v) {
-      // Small timeout to let React flush the state before focusing
-      setTimeout(() => endDateRef.current?.showPicker?.(), 50);
-    }
+    if (v) setTimeout(() => endDateRef.current?.showPicker?.(), 50);
   };
 
+  const handleEndChange = (v: string) => {
+    setCustomEnd(v);
+    if (customStart && v) setOpen(false);
+  };
+
+  const label = getDateLabel(dateRange, customStart, customEnd);
+
   return (
-    <div className="flex items-center gap-1.5">
-      {DATE_BUTTONS.map(btn => (
-        <button
-          key={btn.value}
-          onClick={() => setDateRange(btn.value)}
-          onMouseDown={e => e.preventDefault()}
-          className={`px-2.5 py-1 rounded text-xs font-medium border transition-colors ${
-            dateRange === btn.value
-              ? 'bg-cyan-900 text-cyan-300 border-cyan-700'
-              : 'bg-zinc-800 text-zinc-400 border-zinc-700 hover:text-zinc-200 hover:border-zinc-600'
-          }`}
-        >
-          {btn.label}
-        </button>
-      ))}
-      {dateRange === 'custom' && (
-        <div className="flex items-center gap-1.5 ml-1">
-          <input
-            type="date"
-            value={customStart}
-            onChange={e => handleStartChange(e.target.value)}
-            className="bg-zinc-800 border border-zinc-700 rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-cyan-500"
-            style={{ colorScheme: 'dark' }}
-          />
-          <span className="text-zinc-600 text-xs">—</span>
-          <input
-            ref={endDateRef}
-            type="date"
-            value={customEnd}
-            onChange={e => setCustomEnd(e.target.value)}
-            className="bg-zinc-800 border border-zinc-700 rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-cyan-500"
-            style={{ colorScheme: 'dark' }}
-          />
+    <div className="relative" ref={containerRef}>
+      <button
+        onClick={() => setOpen(o => !o)}
+        onMouseDown={e => e.preventDefault()}
+        className={`flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
+          open
+            ? 'bg-zinc-700 border-zinc-600 text-zinc-200'
+            : 'bg-zinc-800 border-zinc-700 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+        }`}
+      >
+        {label}
+        <ChevronDown className={`w-3 h-3 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+
+      {open && (
+        <div className="absolute right-0 top-full mt-1.5 z-50 bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl overflow-hidden min-w-[140px]">
+          {DATE_OPTIONS.map(opt => (
+            <button
+              key={opt.value}
+              onClick={() => handleSelect(opt.value)}
+              className={`w-full text-left px-3 py-2 text-xs transition-colors ${
+                dateRange === opt.value
+                  ? 'bg-cyan-900/60 text-cyan-300'
+                  : 'text-zinc-300 hover:bg-zinc-800'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+          {dateRange === 'custom' && (
+            <div className="px-3 pb-3 pt-1 border-t border-zinc-700 space-y-1.5">
+              <input
+                type="date"
+                value={customStart}
+                onChange={e => handleStartChange(e.target.value)}
+                className="w-full bg-zinc-800 border border-zinc-700 rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-cyan-500"
+                style={{ colorScheme: 'dark' }}
+              />
+              <input
+                ref={endDateRef}
+                type="date"
+                value={customEnd}
+                onChange={e => handleEndChange(e.target.value)}
+                className="w-full bg-zinc-800 border border-zinc-700 rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-cyan-500"
+                style={{ colorScheme: 'dark' }}
+              />
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -140,19 +156,13 @@ function KeyDateCountdown({ accountId }: { accountId: string }) {
   const today = new Date(); today.setHours(0, 0, 0, 0);
   if (!entries.some(e => e.value)) return null;
   const upcoming = entries.find(e => e.value && new Date(e.value + 'T00:00:00').getTime() >= today.getTime());
-  if (!upcoming) {
-    return (
-      <span className="flex items-center gap-1.5 text-xs text-zinc-500 bg-zinc-800 border border-zinc-700 rounded-full px-3 py-1">
-        ⏱ Closed
-      </span>
-    );
-  }
+  if (!upcoming) return null; // hide "Closed" — not useful in the nav
   const days = Math.ceil((new Date(upcoming.value + 'T00:00:00').getTime() - today.getTime()) / 86400000);
   const color = days <= 3 ? 'text-red-300 bg-red-950/50 border-red-700'
     : days <= 7 ? 'text-amber-300 bg-amber-950/50 border-amber-700'
     : 'text-cyan-300 bg-cyan-950/50 border-cyan-700';
   return (
-    <span className={`flex items-center gap-1.5 text-xs font-medium border rounded-full px-3 py-1 ${color}`}>
+    <span className={`hidden sm:flex items-center gap-1 text-xs font-medium border rounded-lg px-2 py-1 ${color}`}>
       ⏱ {upcoming.label} — {days}d
     </span>
   );
@@ -169,7 +179,6 @@ export default function Home() {
   const handleAccountChange = (accountId: string) => {
     setSelectedAccountId(accountId);
     const account = AD_ACCOUNTS.find(a => a.id === accountId);
-    // Immediately update context for all tabs; Meta rows cleared until TestTracker re-fetches
     setAppData(prev => ({ ...prev, current: [], accountId, accountName: account?.name ?? '' }));
     setFetchKey(k => k + 1);
   };
@@ -189,13 +198,11 @@ export default function Home() {
 
   const handleSetDateRange = (v: string) => {
     setDateRange(v);
-    // Only increment fetchKey for non-custom ranges (custom waits for both dates)
     if (v !== 'custom') setFetchKey(k => k + 1);
   };
 
   const handleSetCustomStart = (v: string) => {
     setCustomStart(v);
-    // Trigger re-fetch once both dates are set
     if (v && customEnd) setFetchKey(k => k + 1);
   };
 
@@ -204,78 +211,52 @@ export default function Home() {
     if (customStart && v) setFetchKey(k => k + 1);
   };
 
-  const dataCount = appData.current.length;
-
   return (
     <div className="min-h-screen bg-zinc-950">
-      {/* Header */}
-      <header className="border-b border-zinc-800 bg-zinc-950/80 backdrop-blur-md sticky top-0 z-50">
+      {/* ── Single nav bar ────────────────────────────────────────────── */}
+      <header className="border-b border-zinc-800 bg-zinc-950/95 backdrop-blur-md sticky top-0 z-50">
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
-          <div className="flex items-center justify-between h-14">
-            {/* Logo */}
-            <div className="flex items-center gap-3">
-              <Image src="/logo.png" alt="morpheus" width={32} height={32} className="rounded-lg" />
-              <div>
-                <span className="text-white text-lg tracking-tight" style={{ fontFamily: "'Graduate', serif" }}>morpheus</span>
+          <div className="flex items-center h-14 gap-6">
+
+            {/* Left: Logo */}
+            <div className="flex items-center gap-2.5 shrink-0">
+              <Image src="/logo.png" alt="morpheus" width={28} height={28} className="rounded-lg" />
+              <span className="text-white text-base tracking-tight" style={{ fontFamily: "'Graduate', serif" }}>morpheus</span>
+            </div>
+
+            {/* Center: Tabs */}
+            <nav className="flex-1 flex items-center justify-center">
+              <div className="flex items-center">
+                {TABS.map(tab => (
+                  <button
+                    key={tab.id}
+                    onClick={() => setActiveTab(tab.id)}
+                    onMouseDown={e => e.preventDefault()}
+                    className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+                      activeTab === tab.id
+                        ? 'text-white bg-zinc-800'
+                        : 'text-zinc-500 hover:text-zinc-300'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
               </div>
-            </div>
-
-            {/* Status */}
-            <div className="flex items-center gap-3">
-              {dataCount > 0 && (
-                <div className="flex items-center gap-1.5">
-                  <div className="w-1.5 h-1.5 bg-green-400 rounded-full animate-pulse"></div>
-                  <span className="text-xs text-zinc-500 hidden sm:block">{dataCount} ad sets loaded</span>
-                  <span className="text-xs text-zinc-500 sm:hidden">{dataCount}</span>
-                </div>
-              )}
-              {appData.loadedAt && (
-                <span className="text-xs text-zinc-600 hidden md:block">
-                  {new Date(appData.loadedAt).toLocaleTimeString()}
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
-      </header>
-
-      {/* Tab Navigation */}
-      <div className="border-b border-zinc-800 bg-zinc-950/80 backdrop-blur-md sticky top-14 z-40">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6">
-          <div className="flex items-center justify-between">
-            <nav className="flex gap-1">
-              {TABS.map(tab => (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  onMouseDown={e => e.preventDefault()}
-                  className={`flex items-center gap-2 px-4 py-3.5 text-sm font-medium border-b-2 transition-[color,border-color] duration-200 ${
-                    activeTab === tab.id
-                      ? 'border-cyan-400 text-cyan-400'
-                      : 'border-transparent text-zinc-500 hover:text-zinc-300 hover:border-zinc-600'
-                  }`}
-                >
-                  {tab.icon}
-                  <span>{tab.label}</span>
-                  {tab.id === 'tracker' && dataCount > 0 && (
-                    <span className="bg-blue-600 text-white text-xs px-1.5 py-0.5 rounded-full">{dataCount}</span>
-                  )}
-                </button>
-              ))}
             </nav>
-            {/* Global account selector + date range + key date + alerts */}
-            <div className="py-2 flex items-center gap-2">
+
+            {/* Right: Controls */}
+            <div className="flex items-center gap-1.5 shrink-0">
               {/* Account selector */}
               <select
                 value={selectedAccountId}
                 onChange={e => handleAccountChange(e.target.value)}
-                className="bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1 text-white text-xs focus:outline-none focus:border-cyan-500 cursor-pointer"
+                className="bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1 text-zinc-300 text-xs focus:outline-none focus:border-cyan-500 cursor-pointer"
               >
                 {AD_ACCOUNTS.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
               </select>
-              <div className="w-px h-4 bg-zinc-700" />
-              {selectedAccountId && <KeyDateCountdown accountId={selectedAccountId} />}
-              <DateRangeSelectorGlobal
+
+              {/* Date range pill */}
+              <DateRangePill
                 dateRange={dateRange}
                 customStart={customStart}
                 customEnd={customEnd}
@@ -283,6 +264,11 @@ export default function Home() {
                 setCustomStart={handleSetCustomStart}
                 setCustomEnd={handleSetCustomEnd}
               />
+
+              {/* Key date countdown */}
+              <KeyDateCountdown accountId={selectedAccountId} />
+
+              {/* Alert bell */}
               <AlertPanel
                 sheetsData={sheetsData}
                 accountId={appData.accountId}
@@ -292,9 +278,10 @@ export default function Home() {
                 customEnd={customEnd}
               />
             </div>
+
           </div>
         </div>
-      </div>
+      </header>
 
       {/* Main Content */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6">

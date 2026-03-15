@@ -4,7 +4,7 @@ import { AD_ACCOUNTS, KeyDates } from '@/lib/accounts';
 import { parseAdSetName } from '@/lib/parseData';
 import { fetchSheetsData, buildSheetsContext } from '@/lib/sheets';
 
-const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
 // Audience segment patterns to extract from ad set names
 const AUDIENCE_PATTERNS: { label: string; pattern: RegExp }[] = [
@@ -71,7 +71,6 @@ ${lines.join('\n')}
 Top performing audience: ${best.audience} (${(best.roas * 100).toFixed(0)}% ROAS)${worst && worst.audience !== best.audience ? `\nWeakest audience by ROAS (min $500 spend): ${worst.audience} (${(worst.roas * 100).toFixed(0)}% ROAS)` : ''}`;
 }
 
-// Compute authoritative totals from all ad sets and format as a ground-truth block
 function buildGroundTruth(
   adSets: Record<string, unknown>[],
   accountName?: string,
@@ -128,8 +127,7 @@ Threshold Settings:
 }
 
 export async function POST(req: NextRequest) {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) {
+  if (!process.env.ANTHROPIC_API_KEY) {
     return new Response(JSON.stringify({ error: 'ANTHROPIC_API_KEY not configured' }), {
       status: 500,
       headers: { 'Content-Type': 'application/json' },
@@ -151,8 +149,14 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Cross-channel Google Sheets context — injected into systemPrompt for ALL agents
-    // (Vad, Alex, Chase all receive full channel breakdown; agent identity is set via systemPersona)
+    if (!messages || !Array.isArray(messages) || messages.length === 0) {
+      return new Response(JSON.stringify({ error: 'Messages array required' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    // Cross-channel Google Sheets context
     let sheetsContext = '';
     try {
       const sheetsData = await fetchSheetsData();
@@ -164,7 +168,7 @@ export async function POST(req: NextRequest) {
     // Ground truth — always injected so totals are never ambiguous
     const groundTruth = buildGroundTruth(adSets, accountName, dateLabel);
 
-    // Build key dates context
+    // Key dates context
     let keyDatesContext = '';
     {
       const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -196,23 +200,19 @@ export async function POST(req: NextRequest) {
     const basePrompt = systemPromptOverride ?? buildSystemPrompt(adSets, thresholds, systemPersona);
     const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, sheetsContext, clientContext].filter(Boolean).join('');
 
-    const stream = await client.messages.stream({
+    const stream = await anthropic.messages.stream({
       model: 'claude-sonnet-4-5',
-      max_tokens: 2048,
+      max_tokens: 1000,
       system: systemPrompt,
-      messages: messages ?? [{ role: 'user', content: 'Give me a performance overview of these ad sets.' }],
+      messages: messages,
     });
 
-    const encoder = new TextEncoder();
     const readable = new ReadableStream({
       async start(controller) {
         try {
           for await (const chunk of stream) {
-            if (
-              chunk.type === 'content_block_delta' &&
-              chunk.delta.type === 'text_delta'
-            ) {
-              controller.enqueue(encoder.encode(chunk.delta.text));
+            if (chunk.type === 'content_block_delta' && chunk.delta.type === 'text_delta') {
+              controller.enqueue(new TextEncoder().encode(chunk.delta.text));
             }
           }
         } finally {
@@ -230,9 +230,9 @@ export async function POST(req: NextRequest) {
     });
   } catch (error) {
     console.error('Analysis error:', error);
-    return new Response(JSON.stringify({ error: error instanceof Error ? error.message : 'Analysis failed' }), {
-      status: 500,
-      headers: { 'Content-Type': 'application/json' },
-    });
+    return new Response(
+      JSON.stringify({ error: error instanceof Error ? error.message : 'Analysis failed' }),
+      { status: 500, headers: { 'Content-Type': 'application/json' } }
+    );
   }
 }

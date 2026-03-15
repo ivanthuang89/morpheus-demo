@@ -8,6 +8,7 @@ export interface SheetMetrics {
   tofuDollars: number;
   funded: number;
   fundedDollars: number;
+  pixelFundedDollars: number;
 }
 
 export interface SheetRow {
@@ -38,7 +39,7 @@ function parseNum(v: string | undefined): number {
 }
 
 function emptyMetrics(): SheetMetrics {
-  return { spend: 0, traffic: 0, starts: 0, tofu: 0, tofuDollars: 0, funded: 0, fundedDollars: 0 };
+  return { spend: 0, traffic: 0, starts: 0, tofu: 0, tofuDollars: 0, funded: 0, fundedDollars: 0, pixelFundedDollars: 0 };
 }
 
 function metricField(raw: string): keyof SheetMetrics | null {
@@ -50,6 +51,7 @@ function metricField(raw: string): keyof SheetMetrics | null {
   if (s === 'tofu$') return 'tofuDollars';
   if (s === 'funded') return 'funded';
   if (s === 'funded$') return 'fundedDollars';
+  if (s === 'pixelfunded$' || s === 'pixel funded$' || s === 'pixelfunded' || s === 'pixel funded') return 'pixelFundedDollars';
   return null;
 }
 
@@ -136,31 +138,34 @@ function parseFullSheet(rawRows: string[][]): SheetRow[] {
     results.push({
       date,
       actuals: {
-        spend:         parseNum(r[1]),
-        traffic:       parseNum(r[2]),
-        starts:        parseNum(r[3]),
-        tofu:          parseNum(r[4]),
-        tofuDollars:   parseNum(r[5]),
-        funded:        parseNum(r[6]),
-        fundedDollars: parseNum(r[7]),
+        spend:               parseNum(r[1]),
+        traffic:             parseNum(r[2]),
+        starts:              parseNum(r[3]),
+        tofu:                parseNum(r[4]),
+        tofuDollars:         parseNum(r[5]),
+        funded:              parseNum(r[6]),
+        fundedDollars:       parseNum(r[7]),
+        pixelFundedDollars:  0,
       },
       forecast: {
-        spend:         parseNum(r[8]),
-        traffic:       parseNum(r[9]),
-        starts:        parseNum(r[10]),
-        tofu:          parseNum(r[11]),
-        tofuDollars:   parseNum(r[12]),
-        funded:        parseNum(r[13]),
-        fundedDollars: parseNum(r[14]),
+        spend:               parseNum(r[8]),
+        traffic:             parseNum(r[9]),
+        starts:              parseNum(r[10]),
+        tofu:                parseNum(r[11]),
+        tofuDollars:         parseNum(r[12]),
+        funded:              parseNum(r[13]),
+        fundedDollars:       parseNum(r[14]),
+        pixelFundedDollars:  0,
       },
       snapshot: {
-        spend:         parseNum(r[16]),
-        traffic:       parseNum(r[17]),
-        starts:        parseNum(r[18]),
-        tofu:          parseNum(r[19]),
-        tofuDollars:   parseNum(r[20]),
-        funded:        parseNum(r[21]),
-        fundedDollars: parseNum(r[22]),
+        spend:               parseNum(r[16]),
+        traffic:             parseNum(r[17]),
+        starts:              parseNum(r[18]),
+        tofu:                parseNum(r[19]),
+        tofuDollars:         parseNum(r[20]),
+        funded:              parseNum(r[21]),
+        fundedDollars:       parseNum(r[22]),
+        pixelFundedDollars:  0,
       },
       channels,
     });
@@ -177,31 +182,34 @@ function parseRows(rawRows: string[][]): SheetRow[] {
     results.push({
       date,
       actuals: {
-        spend:         parseNum(r[1]),
-        traffic:       parseNum(r[2]),
-        starts:        parseNum(r[3]),
-        tofu:          parseNum(r[4]),
-        tofuDollars:   parseNum(r[5]),
-        funded:        parseNum(r[6]),
-        fundedDollars: parseNum(r[7]),
+        spend:               parseNum(r[1]),
+        traffic:             parseNum(r[2]),
+        starts:              parseNum(r[3]),
+        tofu:                parseNum(r[4]),
+        tofuDollars:         parseNum(r[5]),
+        funded:              parseNum(r[6]),
+        fundedDollars:       parseNum(r[7]),
+        pixelFundedDollars:  0,
       },
       forecast: {
-        spend:         parseNum(r[8]),
-        traffic:       parseNum(r[9]),
-        starts:        parseNum(r[10]),
-        tofu:          parseNum(r[11]),
-        tofuDollars:   parseNum(r[12]),
-        funded:        parseNum(r[13]),
-        fundedDollars: parseNum(r[14]),
+        spend:               parseNum(r[8]),
+        traffic:             parseNum(r[9]),
+        starts:              parseNum(r[10]),
+        tofu:                parseNum(r[11]),
+        tofuDollars:         parseNum(r[12]),
+        funded:              parseNum(r[13]),
+        fundedDollars:       parseNum(r[14]),
+        pixelFundedDollars:  0,
       },
       snapshot: {
-        spend:         parseNum(r[16]),
-        traffic:       parseNum(r[17]),
-        starts:        parseNum(r[18]),
-        tofu:          parseNum(r[19]),
-        tofuDollars:   parseNum(r[20]),
-        funded:        parseNum(r[21]),
-        fundedDollars: parseNum(r[22]),
+        spend:               parseNum(r[16]),
+        traffic:             parseNum(r[17]),
+        starts:              parseNum(r[18]),
+        tofu:                parseNum(r[19]),
+        tofuDollars:         parseNum(r[20]),
+        funded:              parseNum(r[21]),
+        fundedDollars:       parseNum(r[22]),
+        pixelFundedDollars:  0,
       },
       channels: {},
     });

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Image from 'next/image';
 import { Bot, BookOpen } from 'lucide-react';
 import { AppData, ThresholdSettings, DEFAULT_THRESHOLDS } from '@/lib/types';
@@ -18,7 +18,7 @@ type Tab = 'tracker' | 'pacing' | 'actions' | 'ivanbot' | 'clienthub';
 const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
   {
     id: 'tracker',
-    label: 'Ads Tracker',
+    label: 'Meta Ads Tracker',
     icon: (
       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
@@ -77,6 +77,16 @@ function DateRangeSelectorGlobal({
   dateRange, customStart, customEnd,
   setDateRange, setCustomStart, setCustomEnd,
 }: DateRangeSelectorGlobalProps) {
+  const endDateRef = useRef<HTMLInputElement>(null);
+
+  const handleStartChange = (v: string) => {
+    setCustomStart(v);
+    if (v) {
+      // Small timeout to let React flush the state before focusing
+      setTimeout(() => endDateRef.current?.showPicker?.(), 50);
+    }
+  };
+
   return (
     <div className="flex items-center gap-1.5">
       {DATE_BUTTONS.map(btn => (
@@ -98,12 +108,13 @@ function DateRangeSelectorGlobal({
           <input
             type="date"
             value={customStart}
-            onChange={e => setCustomStart(e.target.value)}
+            onChange={e => handleStartChange(e.target.value)}
             className="bg-zinc-800 border border-zinc-700 rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-cyan-500"
             style={{ colorScheme: 'dark' }}
           />
           <span className="text-zinc-600 text-xs">—</span>
           <input
+            ref={endDateRef}
             type="date"
             value={customEnd}
             onChange={e => setCustomEnd(e.target.value)}

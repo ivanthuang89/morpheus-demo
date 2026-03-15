@@ -103,24 +103,26 @@ interface ChannelEntry {
   funded: number;
   cpFunded: number;
   roas: number;
+  pixelFundedDollars: number;
   pixelRoas: number;
 }
 
-function getChannelType(name: string): 'paid' | 'comms' | 'referral' | 'other' {
+function getChannelType(name: string): 'paid' | 'comms' | 'referral' | 'partnerships' | 'other' {
   if (/facebook|meta|google|bing|tiktok|twitter|linkedin|taboola/i.test(name)) return 'paid';
   if (/email|flow|sms/i.test(name)) return 'comms';
   if (/referral|homepage/i.test(name)) return 'referral';
+  if (/partnership/i.test(name)) return 'partnerships';
   return 'other';
 }
 
 function getChannelRec(ch: ChannelEntry) {
   const type = getChannelType(ch.name);
-  if (type === 'comms') {
+  if (type === 'comms')
     return { label: 'Comms', color: 'border-zinc-700', badge: 'bg-zinc-800 text-zinc-400', dot: 'bg-zinc-500' };
-  }
-  if (type === 'referral') {
+  if (type === 'referral')
     return { label: 'Referral', color: 'border-zinc-700', badge: 'bg-zinc-800 text-zinc-400', dot: 'bg-zinc-500' };
-  }
+  if (type === 'partnerships')
+    return { label: 'Partnerships', color: 'border-zinc-700', badge: 'bg-zinc-800 text-zinc-400', dot: 'bg-zinc-500' };
   if (ch.funded === 0)
     return { label: 'No Data', color: 'border-zinc-700', badge: 'bg-zinc-800 text-zinc-500', dot: 'bg-zinc-600' };
   if (ch.roas > 200 && ch.cpFunded > 0 && ch.cpFunded < 1500)
@@ -135,23 +137,28 @@ let sheetsCache: { daily: SheetRow[]; forecast: SheetRow[] } | null = null;
 let sheetsCacheTime = 0;
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
-type ActiveFilter = '' | 'paid' | 'comms' | 'referral' | 'Scale' | 'Monitor' | 'Cut';
+type TypeFilter   = '' | 'paid' | 'comms' | 'referral' | 'partnerships';
+type StatusFilter = '' | 'Scale' | 'Monitor' | 'Cut';
 
-const FILTER_CHIPS: { label: string; value: ActiveFilter }[] = [
-  { label: 'All',      value: '' },
-  { label: 'Paid',     value: 'paid' },
-  { label: 'Comms',    value: 'comms' },
-  { label: 'Referral', value: 'referral' },
-  { label: 'Scale',    value: 'Scale' },
-  { label: 'Monitor',  value: 'Monitor' },
-  { label: 'Cut',      value: 'Cut' },
+const TYPE_CHIPS:   { label: string; value: TypeFilter }[]   = [
+  { label: 'All',          value: '' },
+  { label: 'Paid',         value: 'paid' },
+  { label: 'Comms',        value: 'comms' },
+  { label: 'Referral',     value: 'referral' },
+  { label: 'Partnerships', value: 'partnerships' },
+];
+const STATUS_CHIPS: { label: string; value: StatusFilter }[] = [
+  { label: 'Scale',   value: 'Scale' },
+  { label: 'Monitor', value: 'Monitor' },
+  { label: 'Cut',     value: 'Cut' },
 ];
 
 export default function PacingTab({ dateRange = 'last_30d', customStart = '', customEnd = '' }: PacingTabProps) {
   const [data, setData] = useState<PacingData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [activeFilter, setActiveFilter] = useState<ActiveFilter>('');
+  const [typeFilter,   setTypeFilter]   = useState<TypeFilter>('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('');
 
   // Scroll sync refs for mirrored top scrollbar
   const topScrollRef   = useRef<HTMLDivElement>(null);
@@ -244,6 +251,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
       funded: d.funded,
       cpFunded: d.funded > 0 ? d.spend / d.funded : 0,
       roas: d.spend > 0 ? (d.fundedDollars / d.spend) * 100 : 0,
+      pixelFundedDollars: d.pixelFundedDollars,
       pixelRoas: d.spend > 0 && d.pixelFundedDollars > 0 ? (d.pixelFundedDollars / d.spend) * 100 : 0,
     }))
     .sort((a, b) => b.spend - a.spend);
@@ -254,10 +262,10 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
     : 'Last 30 Days';
 
   const filteredChannels = channelList.filter(ch => {
-    if (!activeFilter) return true;
     const type = getChannelType(ch.name);
-    if (activeFilter === 'paid' || activeFilter === 'comms' || activeFilter === 'referral') return type === activeFilter;
-    return getChannelRec(ch).label === activeFilter;
+    if (typeFilter && type !== typeFilter) return false;
+    if (statusFilter && getChannelRec(ch).label !== statusFilter) return false;
+    return true;
   });
 
   return (
@@ -300,23 +308,33 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-sm font-semibold text-zinc-300">Channel Breakdown ({rangeLabel})</h3>
           </div>
-          <div className="flex flex-wrap items-center gap-1 mb-3">
-            {FILTER_CHIPS.map(({ label, value }) => {
-              const active = activeFilter === value;
-              return (
-                <button
-                  key={label}
-                  onClick={() => setActiveFilter(active ? '' : value)}
-                  className={`text-xs px-2.5 py-1 rounded-lg border transition-colors ${
-                    active
-                      ? 'bg-cyan-900/60 border-cyan-700 text-cyan-300'
-                      : 'bg-zinc-800 border-zinc-700 text-zinc-500 hover:text-zinc-300'
-                  }`}
-                >
-                  {label}
-                </button>
-              );
-            })}
+          <div className="space-y-1.5 mb-3">
+            {/* Type row */}
+            <div className="flex items-center gap-1">
+              <span className="text-[10px] text-zinc-500 uppercase tracking-wide w-14 shrink-0">Type</span>
+              {TYPE_CHIPS.map(({ label, value }) => {
+                const active = typeFilter === value;
+                return (
+                  <button key={label} onClick={() => setTypeFilter(active ? '' : value)}
+                    className={`text-xs px-2.5 py-1 rounded-lg border transition-colors ${active ? 'bg-cyan-900/60 border-cyan-700 text-cyan-300' : 'bg-zinc-800 border-zinc-700 text-zinc-500 hover:text-zinc-300'}`}>
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+            {/* Status row */}
+            <div className="flex items-center gap-1">
+              <span className="text-[10px] text-zinc-500 uppercase tracking-wide w-14 shrink-0">Status</span>
+              {STATUS_CHIPS.map(({ label, value }) => {
+                const active = statusFilter === value;
+                return (
+                  <button key={label} onClick={() => setStatusFilter(active ? '' : value)}
+                    className={`text-xs px-2.5 py-1 rounded-lg border transition-colors ${active ? 'bg-cyan-900/60 border-cyan-700 text-cyan-300' : 'bg-zinc-800 border-zinc-700 text-zinc-500 hover:text-zinc-300'}`}>
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* Mirrored top scrollbar */}
@@ -405,13 +423,19 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                           </div>
                         </div>
 
-                        {/* Funded ROAS (Pixel) — full width, only when data present */}
+                        {/* Pixel metrics — full width, only when Funded $ (Pixel) is present */}
                         {ch.pixelRoas > 0 && (
-                          <div className="mt-2 pt-2 border-t border-zinc-800">
-                            <p className="text-[10px] text-zinc-500 uppercase tracking-wide mb-0.5">Funded ROAS (Pixel)</p>
-                            <p className={`text-sm font-semibold ${ch.pixelRoas > 200 ? 'text-emerald-400' : ch.pixelRoas < 50 ? 'text-red-400' : 'text-amber-400'}`}>
-                              {fmtPct(ch.pixelRoas)}
-                            </p>
+                          <div className="mt-2 pt-2 border-t border-zinc-800 grid grid-cols-2 gap-2">
+                            <div>
+                              <p className="text-[10px] text-zinc-500 uppercase tracking-wide mb-0.5">Funded $ (Pixel)</p>
+                              <p className="text-sm font-semibold text-cyan-300">{fmt2(ch.pixelFundedDollars)}</p>
+                            </div>
+                            <div>
+                              <p className="text-[10px] text-zinc-500 uppercase tracking-wide mb-0.5">Funded ROAS (Pixel)</p>
+                              <p className={`text-sm font-semibold ${ch.pixelRoas > 200 ? 'text-emerald-400' : ch.pixelRoas < 50 ? 'text-red-400' : 'text-amber-400'}`}>
+                                {fmtPct(ch.pixelRoas)}
+                              </p>
+                            </div>
                           </div>
                         )}
                       </>

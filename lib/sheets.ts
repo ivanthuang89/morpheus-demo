@@ -51,7 +51,7 @@ function metricField(raw: string): keyof SheetMetrics | null {
   if (s === 'tofu$') return 'tofuDollars';
   if (s === 'funded') return 'funded';
   if (s === 'funded$') return 'fundedDollars';
-  if (s === 'pixelfunded$' || s === 'pixel funded$' || s === 'pixelfunded' || s === 'pixel funded') return 'pixelFundedDollars';
+  if (s === 'funded$(pixel)' || s === 'pixelfunded$' || s === 'pixel funded$' || s === 'pixelfunded' || s === 'pixel funded') return 'pixelFundedDollars';
   return null;
 }
 

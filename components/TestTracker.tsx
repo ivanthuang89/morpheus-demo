@@ -32,7 +32,7 @@ interface TestTrackerProps {
   thresholds: ThresholdSettings;
   onThresholdsChange: (t: ThresholdSettings) => void;
   onDataLoaded: (data: AppData) => void;
-  onAccountChange?: (accountId: string) => void;
+  accountId: string;
   dateRange?: string;
   customStart?: string;
   customEnd?: string;
@@ -83,9 +83,8 @@ const colMinW = (k: string) => COL_MIN_W[k] ?? 80;
 const ADSET_COL_KEYS  = ['adSetName','funnel','format','spend','revenue','purchases','roas','cpa','ctr','status'] as const;
 const AD_COL_KEYS     = ['adName','adSetName','campaignName','spend','impressions','clicks','purchases','revenue','roas','ctr'] as const;
 
-export default function TestTracker({ data, thresholds, onThresholdsChange, onDataLoaded, onAccountChange, dateRange: globalDateRange, customStart: globalCustomStart, customEnd: globalCustomEnd, fetchKey }: TestTrackerProps) {
+export default function TestTracker({ data, thresholds, onThresholdsChange, onDataLoaded, accountId: selectedAccountId, dateRange: globalDateRange, customStart: globalCustomStart, customEnd: globalCustomEnd, fetchKey }: TestTrackerProps) {
   // ── Toolbar / fetch state ────────────────────────────────────────────────
-  const [selectedAccountId, setSelectedAccountId] = useState(data.accountId ?? AD_ACCOUNTS[0].id);
   const [dateRange, setDateRange] = useState<DateRange>({ type: (globalDateRange ?? 'last_30d') as DateRange['type'] });
   const [customStart, setCustomStart] = useState(globalCustomStart ?? '');
   const [customEnd, setCustomEnd] = useState(globalCustomEnd ?? '');
@@ -347,9 +346,6 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
     }
   }, [thresholds, onDataLoaded, showToast]);
 
-  // Notify parent when account changes (for nav bar countdown)
-  useEffect(() => { onAccountChange?.(selectedAccountId); }, [selectedAccountId]); // eslint-disable-line react-hooks/exhaustive-deps
-
   // Sync global date range into local state when it changes from parent
   useEffect(() => {
     if (globalDateRange) {
@@ -496,15 +492,6 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
 
       {/* Toolbar */}
       <div className="bg-zinc-900/95 backdrop-blur-sm border border-zinc-700 rounded-xl px-4 py-3 flex flex-wrap items-center gap-3 sticky top-[105px] z-30">
-        {/* Account selector */}
-        <select
-          value={selectedAccountId}
-          onChange={e => setSelectedAccountId(e.target.value)}
-          className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-1.5 text-white text-sm focus:outline-none focus:border-cyan-400 cursor-pointer"
-        >
-          {AD_ACCOUNTS.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
-        </select>
-
         {/* Spacer */}
         <div className="flex-1" />
 

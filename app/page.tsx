@@ -6,6 +6,7 @@ import { Bot, BookOpen } from 'lucide-react';
 import { AppData, ThresholdSettings, DEFAULT_THRESHOLDS } from '@/lib/types';
 import { SheetRow } from '@/lib/sheets';
 import { getKeyDates } from '@/lib/clientDocs';
+import { AD_ACCOUNTS } from '@/lib/accounts';
 import TestTracker from '@/components/TestTracker';
 import IvanBot from '@/components/IvanBot';
 import ClientHub from '@/components/ClientHub';
@@ -162,8 +163,16 @@ export default function Home() {
   const [appData, setAppData] = useState<AppData>({ current: [] });
   const [thresholds, setThresholds] = useState<ThresholdSettings>(DEFAULT_THRESHOLDS);
 
-  // ── Selected account (for key date countdown) ─────────────────────────────
-  const [selectedAccountId, setSelectedAccountId] = useState<string>('');
+  // ── Global account selector ────────────────────────────────────────────────
+  const [selectedAccountId, setSelectedAccountId] = useState<string>(AD_ACCOUNTS[0].id);
+
+  const handleAccountChange = (accountId: string) => {
+    setSelectedAccountId(accountId);
+    const account = AD_ACCOUNTS.find(a => a.id === accountId);
+    // Immediately update context for all tabs; Meta rows cleared until TestTracker re-fetches
+    setAppData(prev => ({ ...prev, current: [], accountId, accountName: account?.name ?? '' }));
+    setFetchKey(k => k + 1);
+  };
 
   // ── Global date range state ────────────────────────────────────────────────
   const [dateRange, setDateRange] = useState<string>('mtd');
@@ -254,8 +263,17 @@ export default function Home() {
                 </button>
               ))}
             </nav>
-            {/* Global date range selector + key date + alerts */}
+            {/* Global account selector + date range + key date + alerts */}
             <div className="py-2 flex items-center gap-2">
+              {/* Account selector */}
+              <select
+                value={selectedAccountId}
+                onChange={e => handleAccountChange(e.target.value)}
+                className="bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1 text-white text-xs focus:outline-none focus:border-cyan-500 cursor-pointer"
+              >
+                {AD_ACCOUNTS.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </select>
+              <div className="w-px h-4 bg-zinc-700" />
               {selectedAccountId && <KeyDateCountdown accountId={selectedAccountId} />}
               <DateRangeSelectorGlobal
                 dateRange={dateRange}
@@ -286,7 +304,7 @@ export default function Home() {
             thresholds={thresholds}
             onThresholdsChange={setThresholds}
             onDataLoaded={setAppData}
-            onAccountChange={setSelectedAccountId}
+            accountId={selectedAccountId}
             dateRange={dateRange}
             customStart={customStart}
             customEnd={customEnd}

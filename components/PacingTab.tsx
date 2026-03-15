@@ -51,6 +51,10 @@ function filterByDateRange(rows: SheetRow[], range: string, start: string, end: 
     const e = new Date(end + 'T23:59:59');
     return rows.filter(r => { const d = parseD(r.date); return d && d >= s && d <= e; });
   }
+  if (range === 'mtd') {
+    const firstOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+    return rows.filter(r => { const d = parseD(r.date); return d && d >= firstOfMonth && d <= today; });
+  }
   const days = range === 'last_7d' ? 7 : range === 'last_14d' ? 14 : 30;
   const cutoff = new Date(today); cutoff.setDate(today.getDate() - days);
   return rows.filter(r => { const d = parseD(r.date); return d && d >= cutoff && d <= today; });
@@ -256,8 +260,11 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
     }))
     .sort((a, b) => b.spend - a.spend);
 
-  const rangeLabel = dateRange === 'last_7d' ? 'Last 7 Days'
+  const today = new Date();
+  const mtdLabel = `${today.getMonth() + 1}/1 — ${today.getMonth() + 1}/${today.getDate()}`;
+  const rangeLabel = dateRange === 'last_7d'  ? 'Last 7 Days'
     : dateRange === 'last_14d' ? 'Last 14 Days'
+    : dateRange === 'mtd'      ? `MTD (${mtdLabel})`
     : dateRange === 'custom' && customStart && customEnd ? `${customStart} — ${customEnd}`
     : 'Last 30 Days';
 
@@ -308,10 +315,10 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-sm font-semibold text-zinc-300">Channel Breakdown ({rangeLabel})</h3>
           </div>
-          <div className="space-y-1.5 mb-3">
-            {/* Type row */}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 mb-3">
+            {/* Type group */}
             <div className="flex items-center gap-1">
-              <span className="text-[10px] text-zinc-500 uppercase tracking-wide w-14 shrink-0">Type</span>
+              <span className="text-[10px] text-zinc-500 uppercase tracking-wide mr-0.5">Type</span>
               {TYPE_CHIPS.map(({ label, value }) => {
                 const active = typeFilter === value;
                 return (
@@ -322,9 +329,11 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                 );
               })}
             </div>
-            {/* Status row */}
+            {/* Subtle divider */}
+            <div className="hidden sm:block w-px h-4 bg-zinc-700" />
+            {/* Status group */}
             <div className="flex items-center gap-1">
-              <span className="text-[10px] text-zinc-500 uppercase tracking-wide w-14 shrink-0">Status</span>
+              <span className="text-[10px] text-zinc-500 uppercase tracking-wide mr-0.5">Status</span>
               {STATUS_CHIPS.map(({ label, value }) => {
                 const active = statusFilter === value;
                 return (
@@ -358,9 +367,9 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                 const isSimple = type === 'comms' || type === 'referral';
 
                 return (
-                  <div key={ch.name} className={`bg-zinc-900 border ${rec.color} rounded-xl p-4`}>
+                  <div key={ch.name} className={`bg-zinc-900 border ${rec.color} rounded-xl p-3`}>
                     {/* Card header */}
-                    <div className="flex items-start justify-between mb-3">
+                    <div className="flex items-start justify-between mb-2">
                       <div>
                         <p className="text-sm font-semibold text-white leading-tight">{ch.name}</p>
                         {(isPro || isRtg) && (
@@ -377,24 +386,24 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
 
                     {isSimple ? (
                       /* Comms / Referral — simplified: Funded $ + Investors only */
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="grid grid-cols-2 gap-1.5">
                         <div>
                           <p className="text-[10px] text-zinc-500 uppercase tracking-wide mb-0.5">Funded $</p>
-                          <p className="text-sm font-semibold text-cyan-300">{ch.fundedDollars > 0 ? fmt2(ch.fundedDollars) : '—'}</p>
+                          <p className="text-xs font-semibold text-cyan-300">{ch.fundedDollars > 0 ? fmt2(ch.fundedDollars) : '—'}</p>
                         </div>
                         <div>
                           <p className="text-[10px] text-zinc-500 uppercase tracking-wide mb-0.5">Funded Investors</p>
-                          <p className="text-sm font-semibold text-zinc-300">{ch.funded > 0 ? fmtInt(ch.funded) : '—'}</p>
+                          <p className="text-xs font-semibold text-zinc-300">{ch.funded > 0 ? fmtInt(ch.funded) : '—'}</p>
                         </div>
                       </div>
                     ) : (
                       /* Paid / Other — full metrics */
                       <>
-                        <div className="grid grid-cols-2 gap-2">
+                        <div className="grid grid-cols-2 gap-1.5">
                           {/* Spend */}
                           <div>
                             <p className="text-[10px] text-zinc-500 uppercase tracking-wide mb-0.5">Spend</p>
-                            <p className="text-sm font-semibold text-cyan-300">{fmt2(ch.spend)}</p>
+                            <p className="text-xs font-semibold text-cyan-300">{fmt2(ch.spend)}</p>
                             <div className="mt-1 h-1 w-full bg-zinc-800 rounded-full overflow-hidden">
                               <div className="h-full bg-cyan-600/50 rounded-full" style={{ width: `${Math.min(spendPctOfTotal, 100)}%` }} />
                             </div>
@@ -404,7 +413,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                           {/* Funded ROAS */}
                           <div>
                             <p className="text-[10px] text-zinc-500 uppercase tracking-wide mb-0.5">Funded ROAS</p>
-                            <p className={`text-sm font-semibold ${ch.roas > 200 ? 'text-emerald-400' : ch.roas < 50 ? 'text-red-400' : 'text-amber-400'}`}>
+                            <p className={`text-xs font-semibold ${ch.roas > 200 ? 'text-emerald-400' : ch.roas < 50 ? 'text-red-400' : 'text-amber-400'}`}>
                               {ch.roas > 0 ? fmtPct(ch.roas) : '—'}
                             </p>
                           </div>
@@ -412,27 +421,27 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                           {/* Funded $ */}
                           <div>
                             <p className="text-[10px] text-zinc-500 uppercase tracking-wide mb-0.5">Funded $</p>
-                            <p className="text-sm font-semibold text-cyan-300">{ch.fundedDollars > 0 ? fmt2(ch.fundedDollars) : '—'}</p>
-                            {ch.funded > 0 && <p className="text-[10px] text-zinc-600 mt-0.5">{fmtInt(ch.funded)} investors</p>}
+                            <p className="text-xs font-semibold text-cyan-300">{ch.fundedDollars > 0 ? fmt2(ch.fundedDollars) : '—'}</p>
+                            {ch.funded > 0 && <p className="text-[10px] text-zinc-600 mt-0.5">{fmtInt(ch.funded)} inv</p>}
                           </div>
 
                           {/* Cost per Funded */}
                           <div>
                             <p className="text-[10px] text-zinc-500 uppercase tracking-wide mb-0.5">Cost per Funded</p>
-                            <p className="text-sm font-semibold text-zinc-300">{ch.cpFunded > 0 ? fmt2(ch.cpFunded) : '—'}</p>
+                            <p className="text-xs font-semibold text-zinc-300">{ch.cpFunded > 0 ? fmt2(ch.cpFunded) : '—'}</p>
                           </div>
                         </div>
 
-                        {/* Pixel metrics — full width, only when Funded $ (Pixel) is present */}
+                        {/* Pixel metrics — compact two-column row below 2x2 grid */}
                         {ch.pixelRoas > 0 && (
-                          <div className="mt-2 pt-2 border-t border-zinc-800 grid grid-cols-2 gap-2">
+                          <div className="mt-1.5 pt-1.5 border-t border-zinc-800 grid grid-cols-2 gap-1.5">
                             <div>
                               <p className="text-[10px] text-zinc-500 uppercase tracking-wide mb-0.5">Funded $ (Pixel)</p>
-                              <p className="text-sm font-semibold text-cyan-300">{fmt2(ch.pixelFundedDollars)}</p>
+                              <p className="text-xs font-semibold text-cyan-300">{fmt2(ch.pixelFundedDollars)}</p>
                             </div>
                             <div>
-                              <p className="text-[10px] text-zinc-500 uppercase tracking-wide mb-0.5">Funded ROAS (Pixel)</p>
-                              <p className={`text-sm font-semibold ${ch.pixelRoas > 200 ? 'text-emerald-400' : ch.pixelRoas < 50 ? 'text-red-400' : 'text-amber-400'}`}>
+                              <p className="text-[10px] text-zinc-500 uppercase tracking-wide mb-0.5">ROAS (Pixel)</p>
+                              <p className={`text-xs font-semibold ${ch.pixelRoas > 200 ? 'text-emerald-400' : ch.pixelRoas < 50 ? 'text-red-400' : 'text-amber-400'}`}>
                                 {fmtPct(ch.pixelRoas)}
                               </p>
                             </div>

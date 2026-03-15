@@ -305,6 +305,13 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
       if (range.type === 'custom' && start && end) {
         params.set('since', start);
         params.set('until', end);
+      } else if (range.type === 'mtd') {
+        const today = new Date();
+        const mm = String(today.getMonth() + 1).padStart(2, '0');
+        const dd = String(today.getDate()).padStart(2, '0');
+        const yyyy = today.getFullYear();
+        params.set('since', `${yyyy}-${mm}-01`);
+        params.set('until', `${yyyy}-${mm}-${dd}`);
       } else {
         params.set('date_preset', range.type);
       }
@@ -320,6 +327,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
           range.type === 'last_7d'  ? 'the last 7 days' :
           range.type === 'last_14d' ? 'the last 14 days' :
           range.type === 'last_30d' ? 'the last 30 days' :
+          range.type === 'mtd'      ? 'month to date' :
           (start && end) ? `${start} to ${end}` : 'the selected period';
         onDataLoaded({
           current: rows,

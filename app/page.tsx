@@ -58,10 +58,11 @@ const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
 // ── Date Range Selector (global, rendered in nav bar) ─────────────────────────
 
 const DATE_BUTTONS = [
-  { label: '7d',   value: 'last_7d'  },
-  { label: '14d',  value: 'last_14d' },
-  { label: '30d',  value: 'last_30d' },
-  { label: 'Custom', value: 'custom' },
+  { label: '7d',     value: 'last_7d'  },
+  { label: '14d',    value: 'last_14d' },
+  { label: '30d',    value: 'last_30d' },
+  { label: 'MTD',    value: 'mtd'      },
+  { label: 'Custom', value: 'custom'   },
 ] as const;
 
 interface DateRangeSelectorGlobalProps {

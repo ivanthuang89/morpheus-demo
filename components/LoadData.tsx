@@ -90,6 +90,13 @@ export default function LoadData({ onDataLoaded, thresholds, dateRange: propDate
       if (dateRange.type === 'custom' && customStart && customEnd) {
         params.set('since', customStart);
         params.set('until', customEnd);
+      } else if (dateRange.type === 'mtd') {
+        const today = new Date();
+        const mm = String(today.getMonth() + 1).padStart(2, '0');
+        const dd = String(today.getDate()).padStart(2, '0');
+        const yyyy = today.getFullYear();
+        params.set('since', `${yyyy}-${mm}-01`);
+        params.set('until', `${yyyy}-${mm}-${dd}`);
       } else {
         params.set('date_preset', dateRange.type);
       }
@@ -112,9 +119,10 @@ export default function LoadData({ onDataLoaded, thresholds, dateRange: propDate
       } else {
         const account = AD_ACCOUNTS.find(a => a.id === selectedAccountId);
         const dateLabel =
-          dateRange.type === 'last_7d' ? 'the last 7 days' :
+          dateRange.type === 'last_7d'  ? 'the last 7 days' :
           dateRange.type === 'last_14d' ? 'the last 14 days' :
           dateRange.type === 'last_30d' ? 'the last 30 days' :
+          dateRange.type === 'mtd'      ? 'month to date' :
           (customStart && customEnd) ? `${customStart} to ${customEnd}` : 'the selected period';
         const priorLabel =
           dateRange.type === 'last_7d' ? 'vs prior 7d' :

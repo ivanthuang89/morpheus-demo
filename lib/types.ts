@@ -75,7 +75,7 @@ export interface KPISummary {
 }
 
 export interface DateRange {
-  type: 'last_7d' | 'last_14d' | 'last_30d' | 'custom';
+  type: 'last_7d' | 'last_14d' | 'last_30d' | 'mtd' | 'custom';
   startDate?: string;
   endDate?: string;
 }

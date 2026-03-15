@@ -927,10 +927,11 @@ function WinnersLosersPanel({ rows }: { rows: AdSetRow[] }) {
     .sort((a, b) => b.spend - a.spend)
     .slice(0, 5);
   if (winners.length === 0 && losers.length === 0) return null;
+  const bothPresent = winners.length > 0 && losers.length > 0;
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+    <div className={`flex gap-4 ${bothPresent ? 'flex-col sm:flex-row' : ''}`}>
       {winners.length > 0 && (
-        <div>
+        <div className={bothPresent ? 'sm:w-1/2' : 'w-full'}>
           <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wide mb-3 flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-green-400 inline-block"></span>Top Winners
           </h3>
@@ -938,7 +939,7 @@ function WinnersLosersPanel({ rows }: { rows: AdSetRow[] }) {
         </div>
       )}
       {losers.length > 0 && (
-        <div>
+        <div className={bothPresent ? 'sm:w-1/2' : 'w-full'}>
           <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wide mb-3 flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-red-400 inline-block"></span>Top Losers
           </h3>

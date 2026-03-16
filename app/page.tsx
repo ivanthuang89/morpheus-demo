@@ -10,16 +10,14 @@ import { AD_ACCOUNTS } from '@/lib/accounts';
 import TestTracker from '@/components/TestTracker';
 import IvanBot from '@/components/IvanBot';
 import ClientHub from '@/components/ClientHub';
-import ActionsQueue from '@/components/ActionsQueue';
 import PacingTab from '@/components/PacingTab';
 import AlertPanel from '@/components/AlertPanel';
 
-type Tab = 'tracker' | 'pacing' | 'actions' | 'ivanbot' | 'clienthub';
+type Tab = 'tracker' | 'pacing' | 'ivanbot' | 'clienthub';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'pacing',    label: 'Pacing' },
   { id: 'tracker',  label: 'Meta Ads Tracker' },
-  { id: 'actions',  label: 'Actions' },
   { id: 'ivanbot',  label: 'Agents' },
   { id: 'clienthub', label: 'Client Hub' },
 ];
@@ -172,7 +170,7 @@ export default function Home() {
   const [activeTab, setActiveTab] = useState<Tab>('pacing');
   const [appData, setAppData] = useState<AppData>({ current: [] });
   const [thresholds, setThresholds] = useState<ThresholdSettings>(DEFAULT_THRESHOLDS);
-  const [actionsReportText, setActionsReportText] = useState<string>('');
+  const [hubReportText, setHubReportText] = useState<string>('');
 
   // ── Global account selector ────────────────────────────────────────────────
   const [selectedAccountId, setSelectedAccountId] = useState<string>(AD_ACCOUNTS[0].id);
@@ -308,17 +306,6 @@ export default function Home() {
             accountName={appData.accountName ?? AD_ACCOUNTS.find(a => a.id === selectedAccountId)?.name ?? ''}
           />
         )}
-        {activeTab === 'actions' && (
-          <ActionsQueue
-            data={appData}
-            thresholds={thresholds}
-            dateRange={dateRange}
-            customStart={customStart}
-            customEnd={customEnd}
-            reportText={actionsReportText}
-            onReportTextChange={setActionsReportText}
-          />
-        )}
         {activeTab === 'ivanbot' && (
           <IvanBot
             data={appData}
@@ -335,6 +322,8 @@ export default function Home() {
             dateRange={dateRange}
             customStart={customStart}
             customEnd={customEnd}
+            reportText={hubReportText}
+            onReportTextChange={setHubReportText}
           />
         )}
       </main>

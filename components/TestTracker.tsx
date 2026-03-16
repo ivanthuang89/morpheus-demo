@@ -120,7 +120,6 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
   const [sortKey, setSortKey] = useState<SortKey>('spend');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
   const [adRows, setAdRows] = useState<AdRow[]>([]);
-  const [adViewPreset, setAdViewPreset] = useState('last_14d');
   const [adViewLoading, setAdViewLoading] = useState(false);
   const [adViewError, setAdViewError] = useState('');
 
@@ -247,11 +246,18 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
     });
   }, [liveRows, filterFunnel, filterFormat, filterOutcome, filterAdSetName, filterCampaign, search, sortKey, sortDir]);
 
-  const fetchAdView = useCallback(async (preset: string) => {
+  const fetchAdView = useCallback(async () => {
     setAdViewLoading(true);
     setAdViewError('');
     try {
-      const res = await fetch(`/api/meta?level=ad&date_preset=${preset}`);
+      const params = new URLSearchParams({ level: 'ad' });
+      if (globalDateRange === 'custom' && globalCustomStart && globalCustomEnd) {
+        params.set('since', globalCustomStart);
+        params.set('until', globalCustomEnd);
+      } else {
+        params.set('date_preset', globalDateRange ?? 'last_14d');
+      }
+      const res = await fetch(`/api/meta?${params.toString()}`);
       const json = await res.json();
       if (!res.ok || json.error) throw new Error(json.error ?? `API error ${res.status}`);
       const parsed: AdRow[] = (json.data ?? [])
@@ -278,11 +284,11 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
     } finally {
       setAdViewLoading(false);
     }
-  }, []);
+  }, [globalDateRange, globalCustomStart, globalCustomEnd]);
 
   useEffect(() => {
     if (view === 'ad' && adRows.length === 0 && !adViewLoading) {
-      fetchAdView(adViewPreset);
+      fetchAdView();
     }
   }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -370,6 +376,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
     const end = globalCustomEnd ?? '';
     if (type === 'custom' && (!start || !end)) return;
     fetchData(selectedAccountId, { type }, start, end);
+    setAdRows([]); // Clear ad rows so they re-fetch with the new date range
   }, [fetchKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-fetch on mount and when account or date range changes
@@ -636,25 +643,6 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
               Ad View
             </button>
           </div>
-          {view === 'ad' && (
-            <div className="flex items-center gap-2 ml-2">
-              <select
-                value={adViewPreset}
-                onChange={e => { setAdViewPreset(e.target.value); setAdRows([]); }}
-                className="bg-zinc-800 border border-zinc-600 rounded-lg px-2 py-1 text-white text-sm focus:outline-none focus:border-cyan-400 cursor-pointer"
-              >
-                <option value="last_7d">Last 7 days</option>
-                <option value="last_14d">Last 14 days</option>
-                <option value="last_30d">Last 30 days</option>
-              </select>
-              <button
-                onClick={() => { setAdRows([]); fetchAdView(adViewPreset); }}
-                className="px-2 py-1 bg-zinc-700 hover:bg-zinc-600 text-zinc-300 rounded-lg text-sm transition-colors"
-              >
-                Refresh
-              </button>
-            </div>
-          )}
 
           <div className="flex-1 min-w-[200px]">
             <input
@@ -693,7 +681,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
           <div className="text-xs text-zinc-500">
             {view === 'ad'
               ? (adViewLoading ? 'Loading ads…' : `Showing ${filteredAdRows.length} / ${adRows.length} ads`)
-              : `Showing ${filteredRows.length} / ${liveRows.length} ad sets`}
+              : `Showing ${filteredRows.length} / ${liveRows.length} active ad sets from Meta — all campaigns`}
           </div>
           <div className="flex items-center gap-3">
             {hasCustomWidths(view) && (

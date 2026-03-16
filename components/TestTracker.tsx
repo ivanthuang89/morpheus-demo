@@ -254,6 +254,13 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
       if (globalDateRange === 'custom' && globalCustomStart && globalCustomEnd) {
         params.set('since', globalCustomStart);
         params.set('until', globalCustomEnd);
+      } else if (globalDateRange === 'mtd') {
+        const t = new Date();
+        const yyyy = t.getFullYear();
+        const mm = String(t.getMonth() + 1).padStart(2, '0');
+        const dd = String(t.getDate()).padStart(2, '0');
+        params.set('since', `${yyyy}-${mm}-01`);
+        params.set('until', `${yyyy}-${mm}-${dd}`);
       } else {
         params.set('date_preset', globalDateRange ?? 'last_14d');
       }

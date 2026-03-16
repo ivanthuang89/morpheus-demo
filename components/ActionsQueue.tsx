@@ -252,9 +252,11 @@ interface ActionsQueueProps {
   dateRange?: string;
   customStart?: string;
   customEnd?: string;
+  reportText?: string;
+  onReportTextChange?: (text: string) => void;
 }
 
-export default function ActionsQueue({ data, thresholds, dateRange, customStart, customEnd }: ActionsQueueProps) {
+export default function ActionsQueue({ data, thresholds, dateRange, customStart, customEnd, reportText: reportTextProp, onReportTextChange }: ActionsQueueProps) {
   const accountId = data.accountId ?? '';
   const sig = dataSignature(data);
 
@@ -275,7 +277,11 @@ export default function ActionsQueue({ data, thresholds, dateRange, customStart,
     Object.fromEntries(ALL_SIGNAL_CATEGORIES.map(c => [c, true])) as Record<SignalCategory, boolean>
   );
   const [showAll, setShowAll] = useState(false);
-  const [reportText, setReportText] = useState('');
+  const [reportText, setReportTextLocal] = useState(reportTextProp ?? '');
+  const setReportText = useCallback((t: string) => {
+    setReportTextLocal(t);
+    onReportTextChange?.(t);
+  }, [onReportTextChange]);
   const [reportLoading, setReportLoading] = useState(false);
   const [reportError, setReportError] = useState('');
   const [reportCopied, setReportCopied] = useState(false);

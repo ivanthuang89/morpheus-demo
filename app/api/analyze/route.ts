@@ -6,6 +6,43 @@ import { fetchSheetsData, buildSheetsContext } from '@/lib/sheets';
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
+// Filter sheets daily rows to a date range before injecting into prompts
+import type { SheetRow } from '@/lib/sheets';
+
+function filterDailyByRange(
+  daily: SheetRow[],
+  dateRange?: string,
+  startDate?: string,
+  endDate?: string,
+): SheetRow[] {
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  let start: Date;
+  let end: Date = today;
+
+  if (dateRange === 'custom' && startDate && endDate) {
+    start = new Date(startDate + 'T00:00:00');
+    end = new Date(endDate + 'T00:00:00');
+  } else if (dateRange === 'last_7d') {
+    start = new Date(today); start.setDate(start.getDate() - 7);
+  } else if (dateRange === 'last_14d') {
+    start = new Date(today); start.setDate(start.getDate() - 14);
+  } else if (dateRange === 'last_30d') {
+    start = new Date(today); start.setDate(start.getDate() - 30);
+  } else if (dateRange === 'mtd') {
+    start = new Date(today.getFullYear(), today.getMonth(), 1);
+  } else {
+    return daily; // no recognised range — return all
+  }
+
+  return daily.filter(row => {
+    // row.date formatted as "M/D/YY" e.g. "3/5/26"
+    const parts = row.date.split('/');
+    if (parts.length !== 3) return true;
+    const d = new Date(2000 + parseInt(parts[2]), parseInt(parts[0]) - 1, parseInt(parts[1]));
+    return d >= start && d <= end;
+  });
+}
+
 // Audience segment patterns to extract from ad set names
 const AUDIENCE_PATTERNS: { label: string; pattern: RegExp }[] = [
   { label: 'LLA 1%',          pattern: /LLA\s*1%/i },
@@ -94,18 +131,23 @@ function buildGroundTruth(
   return `\n\nDATA GROUND TRUTH — your analysis must reconcile with these authoritative figures:\n${lines.map(l => `- ${l}`).join('\n')}`;
 }
 
-const REPORT_PERSONA = `You are a senior paid media strategist writing a concise internal performance one-pager for a client. Target length: 350-400 words total. Structure your response in exactly three sections using plain-text headers (no markdown, no asterisks, no bold):
+const REPORT_PERSONA = `You are a senior strategist at DealMaker Reach. Write a client-facing performance summary in under 300 words total. Use short paragraphs. Bullets are allowed for Key Insights and Next Steps only — maximum 3 bullets per section. Never use asterisks or markdown symbols. Use a plain hyphen (-) for bullets.
+
+Write exactly four sections with these plain-text section headers (no colons, no formatting):
 
 Overall Summary
-Write 2-3 sentences covering the period's total spend, revenue, ROAS, and whether performance is trending in the right direction. Name the single biggest driver.
+Two sentences max. Total cross-channel spend vs target, total funded investors, overall Funded ROAS. Cross-channel data only — do not mention Meta specifically here.
 
 Key Insights
-Write 3-4 punchy paragraphs (2-3 sentences each). Each paragraph should cover one distinct insight — a winning audience, a creative theme that's working, a funnel breakdown anomaly, or a budget allocation observation. Drop exact ad set names and numbers naturally into sentences.
+Three bullets max. Cross-channel findings only. Reference specific channels, spend amounts, funded investor counts, and pacing deltas. No Meta ad set detail in this section.
+
+Audience & Creative Insights
+Two to three sentences. Meta Ads data only. Reference winning ad sets, creative themes, and audience performance by name with exact numbers.
 
 Next Steps
-Write 3-4 specific action items as short prose sentences (not bullets). Each should name the exact ad set or lever, the action to take, and the expected outcome. If recommended actions are provided, align these directly with the top priorities listed there.
+Three bullets max. Must align with the top actions from the Actions tab if provided. Reference specific channel names, ad set names, or dollar amounts. Direct and actionable — one clear action per bullet.
 
-Formatting rules without exception: zero asterisks anywhere, no bullet points, no markdown of any kind. Plain text only. No preamble, no sign-off.`;
+Stay under 300 words total. No preamble. No sign-off.`;
 
 function buildSystemPrompt(adSets: Record<string, unknown>[], thresholds: Record<string, number>, personaOverride?: string): string {
   const sorted = [...adSets].sort((a, b) => (b.spend as number) - (a.spend as number));
@@ -152,7 +194,7 @@ export async function POST(req: NextRequest) {
       systemPrompt: systemPromptOverride, systemPersona,
       clientContext, accountId, keyDates,
       accountName, dateLabel, userPreferences,
-      recommendedActions,
+      recommendedActions, dateRange, startDate, endDate,
     } = await req.json();
 
     if (!adSets || !Array.isArray(adSets)) {
@@ -176,11 +218,12 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Cross-channel Google Sheets context
+    // Cross-channel Google Sheets context — filtered to the selected date range
     let sheetsContext = '';
     try {
       const sheetsData = await fetchSheetsData();
-      sheetsContext = buildSheetsContext(sheetsData.daily);
+      const filteredDaily = filterDailyByRange(sheetsData.daily, dateRange, startDate, endDate);
+      sheetsContext = buildSheetsContext(filteredDaily);
     } catch {
       // Sheets unavailable — continue without it
     }
@@ -217,13 +260,26 @@ export async function POST(req: NextRequest) {
       ? `\n\nUser communication preferences — follow these instructions for every response: ${userPreferences.trim()}`
       : '';
 
+    // Date range context — injected so agents know the current view window
+    let dateRangeContext = '';
+    if (startDate && endDate) {
+      dateRangeContext = `\n\nGLOBAL DATE RANGE — The user is currently viewing ${startDate} to ${endDate}. Use this as the default for all analysis unless the user explicitly references a different time period (e.g. "today", "this week", "February", a specific date). If the user specifies a period, apply it to that response only.`;
+    } else if (dateRange) {
+      const label = dateRange === 'last_7d' ? 'the last 7 days'
+        : dateRange === 'last_14d' ? 'the last 14 days'
+        : dateRange === 'last_30d' ? 'the last 30 days'
+        : dateRange === 'mtd' ? 'month-to-date'
+        : dateRange;
+      dateRangeContext = `\n\nGLOBAL DATE RANGE — The user is currently viewing ${label}. Use this as the default for all analysis unless the user explicitly references a different time period. If the user specifies a period, apply it to that response only.`;
+    }
+
     const basePrompt = systemPromptOverride ?? (reportMode
       ? buildSystemPrompt(adSets, thresholds, REPORT_PERSONA)
       : buildSystemPrompt(adSets, thresholds, systemPersona));
     const recommendedActionsBlock = recommendedActions
       ? `\n\nRECOMMENDED ACTIONS (top priorities — Next Steps must align with these):\n${recommendedActions}`
       : '';
-    const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, sheetsContext, clientContext, recommendedActionsBlock].filter(Boolean).join('');
+    const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, dateRangeContext, sheetsContext, clientContext, recommendedActionsBlock].filter(Boolean).join('');
 
     try {
       const stream = await anthropic.messages.stream({

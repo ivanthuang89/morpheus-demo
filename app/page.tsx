@@ -172,6 +172,7 @@ export default function Home() {
   const [activeTab, setActiveTab] = useState<Tab>('pacing');
   const [appData, setAppData] = useState<AppData>({ current: [] });
   const [thresholds, setThresholds] = useState<ThresholdSettings>(DEFAULT_THRESHOLDS);
+  const [actionsReportText, setActionsReportText] = useState<string>('');
 
   // ── Global account selector ────────────────────────────────────────────────
   const [selectedAccountId, setSelectedAccountId] = useState<string>(AD_ACCOUNTS[0].id);
@@ -312,6 +313,8 @@ export default function Home() {
             dateRange={dateRange}
             customStart={customStart}
             customEnd={customEnd}
+            reportText={actionsReportText}
+            onReportTextChange={setActionsReportText}
           />
         )}
         {activeTab === 'ivanbot' && (

@@ -432,8 +432,8 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                           </div>
                         </div>
 
-                        {/* Pixel metrics — compact two-column row below 2x2 grid */}
-                        {ch.pixelRoas > 0 && (
+                        {/* Pixel metrics — show for any channel with non-zero Funded $ (Pixel) data */}
+                        {ch.pixelFundedDollars > 0 && (
                           <div className="mt-1.5 pt-1.5 border-t border-zinc-800 grid grid-cols-2 gap-1.5">
                             <div>
                               <p className="text-[10px] text-zinc-500 uppercase tracking-wide mb-0.5">Funded $ (Pixel)</p>

@@ -51,7 +51,10 @@ function metricField(raw: string): keyof SheetMetrics | null {
   if (s === 'tofu$') return 'tofuDollars';
   if (s === 'funded') return 'funded';
   if (s === 'funded$') return 'fundedDollars';
-  if (s === 'funded$(pixel)' || s === 'pixelfunded$' || s === 'pixel funded$' || s === 'pixelfunded' || s === 'pixel funded') return 'pixelFundedDollars';
+  // Match any variation: "Funded $ (Pixel)", "Funded $(Pixel)", "Funded $ Pixel",
+  // "Pixel Funded $", "Funded$ Pixel", etc. — normalize parens/spaces away then check.
+  const sp = s.replace(/[()]/g, '');  // also strip parentheses
+  if (/^funded\$.*pixel/.test(sp) || /^pixel.*funded\$/.test(sp)) return 'pixelFundedDollars';
   return null;
 }
 

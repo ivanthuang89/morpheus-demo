@@ -929,21 +929,25 @@ function WinnersLosersPanel({ rows }: { rows: AdSetRow[] }) {
   if (winners.length === 0 && losers.length === 0) return null;
   const bothPresent = winners.length > 0 && losers.length > 0;
   return (
-    <div className={`flex gap-4 ${bothPresent ? 'flex-col sm:flex-row' : ''}`}>
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
       {winners.length > 0 && (
-        <div className={bothPresent ? 'sm:w-1/2' : 'w-full'}>
+        <div>
           <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wide mb-3 flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-green-400 inline-block"></span>Top Winners
           </h3>
-          <div className="space-y-2">{winners.map(row => <WinnerCard key={row.id} row={row} />)}</div>
+          <div className={bothPresent ? 'space-y-2' : 'grid grid-cols-2 gap-2'}>
+            {winners.map(row => <WinnerCard key={row.id} row={row} />)}
+          </div>
         </div>
       )}
       {losers.length > 0 && (
-        <div className={bothPresent ? 'sm:w-1/2' : 'w-full'}>
+        <div>
           <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wide mb-3 flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-red-400 inline-block"></span>Top Losers
           </h3>
-          <div className="space-y-2">{losers.map(row => <LoserCard key={row.id} row={row} />)}</div>
+          <div className={bothPresent ? 'space-y-2' : 'grid grid-cols-2 gap-2'}>
+            {losers.map(row => <LoserCard key={row.id} row={row} />)}
+          </div>
         </div>
       )}
     </div>

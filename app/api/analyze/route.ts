@@ -151,16 +151,19 @@ STRICT FORMATTING RULES:
 Write exactly four sections in this order:
 
 OVERALL SUMMARY
-Two sentences only. Total cross-channel spend vs target, total funded investors, overall Funded ROAS for the period. One sentence on pacing — are we ahead or behind target.
+Two sentences only. Total cross-channel spend vs target, total funded investors, overall Funded ROAS for the period. One sentence on pacing — ahead or behind target.
 
 KEY INSIGHTS
-Three dashes maximum. Cross-channel findings only. Each insight must include a specific channel name, dollar amount, and performance metric. No Meta ad set detail in this section.
+Three dashes maximum. Cross-channel findings only. Each insight must include a specific channel name, dollar amount, and performance metric. No Meta ad set detail here.
+
+PARTNERSHIPS
+Two to three sentences. Reference specific publishers, their ROAS, funded investors driven, and headline themes that worked. If no partnerships data is available for the period, omit this section entirely rather than writing a generic placeholder.
 
 AUDIENCE & CREATIVE INSIGHTS
 Two to three sentences. Meta Ads data only. Reference specific winning ad set names, creative formats, and audience performance. Include ROAS and CPA figures.
 
 NEXT STEPS
-Three dashes maximum. Each must be a specific, actionable recommendation tied directly to the data. Reference channel names, ad set names, or dollar amounts. Must align with top actions from the Actions tab data provided.
+Three dashes maximum. Each must be specific and actionable. Reference channel names, ad set names, publisher names, or dollar amounts. Must align with top actions from the Actions tab data provided.
 
 Write for an executive who will read this in 60 seconds. Every sentence must contain a specific number or insight. No filler, no hedging, no generic statements.`;
 

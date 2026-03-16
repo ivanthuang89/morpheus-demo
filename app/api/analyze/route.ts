@@ -240,18 +240,17 @@ export async function POST(req: NextRequest) {
     const { effectiveStart, effectiveEnd } = computeEffectiveDates(dateRange, startDate, endDate);
     console.log(`[analyze] date range: ${dateRange} → ${effectiveStart} to ${effectiveEnd}`);
 
-    // Cross-channel Google Sheets context — filtered to the effective date range
+    // Cross-channel Google Sheets context — FULL dataset, unfiltered
     let sheetsContext = '';
     try {
       const sheetsData = await fetchSheetsData();
-      const filteredDaily = filterDailyByRange(sheetsData.daily, effectiveStart, effectiveEnd);
-      console.log(`[analyze] sheets rows after date filter: ${filteredDaily.length} (total available: ${sheetsData.daily.length})`);
-      sheetsContext = buildSheetsContext(filteredDaily);
+      console.log(`[analyze] sheets rows (full dataset): ${sheetsData.daily.length}`);
+      sheetsContext = buildSheetsContext(sheetsData.daily);
     } catch {
       // Sheets unavailable — continue without it
     }
 
-    // Partnerships context
+    // Partnerships context — FULL dataset, unfiltered
     let partnershipsContext = '';
     try {
       const partnershipRows = await buildPartnershipsData();
@@ -294,8 +293,8 @@ export async function POST(req: NextRequest) {
       ? `\n\nUser communication preferences — follow these instructions for every response: ${userPreferences.trim()}`
       : '';
 
-    // Date range context — always uses explicit ISO dates resolved above
-    const dateRangeContext = `\n\nIMPORTANT: The user is currently viewing ${effectiveStart} to ${effectiveEnd}. All analysis must default to this exact date range. Only override this if the user explicitly specifies a different time period in their message (e.g. "today", "this week", "February", a specific date). Do not default to 7 days or 30 days — use the date range provided. The cross-channel sheets data below has been pre-filtered to this same range.`;
+    // Date range context — agent sees full dataset but defaults analysis to the current view
+    const dateRangeContext = `\n\nIMPORTANT: The user is currently viewing ${effectiveStart} to ${effectiveEnd} — use this as your default for analysis. However you have access to the full dataset going back to January 2026. If the user asks about a specific date or period outside the current view, reference the full dataset to answer accurately. Do not restrict your answers to the current view window when the user asks about other periods.`;
 
     const basePrompt = systemPromptOverride ?? (reportMode
       ? buildSystemPrompt(adSets, thresholds, REPORT_PERSONA)

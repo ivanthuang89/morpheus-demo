@@ -928,28 +928,41 @@ function WinnersLosersPanel({ rows }: { rows: AdSetRow[] }) {
     .slice(0, 5);
   if (winners.length === 0 && losers.length === 0) return null;
   const bothPresent = winners.length > 0 && losers.length > 0;
+
+  if (bothPresent) {
+    return (
+      <div className="grid grid-cols-2 gap-4">
+        <div>
+          <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wide mb-3 flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-green-400 inline-block" />Top Winners
+          </h3>
+          <div className="space-y-2">{winners.map(row => <WinnerCard key={row.id} row={row} />)}</div>
+        </div>
+        <div>
+          <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wide mb-3 flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-red-400 inline-block" />Top Losers
+          </h3>
+          <div className="space-y-2">{losers.map(row => <LoserCard key={row.id} row={row} />)}</div>
+        </div>
+      </div>
+    );
+  }
+
+  // Only one side has data — expand to full width with 2-col card grid
+  const soloWinners = winners.length > 0;
+  const cards = soloWinners ? winners : losers;
+  const dot   = soloWinners ? 'bg-green-400' : 'bg-red-400';
+  const title = soloWinners ? 'Top Winners' : 'Top Losers';
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-      {winners.length > 0 && (
-        <div>
-          <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wide mb-3 flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-green-400 inline-block"></span>Top Winners
-          </h3>
-          <div className={bothPresent ? 'space-y-2' : 'grid grid-cols-2 gap-2'}>
-            {winners.map(row => <WinnerCard key={row.id} row={row} />)}
-          </div>
-        </div>
-      )}
-      {losers.length > 0 && (
-        <div>
-          <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wide mb-3 flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-red-400 inline-block"></span>Top Losers
-          </h3>
-          <div className={bothPresent ? 'space-y-2' : 'grid grid-cols-2 gap-2'}>
-            {losers.map(row => <LoserCard key={row.id} row={row} />)}
-          </div>
-        </div>
-      )}
+    <div>
+      <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wide mb-3 flex items-center gap-2">
+        <span className={`w-2 h-2 rounded-full ${dot} inline-block`} />{title}
+      </h3>
+      <div className="grid grid-cols-2 gap-2">
+        {soloWinners
+          ? cards.map(row => <WinnerCard key={row.id} row={row as AdSetRow} />)
+          : cards.map(row => <LoserCard  key={row.id} row={row as AdSetRow} />)}
+      </div>
     </div>
   );
 }

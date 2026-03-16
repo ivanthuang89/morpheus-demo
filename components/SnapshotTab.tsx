@@ -1,9 +1,11 @@
 'use client';
 
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useMemo } from 'react';
 import { SheetRow } from '@/lib/sheets';
 
 type SnapshotMode = 'wow' | 'mom' | 'custom';
+type ChSortKey = 'spendA' | 'spendB' | 'spendDelta' | 'fundedA' | 'fundedB' | 'fundedDelta' | 'roasA' | 'roasB' | 'roasDelta';
+type ChannelGroup = 'all' | 'facebook' | 'google' | 'youtube' | 'bing' | 'email' | 'other';
 
 interface ChannelMetric {
   name: string;
@@ -70,15 +72,15 @@ function getWoWDates() {
 }
 
 function getMoMDates() {
-  const today    = new Date();
-  const day      = today.getDate();
-  const lastOfPrev = new Date(today.getFullYear(), today.getMonth(), 0).getDate();
-  const clampDay = Math.min(day, lastOfPrev);
+  const today = new Date();
+  // Period A: 1st of current month → today
+  // Period B: full prior month (1st → last day)
+  const prevMonthLastDay = new Date(today.getFullYear(), today.getMonth(), 0); // last day of prior month
   return {
     aStart: fmtISO(new Date(today.getFullYear(), today.getMonth(), 1)),
     aEnd:   fmtISO(today),
     bStart: fmtISO(new Date(today.getFullYear(), today.getMonth() - 1, 1)),
-    bEnd:   fmtISO(new Date(today.getFullYear(), today.getMonth() - 1, clampDay)),
+    bEnd:   fmtISO(prevMonthLastDay),
   };
 }
 
@@ -87,6 +89,28 @@ function datesForMode(mode: SnapshotMode) {
   if (mode === 'mom') return getMoMDates();
   return getWoWDates(); // custom keeps whatever is in state
 }
+
+// ── Channel group helpers ─────────────────────────────────────────────────────
+
+function classifyChannel(name: string): Exclude<ChannelGroup, 'all'> {
+  const n = name.toLowerCase();
+  if (n.includes('youtube')) return 'youtube';
+  if (n.includes('google')) return 'google';
+  if (n.includes('facebook')) return 'facebook';
+  if (n.includes('bing')) return 'bing';
+  if (n.includes('email') || n.includes('flow') || n.includes('sms')) return 'email';
+  return 'other';
+}
+
+const GROUP_LABELS: { key: ChannelGroup; label: string }[] = [
+  { key: 'all',       label: 'All' },
+  { key: 'facebook',  label: 'Facebook' },
+  { key: 'google',    label: 'Google' },
+  { key: 'youtube',   label: 'YouTube' },
+  { key: 'bing',      label: 'Bing' },
+  { key: 'email',     label: 'Email' },
+  { key: 'other',     label: 'Other' },
+];
 
 // ── Data helpers ──────────────────────────────────────────────────────────────
 
@@ -121,7 +145,7 @@ function computeMetrics(rows: SheetRow[]): PeriodMetrics {
       name, spend: d.spend, fundedDollars: d.fundedDollars, funded: d.funded,
       roas: d.spend > 0 ? (d.fundedDollars / d.spend) * 100 : 0,
     }))
-    .sort((a, b) => b.spend - a.spend);
+    .sort((a, b) => a.name.localeCompare(b.name)); // alphabetical as base order
   return { totalSpend, totalFundedDollars, totalFunded, totalRoas, cpFunded, channels };
 }
 
@@ -152,7 +176,6 @@ const MODE_BTN  = (active: boolean) =>
 export default function SnapshotTab({ sheetsData, stateRef }: SnapshotTabProps) {
   const saved = stateRef.current;
 
-  // Initialise from saved state or compute from default mode
   const initMode   = saved?.mode ?? 'wow';
   const initDates  = saved ? { aStart: saved.aStart, aEnd: saved.aEnd, bStart: saved.bStart, bEnd: saved.bEnd }
                            : datesForMode(initMode);
@@ -165,7 +188,11 @@ export default function SnapshotTab({ sheetsData, stateRef }: SnapshotTabProps) 
   const [mA,     setMA]     = useState<PeriodMetrics | null>(saved?.mA ?? null);
   const [mB,     setMB]     = useState<PeriodMetrics | null>(saved?.mB ?? null);
 
-  // Refs for auto-opening end date pickers in Custom mode
+  // Column sort: null = alphabetical, otherwise { key, dir }
+  const [chSort, setChSort] = useState<{ key: ChSortKey; dir: 'desc' | 'asc' } | null>(null);
+  // Channel group filter
+  const [channelGroup, setChannelGroup] = useState<ChannelGroup>('all');
+
   const aEndRef = useRef<HTMLInputElement>(null);
   const bEndRef = useRef<HTMLInputElement>(null);
 
@@ -186,17 +213,70 @@ export default function SnapshotTab({ sheetsData, stateRef }: SnapshotTabProps) 
     stateRef.current = { mode, aStart, aEnd, bStart, bEnd, mA: metA, mB: metB };
   }, [sheetsData, mode, aStart, aEnd, bStart, bEnd, stateRef]);
 
+  // Sort click: first click = desc, second = asc, third = reset
+  const handleChSort = (key: ChSortKey) => {
+    setChSort(prev => {
+      if (!prev || prev.key !== key) return { key, dir: 'desc' };
+      if (prev.dir === 'desc') return { key, dir: 'asc' };
+      return null; // third click → reset to alphabetical
+    });
+  };
+
+  const sortArrow = (key: ChSortKey) => {
+    if (!chSort || chSort.key !== key) return <span className="text-zinc-700 ml-0.5">↕</span>;
+    return <span className="text-cyan-400 ml-0.5">{chSort.dir === 'desc' ? '↓' : '↑'}</span>;
+  };
+
   const aLabel = fmtRangeLabel(aStart, aEnd);
   const bLabel = fmtRangeLabel(bStart, bEnd);
 
-  const allChannels = mA && mB
-    ? Array.from(new Set([...mA.channels.map(c => c.name), ...mB.channels.map(c => c.name)]))
-        .sort((a, b) => {
-          const sa = mA.channels.find(c => c.name === a)?.spend ?? 0;
-          const sb = mA.channels.find(c => c.name === b)?.spend ?? 0;
-          return sb - sa;
-        })
-    : [];
+  // All unique channel names (alphabetical) from both periods
+  const allChannelNames = useMemo(() => {
+    if (!mA || !mB) return [];
+    return Array.from(new Set([...mA.channels.map(c => c.name), ...mB.channels.map(c => c.name)]))
+      .sort((a, b) => a.localeCompare(b));
+  }, [mA, mB]);
+
+  // Filter by channel group
+  const filteredChannelNames = useMemo(() => {
+    if (channelGroup === 'all') return allChannelNames;
+    return allChannelNames.filter(name => classifyChannel(name) === channelGroup);
+  }, [allChannelNames, channelGroup]);
+
+  // Sort filtered channels
+  const sortedChannelNames = useMemo(() => {
+    if (!chSort || !mA || !mB) return filteredChannelNames;
+    const dir = chSort.dir === 'desc' ? -1 : 1;
+    return [...filteredChannelNames].sort((nx, ny) => {
+      const xA = mA.channels.find(c => c.name === nx) ?? { spend: 0, fundedDollars: 0, roas: 0, name: nx, funded: 0 };
+      const xB = mB.channels.find(c => c.name === nx) ?? { spend: 0, fundedDollars: 0, roas: 0, name: nx, funded: 0 };
+      const yA = mA.channels.find(c => c.name === ny) ?? { spend: 0, fundedDollars: 0, roas: 0, name: ny, funded: 0 };
+      const yB = mB.channels.find(c => c.name === ny) ?? { spend: 0, fundedDollars: 0, roas: 0, name: ny, funded: 0 };
+      let vx = 0, vy = 0;
+      switch (chSort.key) {
+        case 'spendA':      vx = xA.spend;         vy = yA.spend;         break;
+        case 'spendB':      vx = xB.spend;         vy = yB.spend;         break;
+        case 'spendDelta':  vx = pctDelta(xA.spend, xB.spend); vy = pctDelta(yA.spend, yB.spend); break;
+        case 'fundedA':     vx = xA.fundedDollars; vy = yA.fundedDollars; break;
+        case 'fundedB':     vx = xB.fundedDollars; vy = yB.fundedDollars; break;
+        case 'fundedDelta': vx = pctDelta(xA.fundedDollars, xB.fundedDollars); vy = pctDelta(yA.fundedDollars, yB.fundedDollars); break;
+        case 'roasA':       vx = xA.roas;          vy = yA.roas;          break;
+        case 'roasB':       vx = xB.roas;          vy = yB.roas;          break;
+        case 'roasDelta':   vx = pctDelta(xA.roas, xB.roas); vy = pctDelta(yA.roas, yB.roas); break;
+      }
+      return (vx - vy) * dir;
+    });
+  }, [filteredChannelNames, chSort, mA, mB]);
+
+  // Check which groups have channels (to dim empty filter chips)
+  const groupCounts = useMemo(() => {
+    const counts: Partial<Record<ChannelGroup, number>> = { all: allChannelNames.length };
+    for (const name of allChannelNames) {
+      const g = classifyChannel(name);
+      counts[g] = (counts[g] ?? 0) + 1;
+    }
+    return counts;
+  }, [allChannelNames]);
 
   return (
     <div className="space-y-6">
@@ -209,13 +289,22 @@ export default function SnapshotTab({ sheetsData, stateRef }: SnapshotTabProps) 
         </h2>
 
         {/* Mode selector */}
-        <div className="flex items-center gap-1 bg-zinc-800 rounded-lg p-1 w-fit mb-4">
+        <div className="flex items-center gap-1 bg-zinc-800 rounded-lg p-1 w-fit mb-3">
           {(['wow', 'mom', 'custom'] as SnapshotMode[]).map(m => (
             <button key={m} onClick={() => handleModeChange(m)} className={MODE_BTN(mode === m)}>
               {m === 'wow' ? 'WoW' : m === 'mom' ? 'MoM' : 'Custom'}
             </button>
           ))}
         </div>
+
+        {/* Resolved range — always visible */}
+        {aStart && aEnd && bStart && bEnd && (
+          <p className="text-xs text-zinc-500 mb-3">
+            Period A: <span className="text-zinc-300">{fmtFullLabel(aStart, aEnd)}</span>
+            <span className="mx-2 text-zinc-700">vs</span>
+            Period B: <span className="text-zinc-300">{fmtFullLabel(bStart, bEnd)}</span>
+          </p>
+        )}
 
         {/* Custom date inputs */}
         {mode === 'custom' && (
@@ -248,15 +337,8 @@ export default function SnapshotTab({ sheetsData, stateRef }: SnapshotTabProps) 
           </div>
         )}
 
-        {/* Resolved range preview + Compare button */}
-        <div className="flex items-center gap-4 flex-wrap">
-          {aStart && aEnd && bStart && bEnd && (
-            <span className="text-xs text-zinc-500">
-              Period A: <span className="text-zinc-300">{fmtFullLabel(aStart, aEnd)}</span>
-              <span className="mx-2 text-zinc-700">vs</span>
-              Period B: <span className="text-zinc-300">{fmtFullLabel(bStart, bEnd)}</span>
-            </span>
-          )}
+        {/* Compare button */}
+        <div className="flex items-center gap-3">
           <button
             onClick={handleCompare}
             disabled={!sheetsData || !aStart || !aEnd || !bStart || !bEnd}
@@ -292,51 +374,126 @@ export default function SnapshotTab({ sheetsData, stateRef }: SnapshotTabProps) 
           </div>
 
           {/* ── Channel breakdown ── */}
-          {allChannels.length > 0 && (
+          {allChannelNames.length > 0 && (
             <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
               <div className="px-4 py-3 border-b border-zinc-700">
                 <h3 className="text-sm font-semibold text-white">Channel Breakdown</h3>
                 <p className="text-xs text-zinc-500 mt-0.5">
-                  {aLabel} vs {bLabel} · sorted by {aLabel} spend
+                  {aLabel} vs {bLabel}
                 </p>
               </div>
+
+              {/* Channel group filter chips */}
+              <div className="px-4 py-2.5 border-b border-zinc-800 flex flex-wrap gap-1.5">
+                {GROUP_LABELS.map(({ key, label }) => {
+                  const count = groupCounts[key] ?? 0;
+                  const active = channelGroup === key;
+                  const empty  = key !== 'all' && count === 0;
+                  return (
+                    <button
+                      key={key}
+                      onClick={() => setChannelGroup(key)}
+                      disabled={empty}
+                      className={`px-2.5 py-1 text-xs rounded-full transition-colors font-medium ${
+                        active
+                          ? 'bg-cyan-700 text-white'
+                          : empty
+                          ? 'bg-zinc-800 text-zinc-700 cursor-default'
+                          : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200 hover:bg-zinc-700'
+                      }`}
+                    >
+                      {label}{key !== 'all' && count > 0 ? ` (${count})` : ''}
+                    </button>
+                  );
+                })}
+              </div>
+
               <div className="overflow-x-auto">
-                <table className="w-full text-xs" style={{ minWidth: '1000px' }}>
-                  <thead>
-                    <tr className="bg-zinc-800/50 border-b border-zinc-700 text-zinc-400 font-medium">
-                      <th className="text-left px-4 py-2.5">Channel</th>
-                      <th className="text-right px-3 py-2.5">{aLabel} Spend</th>
-                      <th className="text-right px-3 py-2.5">{bLabel} Spend</th>
-                      <th className="text-right px-3 py-2.5">Δ%</th>
-                      <th className="text-right px-3 py-2.5">{aLabel} Funded $</th>
-                      <th className="text-right px-3 py-2.5">{bLabel} Funded $</th>
-                      <th className="text-right px-3 py-2.5">Δ%</th>
-                      <th className="text-right px-3 py-2.5">{aLabel} ROAS</th>
-                      <th className="text-right px-3 py-2.5">{bLabel} ROAS</th>
-                      <th className="text-right px-3 py-2.5">Δ%</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-zinc-800">
-                    {allChannels.map(ch => {
-                      const cA = mA.channels.find(c => c.name === ch) ?? { name: ch, spend: 0, fundedDollars: 0, funded: 0, roas: 0 };
-                      const cB = mB.channels.find(c => c.name === ch) ?? { name: ch, spend: 0, fundedDollars: 0, funded: 0, roas: 0 };
-                      return (
-                        <tr key={ch} className="hover:bg-zinc-800/40 transition-colors">
-                          <td className="px-4 py-2.5 text-zinc-200 font-medium">{ch}</td>
-                          <td className="px-3 py-2.5 text-right font-mono text-zinc-200">{cA.spend > 0 ? fmtC(cA.spend) : '—'}</td>
-                          <td className="px-3 py-2.5 text-right font-mono text-zinc-500">{cB.spend > 0 ? fmtC(cB.spend) : '—'}</td>
-                          <td className="px-3 py-2.5 text-right"><DeltaBadge a={cA.spend} b={cB.spend} /></td>
-                          <td className="px-3 py-2.5 text-right font-mono text-zinc-200">{cA.fundedDollars > 0 ? fmtC(cA.fundedDollars) : '—'}</td>
-                          <td className="px-3 py-2.5 text-right font-mono text-zinc-500">{cB.fundedDollars > 0 ? fmtC(cB.fundedDollars) : '—'}</td>
-                          <td className="px-3 py-2.5 text-right"><DeltaBadge a={cA.fundedDollars} b={cB.fundedDollars} /></td>
-                          <td className="px-3 py-2.5 text-right font-mono text-zinc-200">{cA.roas > 0 ? fmtP(cA.roas) : '—'}</td>
-                          <td className="px-3 py-2.5 text-right font-mono text-zinc-500">{cB.roas > 0 ? fmtP(cB.roas) : '—'}</td>
-                          <td className="px-3 py-2.5 text-right"><DeltaBadge a={cA.roas} b={cB.roas} /></td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                {sortedChannelNames.length === 0 ? (
+                  <div className="py-10 text-center text-zinc-600 text-sm">No channels match this filter</div>
+                ) : (
+                  <table className="w-full text-xs" style={{ minWidth: '1000px' }}>
+                    <thead>
+                      <tr className="bg-zinc-800/50 border-b border-zinc-700 text-zinc-400 font-medium">
+                        <th className="text-left px-4 py-2.5 whitespace-nowrap">Channel</th>
+                        <th
+                          onClick={() => handleChSort('spendA')}
+                          className="text-right px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none whitespace-nowrap"
+                        >
+                          {aLabel} Spend {sortArrow('spendA')}
+                        </th>
+                        <th
+                          onClick={() => handleChSort('spendB')}
+                          className="text-right px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none whitespace-nowrap"
+                        >
+                          {bLabel} Spend {sortArrow('spendB')}
+                        </th>
+                        <th
+                          onClick={() => handleChSort('spendDelta')}
+                          className="text-right px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none"
+                        >
+                          Δ% {sortArrow('spendDelta')}
+                        </th>
+                        <th
+                          onClick={() => handleChSort('fundedA')}
+                          className="text-right px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none whitespace-nowrap"
+                        >
+                          {aLabel} Funded $ {sortArrow('fundedA')}
+                        </th>
+                        <th
+                          onClick={() => handleChSort('fundedB')}
+                          className="text-right px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none whitespace-nowrap"
+                        >
+                          {bLabel} Funded $ {sortArrow('fundedB')}
+                        </th>
+                        <th
+                          onClick={() => handleChSort('fundedDelta')}
+                          className="text-right px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none"
+                        >
+                          Δ% {sortArrow('fundedDelta')}
+                        </th>
+                        <th
+                          onClick={() => handleChSort('roasA')}
+                          className="text-right px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none whitespace-nowrap"
+                        >
+                          {aLabel} ROAS {sortArrow('roasA')}
+                        </th>
+                        <th
+                          onClick={() => handleChSort('roasB')}
+                          className="text-right px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none whitespace-nowrap"
+                        >
+                          {bLabel} ROAS {sortArrow('roasB')}
+                        </th>
+                        <th
+                          onClick={() => handleChSort('roasDelta')}
+                          className="text-right px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none"
+                        >
+                          Δ% {sortArrow('roasDelta')}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-zinc-800">
+                      {sortedChannelNames.map(ch => {
+                        const cA = mA.channels.find(c => c.name === ch) ?? { name: ch, spend: 0, fundedDollars: 0, funded: 0, roas: 0 };
+                        const cB = mB.channels.find(c => c.name === ch) ?? { name: ch, spend: 0, fundedDollars: 0, funded: 0, roas: 0 };
+                        return (
+                          <tr key={ch} className="hover:bg-zinc-800/40 transition-colors">
+                            <td className="px-4 py-2.5 text-zinc-200 font-medium">{ch}</td>
+                            <td className="px-3 py-2.5 text-right font-mono text-zinc-200">{cA.spend > 0 ? fmtC(cA.spend) : '—'}</td>
+                            <td className="px-3 py-2.5 text-right font-mono text-zinc-500">{cB.spend > 0 ? fmtC(cB.spend) : '—'}</td>
+                            <td className="px-3 py-2.5 text-right"><DeltaBadge a={cA.spend} b={cB.spend} /></td>
+                            <td className="px-3 py-2.5 text-right font-mono text-zinc-200">{cA.fundedDollars > 0 ? fmtC(cA.fundedDollars) : '—'}</td>
+                            <td className="px-3 py-2.5 text-right font-mono text-zinc-500">{cB.fundedDollars > 0 ? fmtC(cB.fundedDollars) : '—'}</td>
+                            <td className="px-3 py-2.5 text-right"><DeltaBadge a={cA.fundedDollars} b={cB.fundedDollars} /></td>
+                            <td className="px-3 py-2.5 text-right font-mono text-zinc-200">{cA.roas > 0 ? fmtP(cA.roas) : '—'}</td>
+                            <td className="px-3 py-2.5 text-right font-mono text-zinc-500">{cB.roas > 0 ? fmtP(cB.roas) : '—'}</td>
+                            <td className="px-3 py-2.5 text-right"><DeltaBadge a={cA.roas} b={cB.roas} /></td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
               </div>
             </div>
           )}

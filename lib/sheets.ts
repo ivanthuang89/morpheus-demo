@@ -222,6 +222,7 @@ function parseRows(rawRows: string[][]): SheetRow[] {
 
 export interface PartnershipRow {
   date: string;
+  dateEnd?: string;
   publisher: string;
   placement: string;
   previewUrl: string;

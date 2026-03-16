@@ -15,26 +15,47 @@ function fmtP(n: number) { return n.toFixed(0) + '%'; }
 function fmtN(n: number) { return Math.round(n).toLocaleString('en-US'); }
 
 function parseRowDate(dateStr: string): Date | null {
+  if (!dateStr) return null;
   const parts = dateStr.split('/');
   if (parts.length < 2) return null;
-  const yr = parts.length === 3 ? 2000 + parseInt(parts[2]) : 2026;
+  let yr = 2026;
+  if (parts.length === 3) {
+    const y = parseInt(parts[2]);
+    yr = y > 100 ? y : 2000 + y; // handle both 2-digit (26) and 4-digit (2026) years
+  }
   return new Date(yr, parseInt(parts[0]) - 1, parseInt(parts[1]));
 }
 
-function filterByRange(rows: PartnershipRow[], dateRange: string, customStart: string, customEnd: string): PartnershipRow[] {
-  const today = new Date(); today.setHours(23, 59, 59, 999);
-  if (dateRange === 'custom' && customStart && customEnd) {
-    const s = new Date(customStart + 'T00:00:00'), e = new Date(customEnd + 'T23:59:59');
-    return rows.filter(r => { const d = parseRowDate(r.date); return d && d >= s && d <= e; });
-  }
+function resolveRange(dateRange: string, customStart: string, customEnd: string): { start: string; end: string } {
+  const today = new Date();
+  const toISO = (d: Date) => d.toISOString().slice(0, 10);
+  if (dateRange === 'custom' && customStart && customEnd) return { start: customStart, end: customEnd };
   if (dateRange === 'mtd') {
-    const first = new Date(today.getFullYear(), today.getMonth(), 1);
-    return rows.filter(r => { const d = parseRowDate(r.date); return d && d >= first && d <= today; });
+    return { start: toISO(new Date(today.getFullYear(), today.getMonth(), 1)), end: toISO(today) };
   }
   const days = dateRange === 'last_7d' ? 7 : dateRange === 'last_14d' ? 14 : 30;
   const cutoff = new Date(today); cutoff.setDate(today.getDate() - days);
-  return rows.filter(r => { const d = parseRowDate(r.date); return d && d >= cutoff && d <= today; });
+  return { start: toISO(cutoff), end: toISO(today) };
 }
+
+// Overlap filter: include if placement date range overlaps with [rangeStart, rangeEnd]
+function filterByRange(rows: PartnershipRow[], dateRange: string, customStart: string, customEnd: string): PartnershipRow[] {
+  const { start: rs, end: re } = resolveRange(dateRange, customStart, customEnd);
+  const rangeStart = new Date(rs + 'T00:00:00');
+  const rangeEnd   = new Date(re + 'T23:59:59');
+  return rows.filter(r => {
+    const d    = parseRowDate(r.date);
+    const dEnd = r.dateEnd ? parseRowDate(r.dateEnd) : d;
+    if (!d) return false;
+    const effectiveEnd = dEnd ?? d;
+    // Overlap: placement.date <= rangeEnd && placement.dateEnd >= rangeStart
+    return d <= rangeEnd && effectiveEnd >= rangeStart;
+  });
+}
+
+type TrendSortKey = 'publisher' | 'sends' | 'avgRoas';
+
+function truncate(s: string, n = 40) { return s.length > n ? s.slice(0, n) + '…' : s; }
 
 function SkeletonCard() {
   return (
@@ -56,11 +77,13 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
   const [sortDir, setSortDir]   = useState<'asc' | 'desc'>('desc');
   const [insights, setInsights] = useState('');
   const [insLoading, setInsLoading] = useState(false);
-  const abortRef = useRef<AbortController | null>(null);
+  const [trendSort, setTrendSort] = useState<{ key: TrendSortKey; dir: 'desc' | 'asc' }>({ key: 'avgRoas', dir: 'desc' });
+  const abortRef  = useRef<AbortController | null>(null);
+  const hasFetched = useRef(false);
 
   // Dual scroll sync
-  const topScrollRef  = useRef<HTMLDivElement>(null);
-  const tableWrapRef  = useRef<HTMLDivElement>(null);
+  const topScrollRef = useRef<HTMLDivElement>(null);
+  const tableWrapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const top = topScrollRef.current, tbl = tableWrapRef.current;
@@ -73,13 +96,18 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
     return () => { tbl.removeEventListener('scroll', onTbl); top.removeEventListener('scroll', onTop); };
   }, [allRows]);
 
+  // Re-fetch when date range changes; show spinner only on initial load
   useEffect(() => {
-    setLoading(true);
+    if (!hasFetched.current) {
+      setLoading(true);
+      hasFetched.current = true;
+    }
+    setError('');
     fetch('/api/partnerships')
       .then(r => r.json())
       .then(d => { setAllRows(d.data ?? []); setLoading(false); })
       .catch(() => { setError('Failed to load partnerships data'); setLoading(false); });
-  }, []);
+  }, [dateRange, customStart, customEnd]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const filtered = useMemo(() =>
     filterByRange(allRows, dateRange, customStart, customEnd),
@@ -95,11 +123,11 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
     [filtered, sortDir]
   );
 
-  const totalSpend    = filtered.reduce((s, r) => s + r.spend, 0);
-  const totalFunded   = filtered.reduce((s, r) => s + r.fundedDollars, 0);
-  const avgRoas       = filtered.length > 0 ? filtered.reduce((s, r) => s + r.roas, 0) / filtered.length : 0;
+  const totalSpend  = filtered.reduce((s, r) => s + r.spend, 0);
+  const totalFunded = filtered.reduce((s, r) => s + r.fundedDollars, 0);
+  const avgRoas     = filtered.length > 0 ? filtered.reduce((s, r) => s + r.roas, 0) / filtered.length : 0;
 
-  // Publisher trends
+  // Publisher trends — uses allRows (all-time data)
   const publisherTrends = useMemo(() => {
     const byPub: Record<string, PartnershipRow[]> = {};
     for (const r of allRows) {
@@ -113,15 +141,33 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
         const avgRoasVal = chrono.reduce((s, r) => s + r.roas, 0) / chrono.length;
         const best  = [...sends].sort((a, b) => b.roas - a.roas)[0];
         const worst = [...sends].sort((a, b) => a.roas - b.roas)[0];
-        // Trend: compare first half avg vs second half avg
-        const mid        = Math.floor(chrono.length / 2);
-        const firstHalf  = chrono.slice(0, mid).reduce((s, r) => s + r.roas, 0) / (mid || 1);
-        const secondHalf = chrono.slice(mid).reduce((s, r) => s + r.roas, 0) / (chrono.length - mid || 1);
-        const trend = secondHalf > firstHalf + 10 ? '↑' : secondHalf < firstHalf - 10 ? '↓' : '→';
+        const firstRoas = chrono[0].roas;
+        const lastRoas  = chrono[chrono.length - 1].roas;
+        const trend = lastRoas > firstRoas + 5 ? '↑' : lastRoas < firstRoas - 5 ? '↓' : '→';
         return { publisher, sends: sends.length, avgRoas: avgRoasVal, best, worst, trend };
-      })
-      .sort((a, b) => b.avgRoas - a.avgRoas);
+      });
   }, [allRows]);
+
+  const sortedTrends = useMemo(() => {
+    const dir = trendSort.dir === 'desc' ? -1 : 1;
+    return [...publisherTrends].sort((a, b) => {
+      if (trendSort.key === 'publisher') return a.publisher.localeCompare(b.publisher) * dir;
+      if (trendSort.key === 'sends') return (a.sends - b.sends) * dir;
+      return (a.avgRoas - b.avgRoas) * dir;
+    });
+  }, [publisherTrends, trendSort]);
+
+  const handleTrendSort = (key: TrendSortKey) => {
+    setTrendSort(prev => ({
+      key,
+      dir: prev.key === key && prev.dir === 'desc' ? 'asc' : 'desc',
+    }));
+  };
+
+  const trendSortArrow = (key: TrendSortKey) => {
+    if (trendSort.key !== key) return <span className="text-zinc-700 ml-0.5">↕</span>;
+    return <span className="text-cyan-400 ml-0.5">{trendSort.dir === 'desc' ? '↓' : '↑'}</span>;
+  };
 
   const generateInsights = useCallback(async (force = false) => {
     if (allRows.length === 0) return;
@@ -165,7 +211,7 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
     } finally { setInsLoading(false); }
   }, [allRows]);
 
-  // Auto-generate insights once data is loaded (from cache if available)
+  // Auto-generate insights once data is loaded
   useEffect(() => {
     if (!loading && allRows.length > 0 && !insights && !insLoading) {
       generateInsights(false);
@@ -175,7 +221,6 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
   // Parse insights into three cards
   const insightCards = useMemo(() => {
     if (!insights) return [];
-    // Split on blank lines or numbered patterns
     const blocks = insights.split(/\n\s*\n/).filter(b => b.trim().length > 0);
     return blocks.slice(0, 3).map(block => {
       const lines = block.trim().split('\n').map(l => l.trim()).filter(Boolean);
@@ -223,45 +268,70 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
         ))}
       </div>
 
-      {/* Publisher Trends */}
-      {publisherTrends.length > 0 && (
-        <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-5">
-          <h3 className="text-sm font-semibold text-white mb-1 flex items-center gap-2">
-            <span className="w-2 h-2 bg-amber-400 rounded-full" />
-            Publisher Trends
-          </h3>
-          <p className="text-xs text-zinc-500 mb-4">Publishers with 2+ sends — all-time data</p>
-          <div className="space-y-3">
-            {publisherTrends.map(p => (
-              <div key={p.publisher} className="bg-zinc-800/60 border border-zinc-700 rounded-xl px-4 py-3">
-                <div className="flex items-center justify-between gap-3 mb-2">
-                  <span className="text-sm font-medium text-white">{p.publisher}</span>
-                  <div className="flex items-center gap-3 shrink-0">
-                    <span className={`text-xs font-mono font-semibold ${p.avgRoas >= 100 ? 'text-emerald-400' : p.avgRoas >= 50 ? 'text-amber-400' : 'text-red-400'}`}>
-                      {fmtP(p.avgRoas)} avg ROAS
-                    </span>
-                    <span className={`text-sm font-bold ${p.trend === '↑' ? 'text-emerald-400' : p.trend === '↓' ? 'text-red-400' : 'text-zinc-400'}`}>
-                      {p.trend}
-                    </span>
-                    <span className="text-xs text-zinc-500">{p.sends} sends</span>
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <div className="text-xs">
-                    <span className="text-emerald-400 font-medium">Best: </span>
-                    <span className="text-zinc-300">&quot;{p.best.headline}&quot;</span>
-                    <span className="text-zinc-500 ml-1">({fmtP(p.best.roas)})</span>
-                  </div>
-                  {p.worst.headline !== p.best.headline && (
-                    <div className="text-xs">
-                      <span className="text-red-400 font-medium">Worst: </span>
-                      <span className="text-zinc-400">&quot;{p.worst.headline}&quot;</span>
-                      <span className="text-zinc-500 ml-1">({fmtP(p.worst.roas)})</span>
-                    </div>
-                  )}
-                </div>
-              </div>
-            ))}
+      {/* Publisher Trends — sortable table */}
+      {sortedTrends.length > 0 && (
+        <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
+          <div className="px-4 py-3 border-b border-zinc-700">
+            <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+              <span className="w-2 h-2 bg-amber-400 rounded-full" />
+              Publisher Trends
+            </h3>
+            <p className="text-xs text-zinc-500 mt-0.5">Publishers with 2+ sends — all-time data</p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs" style={{ minWidth: '760px' }}>
+              <thead>
+                <tr className="bg-zinc-800/50 border-b border-zinc-700 text-zinc-400 font-medium">
+                  <th
+                    onClick={() => handleTrendSort('publisher')}
+                    className="text-left px-4 py-2.5 cursor-pointer hover:text-zinc-200 select-none"
+                  >
+                    Publisher {trendSortArrow('publisher')}
+                  </th>
+                  <th
+                    onClick={() => handleTrendSort('sends')}
+                    className="text-right px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none"
+                  >
+                    Sends {trendSortArrow('sends')}
+                  </th>
+                  <th
+                    onClick={() => handleTrendSort('avgRoas')}
+                    className="text-right px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none"
+                  >
+                    Avg ROAS {trendSortArrow('avgRoas')}
+                  </th>
+                  <th className="text-center px-3 py-2.5">Trend</th>
+                  <th className="text-left px-3 py-2.5">Best Headline</th>
+                  <th className="text-left px-3 py-2.5">Worst Headline</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-800">
+                {sortedTrends.map(p => {
+                  const roasCls = p.avgRoas >= 100 ? 'text-emerald-400' : p.avgRoas >= 50 ? 'text-amber-400' : 'text-red-400';
+                  const trendCls = p.trend === '↑' ? 'text-emerald-400' : p.trend === '↓' ? 'text-red-400' : 'text-zinc-400';
+                  return (
+                    <tr key={p.publisher} className="hover:bg-zinc-800/40 transition-colors">
+                      <td className="px-4 py-2.5 text-zinc-200 font-medium">{p.publisher}</td>
+                      <td className="px-3 py-2.5 text-right font-mono text-zinc-300">{p.sends}</td>
+                      <td className={`px-3 py-2.5 text-right font-mono font-semibold ${roasCls}`}>{fmtP(p.avgRoas)}</td>
+                      <td className={`px-3 py-2.5 text-center font-bold ${trendCls}`}>{p.trend}</td>
+                      <td className="px-3 py-2.5 text-zinc-300 max-w-[200px]">
+                        <span title={p.best.headline} className="truncate block">{truncate(p.best.headline)}</span>
+                        <span className="text-zinc-600 text-xs">({fmtP(p.best.roas)})</span>
+                      </td>
+                      <td className="px-3 py-2.5 text-zinc-500 max-w-[200px]">
+                        {p.worst.headline !== p.best.headline ? (
+                          <>
+                            <span title={p.worst.headline} className="truncate block">{truncate(p.worst.headline)}</span>
+                            <span className="text-zinc-600 text-xs">({fmtP(p.worst.roas)})</span>
+                          </>
+                        ) : <span className="text-zinc-700">—</span>}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         </div>
       )}
@@ -315,11 +385,11 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
         ) : null}
       </div>
 
-      {/* Placements table */}
+      {/* Send Log */}
       <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
         <div className="px-4 py-3 border-b border-zinc-700 flex items-center justify-between">
           <div>
-            <h3 className="text-sm font-semibold text-white">Individual Placements</h3>
+            <h3 className="text-sm font-semibold text-white">Send Log</h3>
             <p className="text-xs text-zinc-500 mt-0.5">{filtered.length} sends in selected period</p>
           </div>
           <button
@@ -338,7 +408,7 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
         <div ref={tableWrapRef} className="overflow-x-auto">
           {filtered.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16 text-zinc-500 gap-2">
-              <p className="text-sm font-medium">No placements in this date range</p>
+              <p className="text-sm font-medium">No sends in this date range</p>
               <p className="text-xs">Try a wider date range</p>
             </div>
           ) : (

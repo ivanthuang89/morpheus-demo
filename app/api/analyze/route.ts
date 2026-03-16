@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
 import { AD_ACCOUNTS, KeyDates } from '@/lib/accounts';
 import { parseAdSetName } from '@/lib/parseData';
-import { fetchSheetsData, buildSheetsContext } from '@/lib/sheets';
+import { fetchSheetsData, buildSheetsContext, buildPartnershipsData, buildPartnershipsContext } from '@/lib/sheets';
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
@@ -248,6 +248,17 @@ export async function POST(req: NextRequest) {
       // Sheets unavailable — continue without it
     }
 
+    // Partnerships context
+    let partnershipsContext = '';
+    try {
+      const partnershipRows = await buildPartnershipsData();
+      if (partnershipRows.length > 0) {
+        partnershipsContext = buildPartnershipsContext(partnershipRows);
+      }
+    } catch {
+      // Partnerships data unavailable — continue without it
+    }
+
     // Ground truth — always injected so totals are never ambiguous
     const groundTruth = buildGroundTruth(adSets, accountName, dateLabel);
 
@@ -289,7 +300,7 @@ export async function POST(req: NextRequest) {
     const recommendedActionsBlock = recommendedActions
       ? `\n\nRECOMMENDED ACTIONS (top priorities — Next Steps must align with these):\n${recommendedActions}`
       : '';
-    const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, dateRangeContext, sheetsContext, clientContext, recommendedActionsBlock].filter(Boolean).join('');
+    const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, dateRangeContext, sheetsContext, partnershipsContext, clientContext, recommendedActionsBlock].filter(Boolean).join('');
 
     try {
       const stream = await anthropic.messages.stream({

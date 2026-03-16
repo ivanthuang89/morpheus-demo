@@ -220,6 +220,131 @@ function parseRows(rawRows: string[][]): SheetRow[] {
   return results;
 }
 
+export interface PartnershipRow {
+  date: string;
+  publisher: string;
+  placement: string;
+  previewUrl: string;
+  headline: string;
+  spend: number;
+  fundedDollars: number;
+  roas: number;
+}
+
+let partnershipsCache: { data: PartnershipRow[]; ts: number } | null = null;
+const PARTNERSHIPS_CACHE_TTL = 30 * 60 * 1000;
+
+export async function buildPartnershipsData(): Promise<PartnershipRow[]> {
+  if (partnershipsCache && Date.now() - partnershipsCache.ts < PARTNERSHIPS_CACHE_TTL) {
+    return partnershipsCache.data;
+  }
+
+  const sheetId = process.env.PARTNERSHIPS_SHEET_ID;
+  if (!sheetId) return [];
+
+  const credentials = {
+    client_email: 'morpheus-sheets@morpheus-490203.iam.gserviceaccount.com',
+    private_key: '-----BEGIN PRIVATE KEY-----\nMIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQCfPAIWcRStNZJt\nutORbVaRXFWezrVkw5/l3ltSIu0j27pVFsBkznaFUi92djjwvdD6yP+P3eXn7EjS\nidgEgNHLnaOmZ/EY3nErJSUemGcDDpZondbRxcGUyNtucILsRc4k05wzLXB6hi3r\nhTvnvvFXs2YdZr7XPUDMvW3uvepTndz1NpMWgNIW/O6V/akyt8ZNsK/i81xsmrEN\n0X+NMVlCL8rD5ll5TVejayHwi9tHKzVYu9LWEGG2bPg1SCauaNFGwraMMfM8J/hg\nXcXZZsxpIOjO39tlj6ON7mm6wm7JK/oRBsuxn6jZ1RAL+TSNjCqw/UO7rHlaD++A\ndQWYzDN/AgMBAAECggEACj26yKS3NrimVUZZyxWkJq8wlokm43ctdoRJjUvPwqmk\nH0raTuF0f/icMttBqEIdCbQZs7AK1FK/EENrUEbUt2rJFq/Cst3Dm4nFDGWy4mBy\nzgGwykcUvzP34O99jCKlMnslpaj7ffXZSDeGdc4zCXfxTlzIU2GOJFzekCdIxd3c\nWa9AYSGggvf7+s66Nd3JCTOzh1RBT1NisfEPyzT91N+zIdRm9KRup9vIr41gydm2\nZKat7zkOmq83v1OVMIKNDCcoi1ehR1kjz4mgvJQRy6tpq0cZ9HKPVrfJ5MxPr0Qf\npbsfDmW/S+Pe9ETQGHBFOFGBDYLRiYW9YoCLocxsuQKBgQDNWituJ2W4zMrYMPjS\nKouD0ic+gd2tIaXXVSoiO4mxxdnOr1gOKhXPEm4hfrBt5miV0etjkDy38ShrN/MV\nQhr6GYTK8G4Bw1cVYi7PymVgyj3EobLqfdFuNLpyEmawZ7Ewfs2zWTBVHTkPc78A\nMuJm+1JnXzSKyDoACzD8xWS8ZQKBgQDGgfvlUhqyANuacjde6/3sqgP2cuSxcanX\nRaK0NxDYgeQqgsIdVHoz8baThpBl9FEnjU74yKbKR53tV/2EVDU1dMaX8f/Ka5xm\nzvcg7OJNFii5PXdzByw2m2Wco+mIG+NwmkEQeqQQZzSEvxy5xlMtK+AabpNSGCps\njvYKv5nYEwKBgDWXFYRutaYvk7Qtu5GlVrl1C5bNb1tyT4RNjmxWm02Qc5HzwogX\nxY8/oQwOst5LZfnLSaG3D5F1VvX8KOzgTof8RuJrMlo1bzF+aPcDO8exn8MD69w0\nL4aSLiH82V2qAdzFCsuGOA3OTYjRzQOxQ9JaPhwKBX0+WZyPTx54KRzdAoGAAg26\nM2ckC49itjhURlEesWIY5GXP494PKcD4q/Cd5f+CAsaTh4YmNX9cqi4MNGHQrR4T\nIRPCVfljst7kKohMfJ8Wpt/EC64NUir194s71BxUk4YFRFVgqbf11ycC9XuEYNfX\nsHn0VI8cxfrMK0fX+HGpwdw+/exuE+1usjHFP60CgYBTNtWyt4qIXtolBnJSLyj5\nC/fm5kQiuOxWcNcUW0eK6ohtP2FUVaw+CDIulN/MiZci/3K50f494NF1MJFmn4EU\n+V11jO7vylx5LeW+MMaa0jQnsi0UtlGGNLZumS8yO0BlqX52HaGkSD8dzoVJUScg\nfvRHnPYx5KAoeq9pVAr1Yw==\n-----END PRIVATE KEY-----\n',
+  };
+
+  const auth = new google.auth.JWT({
+    email: credentials.client_email,
+    key: credentials.private_key,
+    scopes: ['https://www.googleapis.com/auth/spreadsheets.readonly'],
+  });
+
+  const sheets = google.sheets({ version: 'v4', auth });
+
+  // Use spreadsheets.get with includeGridData to capture hyperlinks from col E
+  const res = await sheets.spreadsheets.get({
+    spreadsheetId: sheetId,
+    ranges: ['Newsletters!A:W'],
+    includeGridData: true,
+  });
+
+  const gridData = res.data.sheets?.[0]?.data?.[0]?.rowData ?? [];
+  const results: PartnershipRow[] = [];
+
+  // Skip header rows — find first row where col B looks like a date (M/D or M/D/YY)
+  let dataStart = 0;
+  for (let i = 0; i < gridData.length; i++) {
+    const bVal = gridData[i]?.values?.[1]?.formattedValue ?? '';
+    if (/^\d{1,2}\/\d{1,2}/.test(bVal)) { dataStart = i; break; }
+  }
+
+  for (let i = dataStart; i < gridData.length; i++) {
+    const cols = gridData[i]?.values ?? [];
+    const getVal = (idx: number) => cols[idx]?.formattedValue?.trim() ?? '';
+
+    const dateRaw   = getVal(1);  // col B
+    const publisher = getVal(3);  // col D
+    const placement = getVal(4);  // col E
+    const headline  = getVal(5);  // col F
+    const spendRaw  = getVal(6);  // col G
+    const fundedRaw = getVal(12); // col M
+    const roasRaw   = getVal(22); // col W
+
+    if (!publisher || !dateRaw) continue;
+
+    // Extract hyperlink from col E
+    const previewUrl = cols[4]?.hyperlink ?? '';
+
+    const spend         = parseNum(spendRaw);
+    const fundedDollars = parseNum(fundedRaw);
+    const roas          = parseNum(roasRaw);
+
+    // Skip rows where all numeric values are zero and no headline
+    if (spend === 0 && fundedDollars === 0 && roas === 0 && !headline) continue;
+    // Skip totals rows
+    if (/total/i.test(publisher) || /total/i.test(dateRaw)) continue;
+
+    results.push({
+      date: normalizeDate(dateRaw),
+      publisher,
+      placement,
+      previewUrl,
+      headline,
+      spend,
+      fundedDollars,
+      roas,
+    });
+  }
+
+  partnershipsCache = { data: results, ts: Date.now() };
+  return results;
+}
+
+export function buildPartnershipsContext(rows: PartnershipRow[]): string {
+  if (rows.length === 0) return '';
+
+  const byPublisher: Record<string, PartnershipRow[]> = {};
+  for (const r of rows) {
+    if (!byPublisher[r.publisher]) byPublisher[r.publisher] = [];
+    byPublisher[r.publisher].push(r);
+  }
+
+  const publisherLines = Object.entries(byPublisher)
+    .map(([pub, sends]) => {
+      const avgRoas = sends.reduce((s, r) => s + r.roas, 0) / sends.length;
+      const best = [...sends].sort((a, b) => b.roas - a.roas)[0];
+      return `  ${pub}: ${sends.length} sends, avg ROAS ${avgRoas.toFixed(0)}%, best headline: "${best.headline}" (${best.roas.toFixed(0)}% ROAS)`;
+    })
+    .sort((a, b) => {
+      const roasA = parseFloat(a.match(/avg ROAS (\d+)/)?.[1] ?? '0');
+      const roasB = parseFloat(b.match(/avg ROAS (\d+)/)?.[1] ?? '0');
+      return roasB - roasA;
+    });
+
+  const strongHeadlines = rows.filter(r => r.roas > 100).map(r => `"${r.headline}" (${r.publisher}, ${r.roas.toFixed(0)}% ROAS)`).slice(0, 5);
+  const weakHeadlines   = rows.filter(r => r.roas < 50 && r.spend > 200).map(r => `"${r.headline}" (${r.publisher}, ${r.roas.toFixed(0)}% ROAS)`).slice(0, 5);
+
+  return `\n\nPARTNERSHIPS / NEWSLETTER DATA (${rows.length} sends):
+Publisher performance (by avg ROAS):
+${publisherLines.join('\n')}
+${strongHeadlines.length > 0 ? `\nTop-performing headlines (ROAS > 100%):\n${strongHeadlines.map(h => `  - ${h}`).join('\n')}` : ''}
+${weakHeadlines.length > 0 ? `\nUnderperforming headlines (ROAS < 50%, spend > $200):\n${weakHeadlines.map(h => `  - ${h}`).join('\n')}` : ''}`;
+}
+
 export async function fetchSheetsData(): Promise<{ daily: SheetRow[]; forecast: SheetRow[] }> {
   if (cache && Date.now() - cache.ts < CACHE_TTL) return cache.data;
 

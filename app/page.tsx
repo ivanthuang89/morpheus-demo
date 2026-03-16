@@ -13,15 +13,17 @@ import ClientHub from '@/components/ClientHub';
 import PacingTab from '@/components/PacingTab';
 import AlertPanel from '@/components/AlertPanel';
 import SnapshotTab from '@/components/SnapshotTab';
+import PartnershipsTab from '@/components/PartnershipsTab';
 
-type Tab = 'tracker' | 'pacing' | 'snapshot' | 'ivanbot' | 'clienthub';
+type Tab = 'tracker' | 'pacing' | 'snapshot' | 'ivanbot' | 'clienthub' | 'partnerships';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'pacing',    label: 'Pacing' },
   { id: 'snapshot',  label: 'Snapshot' },
   { id: 'tracker',  label: 'Meta Ads Tracker' },
   { id: 'ivanbot',  label: 'Agents' },
-  { id: 'clienthub', label: 'Client Hub' },
+  { id: 'clienthub',    label: 'Client Hub' },
+  { id: 'partnerships', label: 'Partnerships' },
 ];
 
 const DATE_OPTIONS = [
@@ -375,6 +377,14 @@ export default function Home() {
             customEnd={customEnd}
             reportText={hubReportText}
             onReportTextChange={setHubReportText}
+          />
+        )}
+        {activeTab === 'partnerships' && (
+          <PartnershipsTab
+            dateRange={dateRange}
+            customStart={customStart}
+            customEnd={customEnd}
+            accountId={selectedAccountId}
           />
         )}
       </main>

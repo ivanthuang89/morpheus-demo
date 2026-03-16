@@ -56,6 +56,22 @@ const SIGNAL_DOT_COLORS: Record<SignalCategory, string> = {
   AudienceExhaustion: 'bg-violet-500',
 };
 
+const SIGNAL_SHORT_LABELS: Record<SignalCategory, string> = {
+  BudgetWaste:        'Budget',
+  Underperforming:    'Under',
+  CreativeFatigue:    'Creative',
+  ScaleOpportunity:   'Scale',
+  AudienceExhaustion: 'Audience',
+};
+
+const SIGNAL_BADGE_STYLES: Record<SignalCategory, string> = {
+  BudgetWaste:        'bg-red-950/60 text-red-400 border-red-800/60',
+  Underperforming:    'bg-orange-950/60 text-orange-400 border-orange-800/60',
+  CreativeFatigue:    'bg-amber-950/60 text-amber-400 border-amber-800/60',
+  ScaleOpportunity:   'bg-green-950/60 text-green-400 border-green-800/60',
+  AudienceExhaustion: 'bg-violet-950/60 text-violet-400 border-violet-800/60',
+};
+
 const SIGNAL_FILTER_STYLES: Record<SignalCategory, { active: string; inactive: string }> = {
   BudgetWaste:        { active: 'bg-red-900/60 border-red-600 text-red-300',        inactive: 'border-zinc-700 text-zinc-500 hover:text-zinc-300 hover:border-zinc-500' },
   Underperforming:    { active: 'bg-orange-900/60 border-orange-600 text-orange-300', inactive: 'border-zinc-700 text-zinc-500 hover:text-zinc-300 hover:border-zinc-500' },
@@ -370,15 +386,15 @@ export default function ActionsQueue({ data, thresholds, dateRange, customStart,
     return 0;
   }, [data.current]);
 
-  // Top 5 sorted by priority then spend
-  const top5 = useMemo(() => {
+  // Top 10 sorted purely by spend impact (dollar impact first, then priority as tiebreaker)
+  const top10 = useMemo(() => {
     return [...activeActions]
       .sort((a, b) => {
-        const pd = PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
-        if (pd !== 0) return pd;
-        return getSpendImpact(b) - getSpendImpact(a);
+        const impactDiff = getSpendImpact(b) - getSpendImpact(a);
+        if (Math.abs(impactDiff) > 0.01) return impactDiff;
+        return PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
       })
-      .slice(0, 5);
+      .slice(0, 10);
   }, [activeActions, getSpendImpact]);
 
   // ── Actions ────────────────────────────────────────────────────────────────
@@ -469,14 +485,16 @@ export default function ActionsQueue({ data, thresholds, dateRange, customStart,
     };
 
     return (
-      <div className={`flex items-center gap-3 py-3 border-b border-zinc-800/60 last:border-0 transition-opacity duration-300 ${completing ? 'opacity-0' : 'opacity-100'}`}>
+      <div className={`flex items-center gap-3 py-2.5 border-b border-zinc-800/60 last:border-0 transition-opacity duration-300 ${completing ? 'opacity-0' : 'opacity-100'}`}>
         {/* Rank */}
         <span className="text-[11px] font-mono text-zinc-600 w-5 shrink-0 text-right select-none">
           {String(rank).padStart(2, '0')}
         </span>
 
-        {/* Signal dot */}
-        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${SIGNAL_DOT_COLORS[action.category]}`} title={SIGNAL_LABELS[action.category]} />
+        {/* Category badge */}
+        <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded border shrink-0 ${SIGNAL_BADGE_STYLES[action.category]}`}>
+          {SIGNAL_SHORT_LABELS[action.category]}
+        </span>
 
         {/* Content */}
         <div className="flex-1 min-w-0">
@@ -758,7 +776,7 @@ export default function ActionsQueue({ data, thresholds, dateRange, customStart,
       {/* Top 5 triage list */}
       {!loading && (
         <div className="bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-1">
-          {top5.length === 0 ? (
+          {top10.length === 0 ? (
             <div className="py-10 text-center">
               {openCount === 0 && allActions.length > 0 ? (
                 <p className="text-zinc-500 text-sm">All actions are resolved or snoozed.</p>
@@ -769,7 +787,7 @@ export default function ActionsQueue({ data, thresholds, dateRange, customStart,
               )}
             </div>
           ) : (
-            top5.map((action, i) => (
+            top10.map((action, i) => (
               <ActionRow key={action.id} action={action} rank={i + 1} />
             ))
           )}

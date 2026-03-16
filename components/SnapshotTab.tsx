@@ -3,9 +3,7 @@
 import { useState, useCallback, useRef } from 'react';
 import { SheetRow } from '@/lib/sheets';
 
-interface SnapshotTabProps {
-  sheetsData: { daily: SheetRow[]; forecast: SheetRow[] } | null;
-}
+type SnapshotMode = 'wow' | 'mom' | 'custom';
 
 interface ChannelMetric {
   name: string;
@@ -15,7 +13,7 @@ interface ChannelMetric {
   roas: number;
 }
 
-interface PeriodMetrics {
+export interface PeriodMetrics {
   totalSpend: number;
   totalFundedDollars: number;
   totalFunded: number;
@@ -24,21 +22,73 @@ interface PeriodMetrics {
   channels: ChannelMetric[];
 }
 
-function fmtDate(d: Date): string {
-  return d.toISOString().slice(0, 10);
+export interface SnapshotSavedState {
+  mode: SnapshotMode;
+  aStart: string; aEnd: string;
+  bStart: string; bEnd: string;
+  mA: PeriodMetrics | null;
+  mB: PeriodMetrics | null;
 }
 
-function getDefaults() {
-  const today = new Date();
-  const dow = today.getDay();
-  const daysFromMon = dow === 0 ? 6 : dow - 1;
-  const monA = new Date(today); monA.setDate(today.getDate() - daysFromMon);
-  const monB = new Date(monA); monB.setDate(monA.getDate() - 7);
-  const todayM7 = new Date(today); todayM7.setDate(today.getDate() - 7);
-  return { aStart: fmtDate(monA), aEnd: fmtDate(today), bStart: fmtDate(monB), bEnd: fmtDate(todayM7) };
+interface SnapshotTabProps {
+  sheetsData: { daily: SheetRow[]; forecast: SheetRow[] } | null;
+  stateRef: React.MutableRefObject<SnapshotSavedState | null>;
 }
 
-const DEF = getDefaults();
+// ── Date helpers ──────────────────────────────────────────────────────────────
+
+function fmtISO(d: Date): string { return d.toISOString().slice(0, 10); }
+
+const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+function fmtRangeLabel(start: string, end: string): string {
+  if (!start || !end) return '';
+  const s = new Date(start + 'T00:00:00');
+  const e = new Date(end   + 'T00:00:00');
+  if (s.getMonth() === e.getMonth()) return `${MONTHS[s.getMonth()]} ${s.getDate()}–${e.getDate()}`;
+  return `${MONTHS[s.getMonth()]} ${s.getDate()} – ${MONTHS[e.getMonth()]} ${e.getDate()}`;
+}
+
+function fmtFullLabel(start: string, end: string): string {
+  if (!start || !end) return '';
+  const s = new Date(start + 'T00:00:00');
+  const e = new Date(end   + 'T00:00:00');
+  const fmt = (d: Date) => `${MONTHS[d.getMonth()]} ${d.getDate()}`;
+  return `${fmt(s)} – ${fmt(e)}`;
+}
+
+/** 2026 campaign weeks start on Jan 13 (Tuesday), incrementing by 7 days each week. */
+function getWoWDates() {
+  const today    = new Date();
+  const anchor   = new Date(2026, 0, 13); // Tue Jan 13, 2026
+  const daysSince = Math.floor((today.getTime() - anchor.getTime()) / 86400000);
+  const weekNum  = daysSince >= 0 ? Math.floor(daysSince / 7) : 0;
+  const curStart = new Date(anchor); curStart.setDate(anchor.getDate() + weekNum * 7);
+  const prvStart = new Date(curStart); prvStart.setDate(curStart.getDate() - 7);
+  const prvEnd   = new Date(curStart); prvEnd.setDate(curStart.getDate() - 1);
+  return { aStart: fmtISO(curStart), aEnd: fmtISO(today), bStart: fmtISO(prvStart), bEnd: fmtISO(prvEnd) };
+}
+
+function getMoMDates() {
+  const today    = new Date();
+  const day      = today.getDate();
+  const lastOfPrev = new Date(today.getFullYear(), today.getMonth(), 0).getDate();
+  const clampDay = Math.min(day, lastOfPrev);
+  return {
+    aStart: fmtISO(new Date(today.getFullYear(), today.getMonth(), 1)),
+    aEnd:   fmtISO(today),
+    bStart: fmtISO(new Date(today.getFullYear(), today.getMonth() - 1, 1)),
+    bEnd:   fmtISO(new Date(today.getFullYear(), today.getMonth() - 1, clampDay)),
+  };
+}
+
+function datesForMode(mode: SnapshotMode) {
+  if (mode === 'wow') return getWoWDates();
+  if (mode === 'mom') return getMoMDates();
+  return getWoWDates(); // custom keeps whatever is in state
+}
+
+// ── Data helpers ──────────────────────────────────────────────────────────────
 
 function filterRows(rows: SheetRow[], start: string, end: string): SheetRow[] {
   const s = new Date(start + 'T00:00:00'), e = new Date(end + 'T23:59:59');
@@ -53,26 +103,31 @@ function computeMetrics(rows: SheetRow[]): PeriodMetrics {
   let totalSpend = 0, totalFundedDollars = 0, totalFunded = 0;
   const chMap: Record<string, { spend: number; fundedDollars: number; funded: number }> = {};
   for (const r of rows) {
-    totalSpend += r.actuals.spend;
+    totalSpend        += r.actuals.spend;
     totalFundedDollars += r.actuals.fundedDollars;
-    totalFunded += r.actuals.funded;
+    totalFunded       += r.actuals.funded;
     for (const [ch, m] of Object.entries(r.channels ?? {})) {
       if (!chMap[ch]) chMap[ch] = { spend: 0, fundedDollars: 0, funded: 0 };
-      chMap[ch].spend += m.spend;
+      chMap[ch].spend         += m.spend;
       chMap[ch].fundedDollars += m.fundedDollars;
-      chMap[ch].funded += m.funded;
+      chMap[ch].funded        += m.funded;
     }
   }
   const totalRoas = totalSpend > 0 ? (totalFundedDollars / totalSpend) * 100 : 0;
-  const cpFunded = totalFunded > 0 ? totalSpend / totalFunded : 0;
-  const channels = Object.entries(chMap)
+  const cpFunded  = totalFunded > 0 ? totalSpend / totalFunded : 0;
+  const channels  = Object.entries(chMap)
     .filter(([, d]) => d.spend > 0 || d.fundedDollars > 0)
-    .map(([name, d]) => ({ name, spend: d.spend, fundedDollars: d.fundedDollars, funded: d.funded, roas: d.spend > 0 ? (d.fundedDollars / d.spend) * 100 : 0 }))
+    .map(([name, d]) => ({
+      name, spend: d.spend, fundedDollars: d.fundedDollars, funded: d.funded,
+      roas: d.spend > 0 ? (d.fundedDollars / d.spend) * 100 : 0,
+    }))
     .sort((a, b) => b.spend - a.spend);
   return { totalSpend, totalFundedDollars, totalFunded, totalRoas, cpFunded, channels };
 }
 
-function pctDelta(a: number, b: number): number {
+// ── Display helpers ───────────────────────────────────────────────────────────
+
+function pctDelta(a: number, b: number) {
   if (b === 0) return a > 0 ? 100 : 0;
   return ((a - b) / b) * 100;
 }
@@ -89,67 +144,50 @@ function fmtP(n: number) { return n.toFixed(0) + '%'; }
 function fmtN(n: number) { return Math.round(n).toLocaleString('en-US'); }
 
 const INPUT_CLS = 'bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-white text-xs focus:outline-none focus:border-cyan-500 [color-scheme:dark]';
+const MODE_BTN  = (active: boolean) =>
+  `px-4 py-1.5 text-sm font-medium rounded-lg transition-colors ${active ? 'bg-zinc-700 text-white' : 'text-zinc-500 hover:text-zinc-300'}`;
 
-export default function SnapshotTab({ sheetsData }: SnapshotTabProps) {
-  const [aStart, setAStart] = useState(DEF.aStart);
-  const [aEnd,   setAEnd]   = useState(DEF.aEnd);
-  const [bStart, setBStart] = useState(DEF.bStart);
-  const [bEnd,   setBEnd]   = useState(DEF.bEnd);
+// ── Component ─────────────────────────────────────────────────────────────────
 
-  const [mA, setMA] = useState<PeriodMetrics | null>(null);
-  const [mB, setMB] = useState<PeriodMetrics | null>(null);
-  const [narrative, setNarrative] = useState('');
-  const [narLoading, setNarLoading] = useState(false);
-  const abortRef = useRef<AbortController | null>(null);
+export default function SnapshotTab({ sheetsData, stateRef }: SnapshotTabProps) {
+  const saved = stateRef.current;
 
-  const handleCompare = useCallback(async () => {
+  // Initialise from saved state or compute from default mode
+  const initMode   = saved?.mode ?? 'wow';
+  const initDates  = saved ? { aStart: saved.aStart, aEnd: saved.aEnd, bStart: saved.bStart, bEnd: saved.bEnd }
+                           : datesForMode(initMode);
+
+  const [mode,   setMode]   = useState<SnapshotMode>(initMode);
+  const [aStart, setAStart] = useState(initDates.aStart);
+  const [aEnd,   setAEnd]   = useState(initDates.aEnd);
+  const [bStart, setBStart] = useState(initDates.bStart);
+  const [bEnd,   setBEnd]   = useState(initDates.bEnd);
+  const [mA,     setMA]     = useState<PeriodMetrics | null>(saved?.mA ?? null);
+  const [mB,     setMB]     = useState<PeriodMetrics | null>(saved?.mB ?? null);
+
+  // Refs for auto-opening end date pickers in Custom mode
+  const aEndRef = useRef<HTMLInputElement>(null);
+  const bEndRef = useRef<HTMLInputElement>(null);
+
+  const handleModeChange = (m: SnapshotMode) => {
+    setMode(m);
+    if (m !== 'custom') {
+      const d = datesForMode(m);
+      setAStart(d.aStart); setAEnd(d.aEnd);
+      setBStart(d.bStart); setBEnd(d.bEnd);
+    }
+  };
+
+  const handleCompare = useCallback(() => {
     if (!sheetsData || !aStart || !aEnd || !bStart || !bEnd) return;
-    const rowsA = filterRows(sheetsData.daily, aStart, aEnd);
-    const rowsB = filterRows(sheetsData.daily, bStart, bEnd);
-    const metA = computeMetrics(rowsA);
-    const metB = computeMetrics(rowsB);
+    const metA = computeMetrics(filterRows(sheetsData.daily, aStart, aEnd));
+    const metB = computeMetrics(filterRows(sheetsData.daily, bStart, bEnd));
     setMA(metA); setMB(metB);
-    setNarrative('');
+    stateRef.current = { mode, aStart, aEnd, bStart, bEnd, mA: metA, mB: metB };
+  }, [sheetsData, mode, aStart, aEnd, bStart, bEnd, stateRef]);
 
-    if (abortRef.current) abortRef.current.abort();
-    abortRef.current = new AbortController();
-    setNarLoading(true);
-
-    try {
-      const compData = {
-        periodA: { start: aStart, end: aEnd, totalSpend: metA.totalSpend, fundedDollars: metA.totalFundedDollars, fundedInvestors: metA.totalFunded, fundedRoas: metA.totalRoas.toFixed(0) + '%', cpFunded: metA.cpFunded.toFixed(0) },
-        periodB: { start: bStart, end: bEnd, totalSpend: metB.totalSpend, fundedDollars: metB.totalFundedDollars, fundedInvestors: metB.totalFunded, fundedRoas: metB.totalRoas.toFixed(0) + '%', cpFunded: metB.cpFunded.toFixed(0) },
-        topChannelChanges: Array.from(new Set([...metA.channels.map(c => c.name), ...metB.channels.map(c => c.name)])).slice(0, 5).map(ch => {
-          const cA = metA.channels.find(c => c.name === ch) ?? { spend: 0, fundedDollars: 0, roas: 0 };
-          const cB = metB.channels.find(c => c.name === ch) ?? { spend: 0, fundedDollars: 0, roas: 0 };
-          return { channel: ch, spendA: cA.spend, spendB: cB.spend, fundedA: cA.fundedDollars, fundedB: cB.fundedDollars, roasA: cA.roas.toFixed(0) + '%', roasB: cB.roas.toFixed(0) + '%' };
-        }),
-      };
-      const res = await fetch('/api/analyze', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: abortRef.current.signal,
-        body: JSON.stringify({
-          adSets: [],
-          thresholds: {},
-          systemPromptOverride: 'You are a performance analyst. In 2-3 sentences, summarize the most important performance change between Period A and Period B based on the data. Be specific with numbers. No preamble, no sign-off.',
-          messages: [{ role: 'user', content: JSON.stringify(compData, null, 2) }],
-        }),
-      });
-      const reader = res.body?.getReader();
-      if (!reader) throw new Error('No body');
-      const dec = new TextDecoder();
-      let acc = '';
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        acc += dec.decode(value, { stream: true });
-        setNarrative(acc);
-      }
-    } catch (err) {
-      if ((err as Error).name !== 'AbortError') setNarrative('Unable to generate insight.');
-    } finally { setNarLoading(false); }
-  }, [sheetsData, aStart, aEnd, bStart, bEnd]);
+  const aLabel = fmtRangeLabel(aStart, aEnd);
+  const bLabel = fmtRangeLabel(bStart, bEnd);
 
   const allChannels = mA && mB
     ? Array.from(new Set([...mA.channels.map(c => c.name), ...mB.channels.map(c => c.name)]))
@@ -162,51 +200,87 @@ export default function SnapshotTab({ sheetsData }: SnapshotTabProps) {
 
   return (
     <div className="space-y-6">
-      {/* Period selectors */}
+
+      {/* ── Controls ── */}
       <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-5">
         <h2 className="text-base font-semibold text-white mb-4 flex items-center gap-2">
           <span className="w-2 h-2 bg-cyan-400 rounded-full" />
           Snapshot Comparison
         </h2>
-        <div className="flex flex-wrap items-end gap-6">
-          <div className="space-y-1.5">
-            <div className="text-xs font-medium text-zinc-400">Period A</div>
-            <div className="flex items-center gap-2">
-              <input type="date" value={aStart} onChange={e => setAStart(e.target.value)} className={INPUT_CLS} />
-              <span className="text-zinc-600 text-xs">to</span>
-              <input type="date" value={aEnd}   onChange={e => setAEnd(e.target.value)}   className={INPUT_CLS} />
+
+        {/* Mode selector */}
+        <div className="flex items-center gap-1 bg-zinc-800 rounded-lg p-1 w-fit mb-4">
+          {(['wow', 'mom', 'custom'] as SnapshotMode[]).map(m => (
+            <button key={m} onClick={() => handleModeChange(m)} className={MODE_BTN(mode === m)}>
+              {m === 'wow' ? 'WoW' : m === 'mom' ? 'MoM' : 'Custom'}
+            </button>
+          ))}
+        </div>
+
+        {/* Custom date inputs */}
+        {mode === 'custom' && (
+          <div className="flex flex-wrap items-end gap-6 mb-4">
+            <div className="space-y-1.5">
+              <div className="text-xs font-medium text-zinc-400">Period A</div>
+              <div className="flex items-center gap-2">
+                <input type="date" value={aStart}
+                  onChange={e => { setAStart(e.target.value); if (e.target.value) setTimeout(() => aEndRef.current?.showPicker?.(), 50); }}
+                  className={INPUT_CLS} />
+                <span className="text-zinc-600 text-xs">to</span>
+                <input ref={aEndRef} type="date" value={aEnd}
+                  onChange={e => setAEnd(e.target.value)}
+                  className={INPUT_CLS} />
+              </div>
+            </div>
+            <div className="text-zinc-600 text-sm pb-1.5">vs</div>
+            <div className="space-y-1.5">
+              <div className="text-xs font-medium text-zinc-400">Period B</div>
+              <div className="flex items-center gap-2">
+                <input type="date" value={bStart}
+                  onChange={e => { setBStart(e.target.value); if (e.target.value) setTimeout(() => bEndRef.current?.showPicker?.(), 50); }}
+                  className={INPUT_CLS} />
+                <span className="text-zinc-600 text-xs">to</span>
+                <input ref={bEndRef} type="date" value={bEnd}
+                  onChange={e => setBEnd(e.target.value)}
+                  className={INPUT_CLS} />
+              </div>
             </div>
           </div>
-          <div className="text-zinc-600 text-sm pb-1.5">vs</div>
-          <div className="space-y-1.5">
-            <div className="text-xs font-medium text-zinc-400">Period B</div>
-            <div className="flex items-center gap-2">
-              <input type="date" value={bStart} onChange={e => setBStart(e.target.value)} className={INPUT_CLS} />
-              <span className="text-zinc-600 text-xs">to</span>
-              <input type="date" value={bEnd}   onChange={e => setBEnd(e.target.value)}   className={INPUT_CLS} />
-            </div>
-          </div>
+        )}
+
+        {/* Resolved range preview + Compare button */}
+        <div className="flex items-center gap-4 flex-wrap">
+          {aStart && aEnd && bStart && bEnd && (
+            <span className="text-xs text-zinc-500">
+              Period A: <span className="text-zinc-300">{fmtFullLabel(aStart, aEnd)}</span>
+              <span className="mx-2 text-zinc-700">vs</span>
+              Period B: <span className="text-zinc-300">{fmtFullLabel(bStart, bEnd)}</span>
+            </span>
+          )}
           <button
             onClick={handleCompare}
             disabled={!sheetsData || !aStart || !aEnd || !bStart || !bEnd}
-            className="px-4 py-2 bg-cyan-700 hover:bg-cyan-600 disabled:opacity-50 text-white text-sm font-medium rounded-lg transition-colors"
+            className="px-4 py-1.5 bg-cyan-700 hover:bg-cyan-600 disabled:opacity-50 text-white text-sm font-medium rounded-lg transition-colors"
           >
             Compare
           </button>
+          {!sheetsData && <span className="text-xs text-zinc-500">Loading data…</span>}
         </div>
-        {!sheetsData && <p className="text-xs text-zinc-500 mt-3">Loading sheets data…</p>}
       </div>
 
       {mA && mB && (
         <>
-          {/* Summary cards */}
+          {/* ── Summary cards ── */}
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             {([
-              { label: 'Total Spend',      a: fmtC(mA.totalSpend),        b: fmtC(mB.totalSpend),        va: mA.totalSpend,        vb: mB.totalSpend },
-              { label: 'Funded $',         a: fmtC(mA.totalFundedDollars), b: fmtC(mB.totalFundedDollars), va: mA.totalFundedDollars, vb: mB.totalFundedDollars },
-              { label: 'Funded ROAS',      a: fmtP(mA.totalRoas),         b: fmtP(mB.totalRoas),         va: mA.totalRoas,         vb: mB.totalRoas },
-              { label: 'Funded Investors', a: fmtN(mA.totalFunded),       b: fmtN(mB.totalFunded),       va: mA.totalFunded,       vb: mB.totalFunded },
-              { label: 'Cost per Funded',  a: mA.cpFunded > 0 ? fmtC(mA.cpFunded) : '—', b: mB.cpFunded > 0 ? fmtC(mB.cpFunded) : '—', va: mA.cpFunded, vb: mB.cpFunded },
+              { label: 'Total Spend',      a: fmtC(mA.totalSpend),          b: fmtC(mB.totalSpend),          va: mA.totalSpend,          vb: mB.totalSpend },
+              { label: 'Funded $',         a: fmtC(mA.totalFundedDollars),  b: fmtC(mB.totalFundedDollars),  va: mA.totalFundedDollars,  vb: mB.totalFundedDollars },
+              { label: 'Funded ROAS',      a: fmtP(mA.totalRoas),           b: fmtP(mB.totalRoas),           va: mA.totalRoas,           vb: mB.totalRoas },
+              { label: 'Funded Investors', a: fmtN(mA.totalFunded),         b: fmtN(mB.totalFunded),         va: mA.totalFunded,         vb: mB.totalFunded },
+              { label: 'Cost per Funded',
+                a: mA.cpFunded > 0 ? fmtC(mA.cpFunded) : '—',
+                b: mB.cpFunded > 0 ? fmtC(mB.cpFunded) : '—',
+                va: mA.cpFunded, vb: mB.cpFunded },
             ] as const).map(card => (
               <div key={card.label} className="bg-zinc-900 border border-zinc-700 rounded-xl p-4">
                 <div className="text-xs text-zinc-500 mb-1.5">{card.label}</div>
@@ -217,26 +291,28 @@ export default function SnapshotTab({ sheetsData }: SnapshotTabProps) {
             ))}
           </div>
 
-          {/* Channel breakdown */}
+          {/* ── Channel breakdown ── */}
           {allChannels.length > 0 && (
             <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
               <div className="px-4 py-3 border-b border-zinc-700">
                 <h3 className="text-sm font-semibold text-white">Channel Breakdown</h3>
-                <p className="text-xs text-zinc-500 mt-0.5">Sorted by Period A spend</p>
+                <p className="text-xs text-zinc-500 mt-0.5">
+                  {aLabel} vs {bLabel} · sorted by {aLabel} spend
+                </p>
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full text-xs" style={{ minWidth: '900px' }}>
+                <table className="w-full text-xs" style={{ minWidth: '1000px' }}>
                   <thead>
                     <tr className="bg-zinc-800/50 border-b border-zinc-700 text-zinc-400 font-medium">
                       <th className="text-left px-4 py-2.5">Channel</th>
-                      <th className="text-right px-3 py-2.5">A Spend</th>
-                      <th className="text-right px-3 py-2.5">B Spend</th>
+                      <th className="text-right px-3 py-2.5">{aLabel} Spend</th>
+                      <th className="text-right px-3 py-2.5">{bLabel} Spend</th>
                       <th className="text-right px-3 py-2.5">Δ%</th>
-                      <th className="text-right px-3 py-2.5">A Funded $</th>
-                      <th className="text-right px-3 py-2.5">B Funded $</th>
+                      <th className="text-right px-3 py-2.5">{aLabel} Funded $</th>
+                      <th className="text-right px-3 py-2.5">{bLabel} Funded $</th>
                       <th className="text-right px-3 py-2.5">Δ%</th>
-                      <th className="text-right px-3 py-2.5">A ROAS</th>
-                      <th className="text-right px-3 py-2.5">B ROAS</th>
+                      <th className="text-right px-3 py-2.5">{aLabel} ROAS</th>
+                      <th className="text-right px-3 py-2.5">{bLabel} ROAS</th>
                       <th className="text-right px-3 py-2.5">Δ%</th>
                     </tr>
                   </thead>
@@ -264,20 +340,6 @@ export default function SnapshotTab({ sheetsData }: SnapshotTabProps) {
               </div>
             </div>
           )}
-
-          {/* AI Narrative */}
-          <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-5">
-            <div className="flex items-center gap-2 mb-3">
-              <span className="w-1.5 h-1.5 bg-violet-400 rounded-full" />
-              <span className="text-sm font-semibold text-white">Key Insight</span>
-              {narLoading && <span className="inline-block w-1 h-3.5 bg-violet-400 ml-0.5 animate-pulse rounded-sm" />}
-            </div>
-            {narrative ? (
-              <p className="text-sm text-zinc-200 leading-relaxed">{narrative}</p>
-            ) : narLoading ? (
-              <p className="text-sm text-zinc-500">Generating insight…</p>
-            ) : null}
-          </div>
         </>
       )}
     </div>

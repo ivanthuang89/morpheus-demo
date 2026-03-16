@@ -12,7 +12,7 @@ import IvanBot from '@/components/IvanBot';
 import ClientHub from '@/components/ClientHub';
 import PacingTab from '@/components/PacingTab';
 import AlertPanel from '@/components/AlertPanel';
-import SnapshotTab from '@/components/SnapshotTab';
+import SnapshotTab, { type SnapshotSavedState } from '@/components/SnapshotTab';
 import PartnershipsTab from '@/components/PartnershipsTab';
 
 type Tab = 'tracker' | 'pacing' | 'snapshot' | 'ivanbot' | 'clienthub' | 'partnerships';
@@ -175,6 +175,7 @@ export default function Home() {
   const [appData, setAppData] = useState<AppData>({ current: [] });
   const [thresholds, setThresholds] = useState<ThresholdSettings>(DEFAULT_THRESHOLDS);
   const [hubReportText, setHubReportText] = useState<string>('');
+  const snapshotStateRef = useRef<SnapshotSavedState | null>(null);
 
   // ── Global account selector ────────────────────────────────────────────────
   const [selectedAccountId, setSelectedAccountId] = useState<string>(AD_ACCOUNTS[0].id);
@@ -357,7 +358,7 @@ export default function Home() {
           />
         )}
         {activeTab === 'snapshot' && (
-          <SnapshotTab sheetsData={sheetsData} />
+          <SnapshotTab sheetsData={sheetsData} stateRef={snapshotStateRef} />
         )}
         {activeTab === 'ivanbot' && (
           <IvanBot

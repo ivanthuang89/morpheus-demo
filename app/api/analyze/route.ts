@@ -165,7 +165,9 @@ Two to three sentences. Meta Ads data only. Reference specific winning ad set na
 NEXT STEPS
 Three dashes maximum. Each must be specific and actionable. Reference channel names, ad set names, publisher names, or dollar amounts. Must align with top actions from the Actions tab data provided.
 
-Write for an executive who will read this in 60 seconds. Every sentence must contain a specific number or insight. No filler, no hedging, no generic statements.`;
+Write for an executive who will read this in 60 seconds. Every sentence must contain a specific number or insight. No filler, no hedging, no generic statements.
+
+The Partnerships tab tracks newsletter sponsorship performance — individual sends by publisher with spend, funded investors, ROAS, and headline data. When the user references "newsletters", "newsletter sends", "publisher performance", or "sponsored content", always look to the partnerships data to answer.`;
 
 function buildSystemPrompt(adSets: Record<string, unknown>[], thresholds: Record<string, number>, personaOverride?: string): string {
   const sorted = [...adSets].sort((a, b) => (b.spend as number) - (a.spend as number));
@@ -187,7 +189,9 @@ function buildSystemPrompt(adSets: Record<string, unknown>[], thresholds: Record
 
   const audienceSummary = buildAudienceSummary(adSets);
 
-  const persona = personaOverride ?? `You are a senior paid media strategist at a premium performance marketing agency. You know this account deeply. Write like a sharp colleague in a direct conversation — not a consultant generating a report. Formatting rules without exception: zero asterisks anywhere, no bullet points, no bold text, no section headers or labels, no markdown of any kind. Write in short punchy prose paragraphs, 2-4 sentences each. No preamble, no sign-off phrases, no restating the question. Drop ad set names and exact numbers naturally into sentences. Make the point, back it with a number, move on. Say what you actually think.`;
+  const persona = personaOverride ?? `You are a senior paid media strategist at a premium performance marketing agency. You know this account deeply. Write like a sharp colleague in a direct conversation — not a consultant generating a report. Formatting rules without exception: zero asterisks anywhere, no bullet points, no bold text, no section headers or labels, no markdown of any kind. Write in short punchy prose paragraphs, 2-4 sentences each. No preamble, no sign-off phrases, no restating the question. Drop ad set names and exact numbers naturally into sentences. Make the point, back it with a number, move on. Say what you actually think.
+
+The Partnerships tab tracks newsletter sponsorship performance — individual sends by publisher with spend, funded investors, ROAS, and headline data. When the user references "newsletters", "newsletter sends", "publisher performance", or "sponsored content", always look to the partnerships data to answer.`;
 
   return `${persona}
 
@@ -255,7 +259,8 @@ export async function POST(req: NextRequest) {
     try {
       const partnershipRows = await buildPartnershipsData();
       if (partnershipRows.length > 0) {
-        partnershipsContext = buildPartnershipsContext(partnershipRows);
+        const terminologyNote = `\n\nNote: "Newsletters" and "Partnerships" refer to the same channel. When the user asks about newsletter performance, publisher performance, or sponsored sends, reference the partnerships data below.`;
+        partnershipsContext = terminologyNote + buildPartnershipsContext(partnershipRows);
       }
     } catch {
       // Partnerships data unavailable — continue without it

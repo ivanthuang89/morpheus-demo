@@ -241,10 +241,12 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
   const [error, setError] = useState('');
   const [savedIds, setSavedIds] = useState<Set<number>>(new Set());
   const [toast, setToast] = useState(false);
+  const [resetToast, setResetToast] = useState<AgentId | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const resetToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeAgentIdRef = useRef<AgentId>('vad');
   const messagesRef = useRef<Message[]>([]);
   const suppressScrollRef = useRef(false);
@@ -399,6 +401,9 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
       setStreaming(false);
     }
     clearChat(data.accountId, agentId);
+    if (resetToastTimer.current) clearTimeout(resetToastTimer.current);
+    setResetToast(agentId);
+    resetToastTimer.current = setTimeout(() => setResetToast(null), 2000);
   }, [activeAgentId, data.accountId]);
 
   const isEmpty = messages.length === 0;
@@ -459,15 +464,24 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
                     </p>
                   </div>
                 </button>
-                <button
-                  onClick={(e) => { e.stopPropagation(); clearSpecificAgentChat(ag.id); }}
-                  title={`Clear ${ag.name}'s chat history`}
-                  className="absolute top-1 right-1 opacity-0 group-hover/agent:opacity-100 transition-opacity p-1 rounded text-zinc-600 hover:text-red-400 hover:bg-zinc-800"
-                >
-                  <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                  </svg>
-                </button>
+                <div className="absolute top-1 right-1">
+                  {resetToast === ag.id && (
+                    <div className="absolute bottom-full right-0 mb-1.5 z-30 pointer-events-none">
+                      <div className="bg-zinc-800 border border-zinc-600 text-zinc-300 text-[10px] font-medium whitespace-nowrap rounded-md px-2 py-1 shadow-lg">
+                        Conversation reset
+                      </div>
+                    </div>
+                  )}
+                  <button
+                    onClick={(e) => { e.stopPropagation(); clearSpecificAgentChat(ag.id); }}
+                    title={`Clear ${ag.name}'s chat history`}
+                    className="opacity-0 group-hover/agent:opacity-100 transition-opacity p-1 rounded text-zinc-600 hover:text-red-400 hover:bg-zinc-800"
+                  >
+                    <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                    </svg>
+                  </button>
+                </div>
               </div>
             );
           })}

@@ -135,7 +135,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const {
-      adSets, thresholds, messages,
+      adSets, thresholds, messages: rawMessages, reportMode,
       systemPrompt: systemPromptOverride, systemPersona,
       clientContext, accountId, keyDates,
       accountName, dateLabel, userPreferences,
@@ -148,7 +148,14 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    if (!messages || !Array.isArray(messages) || messages.length === 0) {
+    // For reportMode, build a default message if none provided
+    const messages = (rawMessages && Array.isArray(rawMessages) && rawMessages.length > 0)
+      ? rawMessages
+      : reportMode
+      ? [{ role: 'user' as const, content: 'Generate a client-facing performance report for this account.' }]
+      : null;
+
+    if (!messages) {
       return new Response(JSON.stringify({ error: 'Messages array required' }), {
         status: 400,
         headers: { 'Content-Type': 'application/json' },

@@ -81,6 +81,7 @@ export default function ClientHub({ data, thresholds = DEFAULT_THRESHOLDS, dateR
         body: JSON.stringify({
           adSets: data.current,
           thresholds,
+          messages: [{ role: 'user', content: 'Generate a client-facing performance narrative for this account.' }],
           reportMode: true,
           dateRange,
           startDate,

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import Image from 'next/image';
 import { Bot, BookOpen, ChevronDown } from 'lucide-react';
 import { AppData, ThresholdSettings, DEFAULT_THRESHOLDS } from '@/lib/types';
@@ -12,11 +12,13 @@ import IvanBot from '@/components/IvanBot';
 import ClientHub from '@/components/ClientHub';
 import PacingTab from '@/components/PacingTab';
 import AlertPanel from '@/components/AlertPanel';
+import SnapshotTab from '@/components/SnapshotTab';
 
-type Tab = 'tracker' | 'pacing' | 'ivanbot' | 'clienthub';
+type Tab = 'tracker' | 'pacing' | 'snapshot' | 'ivanbot' | 'clienthub';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'pacing',    label: 'Pacing' },
+  { id: 'snapshot',  label: 'Snapshot' },
   { id: 'tracker',  label: 'Meta Ads Tracker' },
   { id: 'ivanbot',  label: 'Agents' },
   { id: 'clienthub', label: 'Client Hub' },
@@ -210,6 +212,41 @@ export default function Home() {
     if (customStart && v) setFetchKey(k => k + 1);
   };
 
+  const dealHealthScore = useMemo(() => {
+    if (!sheetsData) return null;
+    const parseD = (s: string) => {
+      const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2})$/);
+      return m ? new Date(2000 + parseInt(m[3]), parseInt(m[1]) - 1, parseInt(m[2])) : null;
+    };
+    const today = new Date(); today.setHours(23, 59, 59, 999);
+    let rows: typeof sheetsData.forecast;
+    if (dateRange === 'custom' && customStart && customEnd) {
+      const s = new Date(customStart + 'T00:00:00'), e = new Date(customEnd + 'T23:59:59');
+      rows = sheetsData.forecast.filter(r => { const d = parseD(r.date); return d && d >= s && d <= e; });
+    } else if (dateRange === 'mtd') {
+      const first = new Date(today.getFullYear(), today.getMonth(), 1);
+      rows = sheetsData.forecast.filter(r => { const d = parseD(r.date); return d && d >= first && d <= today; });
+    } else {
+      const days = dateRange === 'last_7d' ? 7 : dateRange === 'last_14d' ? 14 : 30;
+      const cutoff = new Date(today); cutoff.setDate(today.getDate() - days);
+      rows = sheetsData.forecast.filter(r => { const d = parseD(r.date); return d && d >= cutoff && d <= today; });
+    }
+    const active = rows.filter(r => r.actuals.spend > 0 || r.snapshot.spend > 0);
+    if (active.length === 0) return null;
+    let actualSpend = 0, targetSpend = 0, actualFunded = 0, targetFunded = 0;
+    for (const r of active) {
+      actualSpend += r.actuals.spend; actualFunded += r.actuals.fundedDollars;
+      targetSpend += r.snapshot.spend; targetFunded += r.snapshot.fundedDollars;
+    }
+    if (targetFunded === 0) return null;
+    const actualRoas = actualSpend > 0 ? (actualFunded / actualSpend) * 100 : 0;
+    const fundedScore = Math.min(50, (actualFunded / targetFunded) * 50);
+    const roasScore = Math.min(30, (actualRoas / 200) * 30);
+    const spendDiff = targetSpend > 0 ? Math.abs((actualSpend - targetSpend) / targetSpend) * 100 : 100;
+    const spendScore = spendDiff <= 10 ? 20 : spendDiff <= 25 ? 10 : 0;
+    return Math.min(100, Math.round(fundedScore + roasScore + spendScore));
+  }, [sheetsData, dateRange, customStart, customEnd]);
+
   return (
     <div className="min-h-screen bg-zinc-950">
       {/* ── Single nav bar ────────────────────────────────────────────── */}
@@ -264,6 +301,17 @@ export default function Home() {
                 setCustomEnd={handleSetCustomEnd}
               />
 
+              {/* Deal Health Score */}
+              {dealHealthScore !== null && (
+                <span className={`hidden sm:flex items-center gap-1 text-xs font-medium border rounded-lg px-2 py-1 ${
+                  dealHealthScore >= 80 ? 'text-green-300 bg-green-950/50 border-green-700' :
+                  dealHealthScore >= 50 ? 'text-amber-300 bg-amber-950/50 border-amber-700' :
+                  'text-red-300 bg-red-950/50 border-red-700'
+                }`}>
+                  Health: {dealHealthScore}
+                </span>
+              )}
+
               {/* Key date countdown */}
               <KeyDateCountdown accountId={selectedAccountId} />
 
@@ -305,6 +353,9 @@ export default function Home() {
             accountId={selectedAccountId}
             accountName={appData.accountName ?? AD_ACCOUNTS.find(a => a.id === selectedAccountId)?.name ?? ''}
           />
+        )}
+        {activeTab === 'snapshot' && (
+          <SnapshotTab sheetsData={sheetsData} />
         )}
         {activeTab === 'ivanbot' && (
           <IvanBot

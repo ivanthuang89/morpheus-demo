@@ -282,7 +282,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
         <h2 className="text-lg font-semibold text-white">Pacing</h2>
         <OnTrackBadge pct={funded$Pct} />
         {rows.length > 0 && (
-          <span className="text-xs text-zinc-500">{rangeLabel} · {rows.length} days with actuals · Most recent: {rows[0].date}</span>
+          <span className="text-xs text-zinc-500">{rangeLabel} · {rows.length} days with actuals</span>
         )}
       </div>
 

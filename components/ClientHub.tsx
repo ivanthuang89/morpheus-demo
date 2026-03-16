@@ -3,15 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { AppData, ThresholdSettings, DEFAULT_THRESHOLDS } from '@/lib/types';
 import { AD_ACCOUNTS } from '@/lib/accounts';
-import { StoredDoc, getDocs, saveDocs, getKeyDates, saveKeyDates, KeyDates, getClientContext, getLearnings } from '@/lib/clientDocs';
-
-function renderMd(text: string): string {
-  return text
-    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-    .split('\n\n')
-    .map(p => `<p class="mb-2 last:mb-0">${p.replace(/\n/g, '<br>')}</p>`)
-    .join('');
-}
+import { StoredDoc, getDocs, saveDocs, getKeyDates, saveKeyDates, KeyDates, getClientContext } from '@/lib/clientDocs';
 
 interface ClientHubProps {
   data: AppData;
@@ -49,78 +41,6 @@ export default function ClientHub({ data, thresholds = DEFAULT_THRESHOLDS, dateR
     saveKeyDates(selectedAccountId, updated);
   };
 
-  // ── Client Report state ───────────────────────────────────────────────────
-  const [reportText, setReportText] = useState('');
-  const [reportLoading, setReportLoading] = useState(false);
-  const [reportError, setReportError] = useState('');
-  const [reportCopied, setReportCopied] = useState(false);
-  const reportAbortRef = useRef<AbortController | null>(null);
-
-  const generateReport = async () => {
-    if (data.current.length === 0) return;
-    if (reportLoading) { reportAbortRef.current?.abort(); return; }
-    setReportText('');
-    setReportError('');
-    setReportCopied(false);
-    setReportLoading(true);
-    reportAbortRef.current = new AbortController();
-
-    // Build saved learnings as string array from localStorage
-    const rawLearnings = getLearnings(selectedAccountId);
-    const savedLearnings: string[] = rawLearnings.map(l => `[${l.agentName} — ${new Date(l.timestamp).toLocaleDateString()}] ${l.text}`);
-
-    // Determine startDate / endDate for the API call
-    const startDate = dateRange === 'custom' ? customStart : '';
-    const endDate   = dateRange === 'custom' ? customEnd   : '';
-
-    try {
-      const res = await fetch('/api/analyze', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: reportAbortRef.current.signal,
-        body: JSON.stringify({
-          adSets: data.current,
-          thresholds,
-          messages: [{ role: 'user', content: 'Generate a client-facing performance narrative for this account.' }],
-          reportMode: true,
-          dateRange,
-          startDate,
-          endDate,
-          accountName: data.accountName ?? '',
-          clientContext: getClientContext(selectedAccountId),
-          accountId: selectedAccountId,
-          dateLabel: data.dateLabel,
-          keyDates: getKeyDates(selectedAccountId),
-          savedLearnings,
-        }),
-      });
-      if (!res.ok) {
-        const j = await res.json();
-        throw new Error(j.error ?? `Request failed ${res.status}`);
-      }
-      const reader = res.body?.getReader();
-      if (!reader) throw new Error('No response body');
-      const decoder = new TextDecoder();
-      let accumulated = '';
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        accumulated += decoder.decode(value, { stream: true });
-        setReportText(accumulated);
-      }
-    } catch (err) {
-      if ((err as Error).name === 'AbortError') return;
-      setReportError(err instanceof Error ? err.message : 'Something went wrong');
-    } finally {
-      setReportLoading(false);
-    }
-  };
-
-  const copyReport = async () => {
-    await navigator.clipboard.writeText(reportText);
-    setReportCopied(true);
-    setTimeout(() => setReportCopied(false), 2000);
-  };
 
   const processFile = useCallback(async (file: File) => {
     const ext = file.name.split('.').pop()?.toLowerCase();
@@ -326,73 +246,6 @@ export default function ClientHub({ data, thresholds = DEFAULT_THRESHOLDS, dateR
         )}
       </div>
 
-      {/* Client Report */}
-      <div className="bg-zinc-900 border border-violet-500/30 rounded-xl overflow-hidden">
-        <div className="bg-gradient-to-r from-violet-950/40 to-zinc-900 border-b border-violet-500/20 px-4 py-3 flex items-center justify-between flex-wrap gap-2">
-          <div>
-            <span className="text-xs font-semibold text-white flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 bg-violet-400 rounded-full"></span>
-              Client Report
-            </span>
-            {data.current.length > 0 && (() => {
-              const dateLabel = dateRange === 'last_7d' ? 'Last 7 Days'
-                : dateRange === 'last_14d' ? 'Last 14 Days'
-                : dateRange === 'custom' && customStart && customEnd ? `${customStart} to ${customEnd}`
-                : 'Last 30 Days';
-              return (
-                <p className="text-xs text-zinc-500 mt-0.5 ml-3">
-                  {data.accountName ? `${data.accountName} · ` : ''}{dateLabel}
-                </p>
-              );
-            })()}
-          </div>
-          <div className="flex items-center gap-2">
-            {reportText && !reportLoading && (
-              <>
-                <button
-                  onClick={copyReport}
-                  className={`text-xs px-3 py-1.5 rounded-lg font-medium transition-all ${reportCopied ? 'bg-green-700 text-green-100' : 'bg-zinc-700 hover:bg-zinc-600 text-zinc-300'}`}
-                >
-                  {reportCopied ? 'Copied!' : 'Copy'}
-                </button>
-                <button
-                  onClick={() => window.print()}
-                  className="text-xs px-3 py-1.5 rounded-lg font-medium bg-zinc-700 hover:bg-zinc-600 text-zinc-300 transition-colors"
-                >
-                  Export PDF
-                </button>
-              </>
-            )}
-            <button
-              onClick={generateReport}
-              disabled={data.current.length === 0}
-              className={`text-sm px-4 py-1.5 rounded-lg font-semibold transition-colors disabled:opacity-50 ${
-                reportLoading ? 'bg-red-700 hover:bg-red-600 text-white' : 'bg-violet-600 hover:bg-violet-500 text-white'
-              }`}
-            >
-              {reportLoading ? 'Stop' : reportText ? 'Regenerate' : 'Generate Report'}
-            </button>
-          </div>
-        </div>
-        <div className="px-4 py-4">
-          {reportError && <p className="text-red-400 text-sm">{reportError}</p>}
-          {!reportText && !reportLoading && !reportError && (
-            <p className="text-zinc-500 text-sm">
-              {data.current.length === 0
-                ? 'Load data in the Ads Tracker tab first.'
-                : 'Generate a client-facing performance narrative ready to copy into an email or deck.'}
-            </p>
-          )}
-          {(reportText || reportLoading) && (
-            <div className="text-sm text-zinc-100 leading-relaxed">
-              <div dangerouslySetInnerHTML={{ __html: renderMd(reportText) }} />
-              {reportLoading && (
-                <span className="inline-block w-1.5 h-4 bg-violet-400 ml-0.5 animate-pulse rounded-sm align-text-bottom" />
-              )}
-            </div>
-          )}
-        </div>
-      </div>
 
     </div>
   );

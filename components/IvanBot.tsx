@@ -231,6 +231,33 @@ function clearChat(accountId: string | undefined, agentId: AgentId): void {
   localStorage.removeItem(chatKey(accountId, agentId));
 }
 
+// ─── Chat log preservation helpers ───────────────────────────────────────────
+
+interface ChatLog {
+  ts: string;   // ISO timestamp
+  msgs: Message[];
+}
+
+function chatLogKey(accountId: string | undefined, agentId: AgentId): string {
+  return `morpheus_chatlog_${accountId ?? 'default'}_${agentId}`;
+}
+
+function loadChatLogs(accountId: string | undefined, agentId: AgentId): ChatLog[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    return JSON.parse(localStorage.getItem(chatLogKey(accountId, agentId)) || '[]');
+  } catch {
+    return [];
+  }
+}
+
+function saveChatLog(accountId: string | undefined, agentId: AgentId, msgs: Message[]): void {
+  if (typeof window === 'undefined' || msgs.length === 0) return;
+  const existing = loadChatLogs(accountId, agentId);
+  const updated = [{ ts: new Date().toISOString(), msgs }, ...existing].slice(0, 3);
+  localStorage.setItem(chatLogKey(accountId, agentId), JSON.stringify(updated));
+}
+
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export default function IvanBot({ data, thresholds, dateRange, customStart, customEnd }: IvanBotProps) {
@@ -241,12 +268,16 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
   const [error, setError] = useState('');
   const [savedIds, setSavedIds] = useState<Set<number>>(new Set());
   const [toast, setToast] = useState(false);
-  const [resetToast, setResetToast] = useState<AgentId | null>(null);
+  const [showResetToast, setShowResetToast] = useState(false);
+  const [chatLogs, setChatLogs] = useState<ChatLog[]>(() => loadChatLogs(data.accountId, 'vad'));
+  const [showLogsDropdown, setShowLogsDropdown] = useState(false);
+  const [viewingLog, setViewingLog] = useState<ChatLog | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const resetToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const logsDropdownRef = useRef<HTMLDivElement>(null);
   const activeAgentIdRef = useRef<AgentId>('vad');
   const messagesRef = useRef<Message[]>([]);
   const suppressScrollRef = useRef(false);
@@ -284,9 +315,12 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
     abortRef.current?.abort();
     // Persist current agent's messages before switching
     persistChat(data.accountId, activeAgentIdRef.current, messagesRef.current);
-    // Load new agent's history
+    // Load new agent's history and logs
     const history = loadChat(data.accountId, id);
     setMessages(history);
+    setChatLogs(loadChatLogs(data.accountId, id));
+    setShowLogsDropdown(false);
+    setViewingLog(null);
     setInput('');
     setError('');
     setStreaming(false);
@@ -392,19 +426,22 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
     }
   };
 
-  const clearSpecificAgentChat = useCallback((agentId: AgentId) => {
-    if (agentId === activeAgentId) {
-      abortRef.current?.abort();
-      setMessages([]);
-      setSavedIds(new Set());
-      setError('');
-      setStreaming(false);
+  const handleResetChat = useCallback(() => {
+    if (messages.length > 0) {
+      saveChatLog(data.accountId, activeAgentId, messages);
+      setChatLogs(loadChatLogs(data.accountId, activeAgentId));
     }
-    clearChat(data.accountId, agentId);
+    abortRef.current?.abort();
+    setMessages([]);
+    setSavedIds(new Set());
+    setError('');
+    setStreaming(false);
+    clearChat(data.accountId, activeAgentId);
+    setShowLogsDropdown(false);
     if (resetToastTimer.current) clearTimeout(resetToastTimer.current);
-    setResetToast(agentId);
-    resetToastTimer.current = setTimeout(() => setResetToast(null), 2000);
-  }, [activeAgentId, data.accountId]);
+    setShowResetToast(true);
+    resetToastTimer.current = setTimeout(() => setShowResetToast(false), 2000);
+  }, [activeAgentId, data.accountId, messages]);
 
   const isEmpty = messages.length === 0;
 
@@ -443,7 +480,7 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
           {AGENTS.map(ag => {
             const isActive = ag.id === activeAgentId;
             return (
-              <div key={ag.id} className="relative w-full group/agent">
+              <div key={ag.id} className="relative w-full">
                 <button
                   onClick={() => switchAgent(ag.id)}
                   className="flex flex-col items-center gap-1.5 w-full px-2 py-3 transition-all rounded-lg hover:bg-zinc-800/50"
@@ -464,24 +501,6 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
                     </p>
                   </div>
                 </button>
-                <div className="absolute top-1 right-1">
-                  {resetToast === ag.id && (
-                    <div className="absolute bottom-full right-0 mb-1.5 z-30 pointer-events-none">
-                      <div className="bg-zinc-800 border border-zinc-600 text-zinc-300 text-[10px] font-medium whitespace-nowrap rounded-md px-2 py-1 shadow-lg">
-                        Conversation reset
-                      </div>
-                    </div>
-                  )}
-                  <button
-                    onClick={(e) => { e.stopPropagation(); clearSpecificAgentChat(ag.id); }}
-                    title={`Clear ${ag.name}'s chat history`}
-                    className="opacity-0 group-hover/agent:opacity-100 transition-opacity p-1 rounded text-zinc-600 hover:text-red-400 hover:bg-zinc-800"
-                  >
-                    <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                    </svg>
-                  </button>
-                </div>
               </div>
             );
           })}
@@ -565,6 +584,25 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
                   t.style.height = `${Math.min(t.scrollHeight, 120)}px`;
                 }}
               />
+              {/* Reset button */}
+              {messages.length > 0 && !streaming && (
+                <div className="relative group/reset shrink-0">
+                  <button
+                    onClick={handleResetChat}
+                    className="w-9 h-9 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 rounded-xl flex items-center justify-center transition-colors text-zinc-500 hover:text-red-400"
+                    title="Reset conversation"
+                  >
+                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                    </svg>
+                  </button>
+                  <div className="pointer-events-none absolute bottom-full right-0 mb-2 opacity-0 group-hover/reset:opacity-100 transition-opacity duration-150 z-20">
+                    <div className="bg-zinc-800 border border-zinc-600 text-zinc-300 text-xs whitespace-nowrap rounded-lg px-2.5 py-1.5 shadow-xl">
+                      Reset conversation
+                    </div>
+                  </div>
+                </div>
+              )}
               {streaming ? (
                 <button
                   onClick={() => abortRef.current?.abort()}
@@ -588,10 +626,66 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
                 </button>
               )}
             </div>
+            {/* Chat log link */}
+            {chatLogs.length > 0 && (
+              <div className="relative mt-1.5" ref={logsDropdownRef}>
+                <button
+                  onClick={() => setShowLogsDropdown(v => !v)}
+                  className="text-[11px] text-zinc-600 hover:text-zinc-400 transition-colors"
+                >
+                  View previous conversations ({chatLogs.length})
+                </button>
+                {showLogsDropdown && (
+                  <div className="absolute bottom-full left-0 mb-1 bg-zinc-900 border border-zinc-700 rounded-xl shadow-xl z-30 min-w-[240px] overflow-hidden">
+                    {chatLogs.map((log, i) => (
+                      <button
+                        key={i}
+                        onClick={() => { setViewingLog(log); setShowLogsDropdown(false); }}
+                        className="w-full text-left px-3 py-2.5 hover:bg-zinc-800 transition-colors border-b border-zinc-800 last:border-0"
+                      >
+                        <p className="text-xs text-zinc-300 font-medium">
+                          {new Date(log.ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                        </p>
+                        <p className="text-[11px] text-zinc-500 mt-0.5 truncate">
+                          {log.msgs[0]?.content?.slice(0, 60) ?? 'Empty conversation'}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+            {/* Reset toast */}
+            {showResetToast && (
+              <p className="text-[11px] text-zinc-500 mt-1.5">Conversation reset.</p>
+            )}
           </div>
 
         </div>
       </div>
+
+      {/* Read-only log viewer modal */}
+      {viewingLog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={() => setViewingLog(null)}>
+          <div className="bg-zinc-900 border border-zinc-700 rounded-2xl shadow-2xl w-full max-w-2xl mx-4 max-h-[75vh] flex flex-col" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800 shrink-0">
+              <p className="text-sm font-semibold text-white">
+                Previous conversation — {new Date(viewingLog.ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}
+              </p>
+              <button onClick={() => setViewingLog(null)} className="text-zinc-500 hover:text-zinc-300 transition-colors">
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+            <div className="overflow-y-auto px-4 py-4 space-y-4">
+              {viewingLog.msgs.map((msg, i) => (
+                <MessageBubble key={i} message={msg} agent={agent} />
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

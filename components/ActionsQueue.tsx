@@ -486,6 +486,9 @@ export default function ActionsQueue({ data, thresholds, dateRange, customStart,
           clientContext: accountId ? getClientContext(accountId) : undefined,
           accountId,
           keyDates: accountId ? getKeyDates(accountId) : undefined,
+          recommendedActions: top10.length > 0
+            ? top10.map((a, i) => `${i + 1}. [${a.priority}] ${a.category} — ${a.title}`).join('\n')
+            : undefined,
         }),
       });
       if (!res.ok) { const j = await res.json(); throw new Error(j.error ?? `Request failed ${res.status}`); }

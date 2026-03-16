@@ -94,6 +94,19 @@ function buildGroundTruth(
   return `\n\nDATA GROUND TRUTH — your analysis must reconcile with these authoritative figures:\n${lines.map(l => `- ${l}`).join('\n')}`;
 }
 
+const REPORT_PERSONA = `You are a senior paid media strategist writing a concise internal performance one-pager for a client. Target length: 350-400 words total. Structure your response in exactly three sections using plain-text headers (no markdown, no asterisks, no bold):
+
+Overall Summary
+Write 2-3 sentences covering the period's total spend, revenue, ROAS, and whether performance is trending in the right direction. Name the single biggest driver.
+
+Key Insights
+Write 3-4 punchy paragraphs (2-3 sentences each). Each paragraph should cover one distinct insight — a winning audience, a creative theme that's working, a funnel breakdown anomaly, or a budget allocation observation. Drop exact ad set names and numbers naturally into sentences.
+
+Next Steps
+Write 3-4 specific action items as short prose sentences (not bullets). Each should name the exact ad set or lever, the action to take, and the expected outcome. If recommended actions are provided, align these directly with the top priorities listed there.
+
+Formatting rules without exception: zero asterisks anywhere, no bullet points, no markdown of any kind. Plain text only. No preamble, no sign-off.`;
+
 function buildSystemPrompt(adSets: Record<string, unknown>[], thresholds: Record<string, number>, personaOverride?: string): string {
   const sorted = [...adSets].sort((a, b) => (b.spend as number) - (a.spend as number));
 
@@ -139,6 +152,7 @@ export async function POST(req: NextRequest) {
       systemPrompt: systemPromptOverride, systemPersona,
       clientContext, accountId, keyDates,
       accountName, dateLabel, userPreferences,
+      recommendedActions,
     } = await req.json();
 
     if (!adSets || !Array.isArray(adSets)) {
@@ -203,8 +217,13 @@ export async function POST(req: NextRequest) {
       ? `\n\nUser communication preferences — follow these instructions for every response: ${userPreferences.trim()}`
       : '';
 
-    const basePrompt = systemPromptOverride ?? buildSystemPrompt(adSets, thresholds, systemPersona);
-    const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, sheetsContext, clientContext].filter(Boolean).join('');
+    const basePrompt = systemPromptOverride ?? (reportMode
+      ? buildSystemPrompt(adSets, thresholds, REPORT_PERSONA)
+      : buildSystemPrompt(adSets, thresholds, systemPersona));
+    const recommendedActionsBlock = recommendedActions
+      ? `\n\nRECOMMENDED ACTIONS (top priorities — Next Steps must align with these):\n${recommendedActions}`
+      : '';
+    const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, sheetsContext, clientContext, recommendedActionsBlock].filter(Boolean).join('');
 
     try {
       const stream = await anthropic.messages.stream({

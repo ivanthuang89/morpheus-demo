@@ -304,6 +304,8 @@ export default function Home() {
             dateRange={dateRange}
             customStart={customStart}
             customEnd={customEnd}
+            accountId={selectedAccountId}
+            accountName={appData.accountName ?? AD_ACCOUNTS.find(a => a.id === selectedAccountId)?.name ?? ''}
           />
         )}
         {activeTab === 'actions' && (

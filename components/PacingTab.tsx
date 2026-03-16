@@ -11,6 +11,23 @@ interface PacingTabProps {
   dateRange?: string;
   customStart?: string;
   customEnd?: string;
+  accountId?: string;
+  accountName?: string;
+}
+
+function getPendingActionsCount(accountId: string): number {
+  if (typeof window === 'undefined' || !accountId) return 0;
+  try {
+    const raw = localStorage.getItem(`actions:${accountId}`);
+    if (!raw) return 0;
+    const { actions } = JSON.parse(raw) as { actions: { priority: string; category: string; title: string }[] };
+    if (!Array.isArray(actions)) return 0;
+    const statusMap = JSON.parse(localStorage.getItem(`actions_status2:${accountId}`) ?? '{}') as Record<string, { status: string }>;
+    return actions.filter(a => {
+      const id = `ai-${a.priority}-${a.category}-${a.title.slice(0, 40)}`;
+      return (statusMap[id]?.status ?? 'open') === 'open';
+    }).length;
+  } catch { return 0; }
 }
 
 function fmt2(n: number): string {
@@ -157,12 +174,15 @@ const STATUS_CHIPS: { label: string; value: StatusFilter }[] = [
   { label: 'Cut',     value: 'Cut' },
 ];
 
-export default function PacingTab({ dateRange = 'last_30d', customStart = '', customEnd = '' }: PacingTabProps) {
+export default function PacingTab({ dateRange = 'last_30d', customStart = '', customEnd = '', accountId = '', accountName = '' }: PacingTabProps) {
   const [data, setData] = useState<PacingData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [typeFilter,   setTypeFilter]   = useState<TypeFilter>('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('');
+  const [pulseSending, setPulseSending] = useState(false);
+  const [pulseToast, setPulseToast] = useState<'success' | 'error' | ''>('');
+  const [pulseErrorMsg, setPulseErrorMsg] = useState('');
 
   // Scroll sync refs for mirrored top scrollbar
   const topScrollRef   = useRef<HTMLDivElement>(null);
@@ -275,15 +295,119 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
     return true;
   });
 
+  async function sendDailyPulse() {
+    setPulseSending(true);
+    setPulseToast('');
+    setPulseErrorMsg('');
+
+    try {
+      // Period label from actual row dates (newest-first ordering)
+      const periodStr = rows.length > 0
+        ? `${rows[rows.length - 1].date} – ${rows[0].date}`
+        : rangeLabel;
+
+      const arrow = (pct: number) => pct >= 0 ? '↑' : '↓';
+      const fmtDeltaSlack = (pct: number) => `${arrow(pct)} ${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`;
+      const fmtMoney = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
+
+      // Top / bottom paid channel by Funded ROAS (min $500 spend)
+      const paidChs = channelList.filter(ch => getChannelType(ch.name) === 'paid' && ch.spend > 500);
+      const topCh   = [...paidChs].sort((a, b) => b.roas - a.roas)[0];
+      const bottomCh = paidChs.length > 1 ? [...paidChs].sort((a, b) => a.roas - b.roas)[0] : null;
+
+      const fmtChannelLine = (ch: ChannelEntry) => {
+        const parts = [
+          `Spend: ${fmtMoney(ch.spend)}`,
+          `Funded $: ${fmtMoney(ch.fundedDollars)}`,
+          `Funded ROAS: ${ch.roas.toFixed(0)}%`,
+        ];
+        if (ch.pixelFundedDollars > 0) parts.push(`Funded $ (Pixel): ${fmtMoney(ch.pixelFundedDollars)}`);
+        return parts.join(' | ');
+      };
+
+      const pendingCount = getPendingActionsCount(accountId);
+      const todayStr = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+      const displayName = accountName || 'Account';
+
+      const lines: string[] = [
+        `📊 ${displayName} — Daily Pulse (${todayStr})`,
+        `Period: ${periodStr}`,
+        '',
+        `Spend: ${fmtMoney(actualSpend)} vs ${fmtMoney(targetSpend)} target (${fmtDeltaSlack(spendPct)})`,
+        `Funded $: ${fmtMoney(actualFunded)} vs ${fmtMoney(targetFunded)} target (${fmtDeltaSlack(funded$Pct)})`,
+        `Funded ROAS: ${actualRoas.toFixed(0)}% vs ${targetRoas.toFixed(0)}% target (${fmtDeltaSlack(roasPct)})`,
+      ];
+
+      if (topCh) {
+        lines.push('', `🏆 Top Channel: ${topCh.name}`, fmtChannelLine(topCh));
+      }
+      if (bottomCh && bottomCh.name !== topCh?.name) {
+        lines.push('', `⚠️ Bottom Channel: ${bottomCh.name}`, fmtChannelLine(bottomCh));
+      }
+      if (pendingCount > 0) {
+        lines.push('', `${pendingCount} action${pendingCount !== 1 ? 's' : ''} pending in morpheus`);
+      }
+
+      const res = await fetch('/api/slack-pulse', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ channel: '#morpheus-test', text: lines.join('\n') }),
+      });
+
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json.error ?? 'Slack post failed');
+
+      setPulseToast('success');
+      setTimeout(() => setPulseToast(''), 3500);
+    } catch (err) {
+      setPulseErrorMsg(err instanceof Error ? err.message : 'Failed to send pulse');
+      setPulseToast('error');
+      setTimeout(() => { setPulseToast(''); setPulseErrorMsg(''); }, 4000);
+    } finally {
+      setPulseSending(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
+      {/* Toast */}
+      {pulseToast === 'success' && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 bg-zinc-800 border border-emerald-700 text-emerald-300 text-sm px-4 py-2.5 rounded-xl shadow-lg pointer-events-none">
+          <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+          </svg>
+          Daily Pulse sent to #morpheus-test
+        </div>
+      )}
+      {pulseToast === 'error' && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 bg-zinc-800 border border-red-700 text-red-300 text-sm px-4 py-2.5 rounded-xl shadow-lg pointer-events-none max-w-sm text-center">
+          <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          {pulseErrorMsg || 'Failed to send pulse'}
+        </div>
+      )}
+
       {/* Header */}
-      <div className="flex items-center gap-3">
-        <h2 className="text-lg font-semibold text-white">Pacing</h2>
-        <OnTrackBadge pct={funded$Pct} />
-        {rows.length > 0 && (
-          <span className="text-xs text-zinc-500">{rangeLabel} · {rows.length} days with actuals</span>
-        )}
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <h2 className="text-lg font-semibold text-white">Pacing</h2>
+          <OnTrackBadge pct={funded$Pct} />
+          {rows.length > 0 && (
+            <span className="text-xs text-zinc-500">{rangeLabel} · {rows.length} days with actuals</span>
+          )}
+        </div>
+        <button
+          onClick={sendDailyPulse}
+          disabled={pulseSending || rows.length === 0}
+          className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-800/60 hover:bg-emerald-700/70 border border-emerald-700/60 text-emerald-300 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shrink-0"
+        >
+          {/* Slack icon */}
+          <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M5.042 15.165a2.528 2.528 0 0 1-2.52 2.523A2.528 2.528 0 0 1 0 15.165a2.527 2.527 0 0 1 2.522-2.52h2.52v2.52zM6.313 15.165a2.527 2.527 0 0 1 2.521-2.52 2.527 2.527 0 0 1 2.521 2.52v6.313A2.528 2.528 0 0 1 8.834 24a2.528 2.528 0 0 1-2.521-2.522v-6.313zM8.834 5.042a2.528 2.528 0 0 1-2.521-2.52A2.528 2.528 0 0 1 8.834 0a2.528 2.528 0 0 1 2.521 2.522v2.52H8.834zM8.834 6.313a2.528 2.528 0 0 1 2.521 2.521 2.528 2.528 0 0 1-2.521 2.521H2.522A2.528 2.528 0 0 1 0 8.834a2.528 2.528 0 0 1 2.522-2.521h6.312zM18.956 8.834a2.528 2.528 0 0 1 2.522-2.521A2.528 2.528 0 0 1 24 8.834a2.528 2.528 0 0 1-2.522 2.521h-2.522V8.834zM17.688 8.834a2.528 2.528 0 0 1-2.523 2.521 2.527 2.527 0 0 1-2.52-2.521V2.522A2.527 2.527 0 0 1 15.165 0a2.528 2.528 0 0 1 2.523 2.522v6.312zM15.165 18.956a2.528 2.528 0 0 1 2.523 2.522A2.528 2.528 0 0 1 15.165 24a2.527 2.527 0 0 1-2.52-2.522v-2.522h2.52zM15.165 17.688a2.527 2.527 0 0 1-2.52-2.523 2.526 2.526 0 0 1 2.52-2.52h6.313A2.527 2.527 0 0 1 24 15.165a2.528 2.528 0 0 1-2.522 2.523h-6.313z"/>
+          </svg>
+          {pulseSending ? 'Sending…' : 'Send Daily Pulse'}
+        </button>
       </div>
 
       {/* 3 Summary cards */}

@@ -257,10 +257,8 @@ export async function fetchSheetsData(): Promise<{ daily: SheetRow[]; forecast: 
 export function buildSheetsContext(daily: SheetRow[]): string {
   if (daily.length === 0) return '';
 
-  // Sheet is newest-first — take the first 30 rows (most recent dates)
-  const rows = daily
-    .filter(r => r.actuals.spend > 0 || r.forecast.spend > 0)
-    .slice(0, 30);
+  // Input is pre-filtered to the caller's date range — include all rows with actuals
+  const rows = daily.filter(r => r.actuals.spend > 0 || r.forecast.spend > 0);
 
   if (rows.length === 0) return '';
 
@@ -287,7 +285,7 @@ export function buildSheetsContext(daily: SheetRow[]): string {
     .sort((a, b) => channelSpend[b] - channelSpend[a]);
 
   const channelSection = activeChannels.length > 0
-    ? `\n\nCHANNEL BREAKDOWN — daily rows, last ${rows.length} days:\n` +
+    ? `\n\nCHANNEL BREAKDOWN — daily rows, ${rows.length} days:\n` +
       activeChannels.map(ch => {
         const dayLines = rows
           .filter(r => r.channels[ch]?.spend > 0)
@@ -299,7 +297,7 @@ export function buildSheetsContext(daily: SheetRow[]): string {
       }).join('\n')
     : '';
 
-  return `\n\nCross-channel actuals (Daily tab) — last ${rows.length} days, full-funnel totals, Meta spend is a subset:
+  return `\n\nCross-channel actuals (Daily tab) — ${rows.length} days, full-funnel totals, Meta spend is a subset:
 All dates are in 2026 unless otherwise noted. Dates are formatted M/D/26.
 Note: The Daily tab "forecast" columns show % variance between actuals and snapshot (Actuals vs Snapshot % delta — not dollar forecasts). The Forecast (Daily) tab contains forward-looking projections.
 ${dailyLines.join('\n')}${channelSection}`;

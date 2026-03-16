@@ -9,31 +9,39 @@ const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 // Filter sheets daily rows to a date range before injecting into prompts
 import type { SheetRow } from '@/lib/sheets';
 
-function filterDailyByRange(
-  daily: SheetRow[],
+/** Resolve any date range preset to explicit ISO YYYY-MM-DD start/end strings. */
+function computeEffectiveDates(
   dateRange?: string,
   startDate?: string,
   endDate?: string,
-): SheetRow[] {
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  let start: Date;
-  let end: Date = today;
+): { effectiveStart: string; effectiveEnd: string } {
+  const fmtISO = (d: Date) => d.toISOString().slice(0, 10);
+  const today = new Date();
+  const todayStr = fmtISO(today);
 
   if (dateRange === 'custom' && startDate && endDate) {
-    start = new Date(startDate + 'T00:00:00');
-    end = new Date(endDate + 'T00:00:00');
-  } else if (dateRange === 'last_7d') {
-    start = new Date(today); start.setDate(start.getDate() - 7);
-  } else if (dateRange === 'last_14d') {
-    start = new Date(today); start.setDate(start.getDate() - 14);
-  } else if (dateRange === 'last_30d') {
-    start = new Date(today); start.setDate(start.getDate() - 30);
-  } else if (dateRange === 'mtd') {
-    start = new Date(today.getFullYear(), today.getMonth(), 1);
-  } else {
-    return daily; // no recognised range — return all
+    return { effectiveStart: startDate, effectiveEnd: endDate };
   }
+  if (dateRange === 'last_7d') {
+    const d = new Date(today); d.setDate(d.getDate() - 7);
+    return { effectiveStart: fmtISO(d), effectiveEnd: todayStr };
+  }
+  if (dateRange === 'last_14d') {
+    const d = new Date(today); d.setDate(d.getDate() - 14);
+    return { effectiveStart: fmtISO(d), effectiveEnd: todayStr };
+  }
+  if (dateRange === 'mtd') {
+    const d = new Date(today.getFullYear(), today.getMonth(), 1);
+    return { effectiveStart: fmtISO(d), effectiveEnd: todayStr };
+  }
+  // Default and last_30d
+  const d = new Date(today); d.setDate(d.getDate() - 30);
+  return { effectiveStart: fmtISO(d), effectiveEnd: todayStr };
+}
 
+function filterDailyByRange(daily: SheetRow[], effectiveStart: string, effectiveEnd: string): SheetRow[] {
+  const start = new Date(effectiveStart + 'T00:00:00');
+  const end   = new Date(effectiveEnd   + 'T23:59:59');
   return daily.filter(row => {
     // row.date formatted as "M/D/YY" e.g. "3/5/26"
     const parts = row.date.split('/');
@@ -218,11 +226,16 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Cross-channel Google Sheets context — filtered to the selected date range
+    // Resolve effective date range once — used for both sheets filtering and context string
+    const { effectiveStart, effectiveEnd } = computeEffectiveDates(dateRange, startDate, endDate);
+    console.log(`[analyze] date range: ${dateRange} → ${effectiveStart} to ${effectiveEnd}`);
+
+    // Cross-channel Google Sheets context — filtered to the effective date range
     let sheetsContext = '';
     try {
       const sheetsData = await fetchSheetsData();
-      const filteredDaily = filterDailyByRange(sheetsData.daily, dateRange, startDate, endDate);
+      const filteredDaily = filterDailyByRange(sheetsData.daily, effectiveStart, effectiveEnd);
+      console.log(`[analyze] sheets rows after date filter: ${filteredDaily.length} (total available: ${sheetsData.daily.length})`);
       sheetsContext = buildSheetsContext(filteredDaily);
     } catch {
       // Sheets unavailable — continue without it
@@ -260,18 +273,8 @@ export async function POST(req: NextRequest) {
       ? `\n\nUser communication preferences — follow these instructions for every response: ${userPreferences.trim()}`
       : '';
 
-    // Date range context — injected so agents know the current view window
-    let dateRangeContext = '';
-    if (startDate && endDate) {
-      dateRangeContext = `\n\nGLOBAL DATE RANGE — The user is currently viewing ${startDate} to ${endDate}. Use this as the default for all analysis unless the user explicitly references a different time period (e.g. "today", "this week", "February", a specific date). If the user specifies a period, apply it to that response only.`;
-    } else if (dateRange) {
-      const label = dateRange === 'last_7d' ? 'the last 7 days'
-        : dateRange === 'last_14d' ? 'the last 14 days'
-        : dateRange === 'last_30d' ? 'the last 30 days'
-        : dateRange === 'mtd' ? 'month-to-date'
-        : dateRange;
-      dateRangeContext = `\n\nGLOBAL DATE RANGE — The user is currently viewing ${label}. Use this as the default for all analysis unless the user explicitly references a different time period. If the user specifies a period, apply it to that response only.`;
-    }
+    // Date range context — always uses explicit ISO dates resolved above
+    const dateRangeContext = `\n\nIMPORTANT: The user is currently viewing ${effectiveStart} to ${effectiveEnd}. All analysis must default to this exact date range. Only override this if the user explicitly specifies a different time period in their message (e.g. "today", "this week", "February", a specific date). Do not default to 7 days or 30 days — use the date range provided. The cross-channel sheets data below has been pre-filtered to this same range.`;
 
     const basePrompt = systemPromptOverride ?? (reportMode
       ? buildSystemPrompt(adSets, thresholds, REPORT_PERSONA)

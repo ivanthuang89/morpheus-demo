@@ -27,7 +27,7 @@ interface Message {
 
 // ─── Agent definitions ────────────────────────────────────────────────────────
 
-type AgentId = 'vad' | 'alex' | 'chase';
+type AgentId = 'vad' | 'alex' | 'chase' | 'scribe';
 
 interface Agent {
   id: AgentId;
@@ -38,6 +38,7 @@ interface Agent {
   inputFocus: string;
   persona: string;
   prompts: string[];
+  reportMode?: boolean;
 }
 
 const AGENTS: Agent[] = [
@@ -96,13 +97,23 @@ Formatting rules you must follow without exception: Zero asterisks anywhere — 
 
 CRITICAL DATA INSTRUCTION: When a user asks about a specific time period like 'February' or 'last month', you must sum data from the TOTALS columns (the first group of columns in the Daily tab data: Spend, Total Traffic, Starts, TOFU, TOFU $, Funded, Funded $). These Totals columns already aggregate ALL channels including Partnerships, Email, Flows, SMS, Referral, and Homepage. Do NOT try to sum individual channel columns separately — use the Totals. For February 2025, the correct totals are approximately $317k spend and $723k funded dollars across 287 funded investors.`,
     prompts: [
-      'Generate a client performance report for the current date range.',
       'How is Facebook Prospecting trending this week vs last week?',
       'Which channel has the best Cost per Funded this month?',
       'Are we ahead or behind snapshot on funded dollars?',
       "What's our total cross-channel spend vs pacing target?",
       'Which channels are underdelivering right now?',
     ],
+  },
+  {
+    id: 'scribe',
+    name: 'Agent Scribe',
+    role: 'The Scribe',
+    image: '',
+    sendBtn: 'bg-violet-600 hover:bg-violet-700',
+    inputFocus: 'focus:border-violet-500 focus:ring-violet-500',
+    persona: '',
+    prompts: ['Generate client performance report'],
+    reportMode: true,
   },
 ];
 
@@ -117,6 +128,17 @@ function AgentAvatar({
 }) {
   const [imgError, setImgError] = useState(false);
   const dim = size === 'sm' ? 'w-7 h-7 text-xs' : size === 'xl' ? 'w-24 h-24 text-2xl' : size === 'lg' ? 'w-16 h-16 text-xl' : 'w-10 h-10 text-sm';
+  const iconDim = size === 'sm' ? 'w-3 h-3' : size === 'xl' ? 'w-10 h-10' : size === 'lg' ? 'w-7 h-7' : 'w-4 h-4';
+
+  if (agent.id === 'scribe') {
+    return (
+      <div className={`${dim} rounded-full bg-violet-950 border border-violet-700 flex items-center justify-center shrink-0`}>
+        <svg className={`${iconDim} text-violet-300`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+        </svg>
+      </div>
+    );
+  }
 
   if (imgError) {
     return (
@@ -482,7 +504,7 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
           adSets: rows,
           thresholds,
           messages: nextMessages,
-          systemPersona: agent.persona,
+          ...(agent.reportMode ? { reportMode: true } : { systemPersona: agent.persona }),
           clientContext: getClientContext(data.accountId),
           accountId: data.accountId,
           accountName: data.accountName,
@@ -681,23 +703,16 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
 
                 {rows.length > 0 && (
                   <div className="flex flex-wrap gap-2 justify-center max-w-lg">
-                    {agent.prompts.map(p => {
-                      const isReport = p === 'Generate a client performance report for the current date range.';
-                      return (
-                        <button
-                          key={p}
-                          onClick={() => sendMessage(p)}
-                          disabled={streaming}
-                          className={`text-xs px-3 py-1.5 rounded-full transition-colors ${
-                            isReport
-                              ? 'bg-zinc-800 hover:bg-cyan-950/60 border border-cyan-700 hover:border-cyan-500 text-cyan-300 hover:text-cyan-200'
-                              : 'bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 hover:border-zinc-600 text-zinc-300'
-                          }`}
-                        >
-                          {isReport ? '📋 Generate Report' : p}
-                        </button>
-                      );
-                    })}
+                    {agent.prompts.map(p => (
+                      <button
+                        key={p}
+                        onClick={() => sendMessage(p)}
+                        disabled={streaming}
+                        className="text-xs bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 hover:border-zinc-600 text-zinc-300 px-3 py-1.5 rounded-full transition-colors"
+                      >
+                        {p}
+                      </button>
+                    ))}
                   </div>
                 )}
               </div>

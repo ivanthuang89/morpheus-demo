@@ -7,6 +7,7 @@ import { AppData, ThresholdSettings, DEFAULT_THRESHOLDS } from '@/lib/types';
 import { SheetRow } from '@/lib/sheets';
 import { getKeyDates } from '@/lib/clientDocs';
 import { AD_ACCOUNTS } from '@/lib/accounts';
+import { parseAPIResponse } from '@/lib/parseData';
 import TestTracker from '@/components/TestTracker';
 import IvanBot from '@/components/IvanBot';
 import ClientHub from '@/components/ClientHub';
@@ -16,7 +17,7 @@ import SnapshotTab, { type SnapshotSavedState } from '@/components/SnapshotTab';
 import PartnershipsTab from '@/components/PartnershipsTab';
 
 type Tab = 'pacing' | 'snapshot' | 'partnerships' | 'dis' | 'ivanbot' | 'clienthub';
-type PacingSubView = 'cross-channel' | 'meta-detail';
+type PacingSubView = 'cross-channel' | 'meta-ads-tracker';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'pacing',       label: 'Pacing' },
@@ -181,6 +182,7 @@ export default function Home() {
   const [pacingSubView, setPacingSubView] = useState<PacingSubView>('cross-channel');
   const [appData, setAppData] = useState<AppData>({ current: [] });
   const [thresholds, setThresholds] = useState<ThresholdSettings>(DEFAULT_THRESHOLDS);
+  const [metaLoading, setMetaLoading] = useState(false);
   const snapshotStateRef = useRef<SnapshotSavedState | null>(null);
 
   // ── Global account selector ────────────────────────────────────────────────
@@ -205,6 +207,56 @@ export default function Home() {
   useEffect(() => {
     fetch(`/api/sheets?accountId=${selectedAccountId}`).then(r => r.json()).then(setSheetsData).catch(() => {});
   }, [selectedAccountId]);
+
+  // ── Auto-load Meta Ads data on mount and date/account changes ──────────────
+  useEffect(() => {
+    if (dateRange === 'custom' && (!customStart || !customEnd)) return;
+    let cancelled = false;
+    const load = async () => {
+      setMetaLoading(true);
+      try {
+        const params = new URLSearchParams();
+        params.set('account_id', selectedAccountId);
+        if (dateRange === 'custom' && customStart && customEnd) {
+          params.set('since', customStart);
+          params.set('until', customEnd);
+        } else if (dateRange === 'mtd') {
+          const t = new Date();
+          const mm = String(t.getMonth() + 1).padStart(2, '0');
+          const dd = String(t.getDate()).padStart(2, '0');
+          params.set('since', `${t.getFullYear()}-${mm}-01`);
+          params.set('until', `${t.getFullYear()}-${mm}-${dd}`);
+        } else if (dateRange === 'ytd') {
+          const t = new Date();
+          const mm = String(t.getMonth() + 1).padStart(2, '0');
+          const dd = String(t.getDate()).padStart(2, '0');
+          params.set('since', `${t.getFullYear()}-01-01`);
+          params.set('until', `${t.getFullYear()}-${mm}-${dd}`);
+        } else {
+          params.set('date_preset', dateRange);
+        }
+        const res = await fetch(`/api/meta?${params.toString()}`);
+        if (cancelled || !res.ok) return;
+        const json = await res.json();
+        if (cancelled) return;
+        const rows = parseAPIResponse(json, thresholds);
+        if (rows.length > 0 && !cancelled) {
+          const account = AD_ACCOUNTS.find(a => a.id === selectedAccountId);
+          setAppData({
+            current: rows,
+            loadedAt: new Date().toISOString(),
+            source: 'api',
+            accountName: account?.name,
+            accountId: selectedAccountId,
+          });
+        }
+      } catch { /* silent — background load */ } finally {
+        if (!cancelled) setMetaLoading(false);
+      }
+    };
+    load();
+    return () => { cancelled = true; };
+  }, [selectedAccountId, fetchKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSetDateRange = (v: string) => {
     setDateRange(v);
@@ -314,6 +366,20 @@ export default function Home() {
                 setCustomEnd={handleSetCustomEnd}
               />
 
+              {/* Meta data loading indicator */}
+              {metaLoading && (
+                <span className="hidden sm:flex items-center gap-1 text-xs text-zinc-500">
+                  <svg className="animate-spin w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                  </svg>
+                  Loading…
+                </span>
+              )}
+              {!metaLoading && appData.current.length > 0 && (
+                <span className="hidden sm:flex text-xs text-zinc-600">{appData.current.length} ad sets</span>
+              )}
+
               {/* Deal Health Score */}
               {dealHealthScore !== null && (
                 <div className="relative group hidden sm:flex">
@@ -396,14 +462,14 @@ export default function Home() {
                 Cross-Channel
               </button>
               <button
-                onClick={() => setPacingSubView('meta-detail')}
+                onClick={() => setPacingSubView('meta-ads-tracker')}
                 className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
-                  pacingSubView === 'meta-detail'
+                  pacingSubView === 'meta-ads-tracker'
                     ? 'bg-zinc-700 text-white'
                     : 'text-zinc-500 hover:text-zinc-300'
                 }`}
               >
-                Meta Detail
+                Meta Ads Tracker
               </button>
             </div>
             {pacingSubView === 'cross-channel' && (
@@ -415,7 +481,7 @@ export default function Home() {
                 accountName={appData.accountName ?? AD_ACCOUNTS.find(a => a.id === selectedAccountId)?.name ?? ''}
               />
             )}
-            {pacingSubView === 'meta-detail' && (
+            {pacingSubView === 'meta-ads-tracker' && (
               <TestTracker
                 data={appData}
                 thresholds={thresholds}

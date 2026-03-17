@@ -38,12 +38,15 @@ function resolveRange(dateRange: string, customStart: string, customEnd: string)
   return { start: toISO(cutoff), end: toISO(today) };
 }
 
-// Filter by START date only — a placement is included if its send date falls within the selected range.
-// This prevents multi-week placements from inflating MTD spend when only part of the run is in period.
+// Filter by START date only — a placement is included if its send date falls within the selected range,
+// capped at today to exclude future scheduled sends that have no actuals yet.
 function filterByRange(rows: PartnershipRow[], dateRange: string, customStart: string, customEnd: string): PartnershipRow[] {
   const { start: rs, end: re } = resolveRange(dateRange, customStart, customEnd);
-  const rangeStart = new Date(rs + 'T00:00:00');
-  const rangeEnd   = new Date(re + 'T23:59:59');
+  const todayCap    = new Date(); todayCap.setHours(23, 59, 59, 999);
+  const rangeStart  = new Date(rs + 'T00:00:00');
+  const configuredEnd = new Date(re + 'T23:59:59');
+  // Never include future sends — cap at today regardless of selected end date
+  const rangeEnd = configuredEnd < todayCap ? configuredEnd : todayCap;
   return rows.filter(r => {
     const d = parseRowDate(r.date);
     if (!d) return false;

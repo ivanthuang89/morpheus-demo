@@ -9,6 +9,13 @@ export async function GET(req: NextRequest) {
 
     let rows = await buildPartnershipsData();
 
+    // Log every row so we can verify which placements are being served
+    const today = new Date().toISOString().slice(0, 10);
+    console.log(`[partnerships] ${rows.length} total rows as of ${today}:`);
+    for (const r of rows) {
+      console.log(`  date=${r.date} publisher="${r.publisher}" spend=${r.spend} funded=${r.fundedDollars} roas=${r.roas}`);
+    }
+
     if (startDate && endDate) {
       const s = new Date(startDate + 'T00:00:00');
       const e = new Date(endDate   + 'T23:59:59');
@@ -19,6 +26,7 @@ export async function GET(req: NextRequest) {
         const d = new Date(yr, parseInt(parts[0]) - 1, parseInt(parts[1]));
         return d >= s && d <= e;
       });
+      console.log(`[partnerships] after date filter (${startDate} to ${endDate}): ${rows.length} rows`);
     }
 
     return NextResponse.json({ data: rows });

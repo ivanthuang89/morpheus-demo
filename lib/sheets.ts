@@ -294,8 +294,8 @@ export async function buildPartnershipsData(): Promise<PartnershipRow[]> {
     const fundedDollars = parseNum(fundedRaw);
     const roas          = parseNum(roasRaw);
 
-    // Skip rows where all numeric values are zero and no headline
-    if (spend === 0 && fundedDollars === 0 && roas === 0 && !headline) continue;
+    // Skip rows where all spend/funded/roas are zero — future placeholders with no actuals yet
+    if (spend === 0 && fundedDollars === 0 && roas === 0) continue;
     // Skip totals rows
     if (/total/i.test(publisher) || /total/i.test(dateRaw)) continue;
 

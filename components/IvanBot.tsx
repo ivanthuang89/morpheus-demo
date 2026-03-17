@@ -404,6 +404,7 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
     if (followUpAbortRef.current) followUpAbortRef.current.abort();
     followUpAbortRef.current = new AbortController();
     try {
+      console.log('[followups] generating...');
       const res = await fetch('/api/analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -411,12 +412,18 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
         body: JSON.stringify({
           adSets: [],
           thresholds: {},
-          systemPromptOverride: 'Return ONLY a JSON array of 3 short follow-up question strings, max 8 words each. No explanation, no preamble. Just the array, like: ["Question one?","Question two?","Question three?"]',
+          systemPromptOverride: 'Return ONLY a JSON array of exactly 3 short follow-up question strings. Max 8 words each. No explanation, no preamble, no markdown. Output nothing except the JSON array. Example: ["Question one?","Question two?","Question three?"]',
           messages: [{ role: 'user', content: `Suggest 3 follow-up questions a media buyer might ask based on this response:\n\n${lastResponse.slice(0, 600)}` }],
         }),
       });
+      console.log('[followups] response status:', res.status, res.ok);
+      if (!res.ok) {
+        const errText = await res.text();
+        console.log('[followups] error response:', errText);
+        return;
+      }
       const reader = res.body?.getReader();
-      if (!reader) return;
+      if (!reader) { console.log('[followups] no reader'); return; }
       const dec = new TextDecoder();
       let acc = '';
       while (true) {
@@ -424,13 +431,27 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
         if (done) break;
         acc += dec.decode(value, { stream: true });
       }
-      const match = acc.match(/\[[\s\S]*?\]/);
-      if (match) {
-        const parsed = JSON.parse(match[0]);
-        if (Array.isArray(parsed)) setFollowUps(parsed.filter((s: unknown) => typeof s === 'string').slice(0, 3));
+      console.log('[followups] raw response:', acc);
+      // Try direct parse first, then extract array from anywhere in the text
+      let chips: string[] = [];
+      try {
+        const direct = JSON.parse(acc.trim());
+        if (Array.isArray(direct)) chips = direct;
+      } catch {
+        // Find the last [...] block — greedy so we get the full array, not a partial match
+        const match = acc.match(/\[[\s\S]*\]/);
+        if (match) {
+          try {
+            const parsed = JSON.parse(match[0]);
+            if (Array.isArray(parsed)) chips = parsed;
+          } catch { /* unparseable */ }
+        }
       }
-    } catch {
-      // ignore — follow-up chips are non-critical
+      chips = chips.filter((s: unknown) => typeof s === 'string').slice(0, 3);
+      console.log('[followups] result:', chips);
+      if (chips.length > 0) setFollowUps(chips);
+    } catch (err) {
+      if ((err as Error).name !== 'AbortError') console.log('[followups] error:', err);
     }
   }, []);
 

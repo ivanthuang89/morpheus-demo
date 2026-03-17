@@ -248,10 +248,15 @@ export async function POST(req: NextRequest) {
     const { effectiveStart, effectiveEnd } = computeEffectiveDates(dateRange, startDate, endDate);
     console.log(`[analyze] date range: ${dateRange} → ${effectiveStart} to ${effectiveEnd}`);
 
+    // Resolve sheet IDs from accountId
+    const account = AD_ACCOUNTS.find(a => a.id === accountId);
+    const resolvedSheetId = account?.sheetId ?? AD_ACCOUNTS[0].sheetId ?? '';
+    const resolvedPartnershipsSheetId = account?.partnershipsSheetId ?? AD_ACCOUNTS[0].partnershipsSheetId ?? '';
+
     // Cross-channel Google Sheets context — FULL dataset, unfiltered
     let sheetsContext = '';
     try {
-      const sheetsData = await fetchSheetsData();
+      const sheetsData = await fetchSheetsData(resolvedSheetId);
       console.log(`[analyze] sheets rows (full dataset): ${sheetsData.daily.length}`);
       sheetsContext = buildSheetsContext(sheetsData.daily);
     } catch {
@@ -261,7 +266,7 @@ export async function POST(req: NextRequest) {
     // Partnerships context — FULL dataset, unfiltered
     let partnershipsContext = '';
     try {
-      const partnershipRows = await buildPartnershipsData();
+      const partnershipRows = await buildPartnershipsData(resolvedPartnershipsSheetId);
       if (partnershipRows.length > 0) {
         const terminologyNote = `\n\nNote: "Newsletters" and "Partnerships" refer to the same channel. When the user asks about newsletter performance, publisher performance, or sponsored sends, reference the partnerships data below.`;
         partnershipsContext = terminologyNote + buildPartnershipsContext(partnershipRows);

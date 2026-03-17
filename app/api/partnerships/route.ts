@@ -1,17 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { buildPartnershipsData } from '@/lib/sheets';
+import { AD_ACCOUNTS } from '@/lib/accounts';
 
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = req.nextUrl;
+    const accountId = searchParams.get('accountId');
     const startDate = searchParams.get('startDate');
     const endDate   = searchParams.get('endDate');
 
-    let rows = await buildPartnershipsData();
+    const account = AD_ACCOUNTS.find(a => a.id === accountId);
+    const sheetId = account?.partnershipsSheetId ?? AD_ACCOUNTS[0].partnershipsSheetId ?? '';
+
+    let rows = await buildPartnershipsData(sheetId);
 
     // Log every row so we can verify which placements are being served
     const today = new Date().toISOString().slice(0, 10);
-    console.log(`[partnerships] ${rows.length} total rows as of ${today}:`);
+    console.log(`[partnerships] ${rows.length} total rows as of ${today} (account: ${accountId ?? 'default'}):`);
     for (const r of rows) {
       console.log(`  date=${r.date} publisher="${r.publisher}" spend=${r.spend} funded=${r.fundedDollars} roas=${r.roas}`);
     }

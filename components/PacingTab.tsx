@@ -153,9 +153,9 @@ function getChannelRec(ch: ChannelEntry) {
   return { label: 'Monitor', color: 'border-amber-900/60', badge: 'bg-amber-950 text-amber-400', dot: 'bg-amber-400' };
 }
 
-// Module-level cache so tab switches don't re-fetch
-let sheetsCache: { daily: SheetRow[]; forecast: SheetRow[] } | null = null;
-let sheetsCacheTime = 0;
+// Module-level cache so tab switches don't re-fetch (per account)
+const sheetsCacheMap = new Map<string, { daily: SheetRow[]; forecast: SheetRow[] }>();
+const sheetsCacheTimeMap = new Map<string, number>();
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
 type TypeFilter   = '' | 'paid' | 'comms' | 'referral' | 'partnerships';
@@ -201,21 +201,25 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
   }, [data]);
 
   useEffect(() => {
-    if (sheetsCache && Date.now() - sheetsCacheTime < CACHE_TTL) {
-      setData(sheetsCache);
+    const cacheKey = accountId ?? '';
+    const cached = sheetsCacheMap.get(cacheKey);
+    const cachedTime = sheetsCacheTimeMap.get(cacheKey) ?? 0;
+    if (cached && Date.now() - cachedTime < CACHE_TTL) {
+      setData(cached);
       setLoading(false);
       return;
     }
-    fetch('/api/sheets')
+    setLoading(true);
+    fetch(`/api/sheets?accountId=${encodeURIComponent(accountId ?? '')}`)
       .then(r => r.json())
       .then(d => {
-        sheetsCache = d;
-        sheetsCacheTime = Date.now();
+        sheetsCacheMap.set(cacheKey, d);
+        sheetsCacheTimeMap.set(cacheKey, Date.now());
         setData(d);
         setLoading(false);
       })
       .catch(() => { setError('Failed to load pacing data'); setLoading(false); });
-  }, []);
+  }, [accountId]);
 
   if (loading) {
     return (

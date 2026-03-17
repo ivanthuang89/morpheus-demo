@@ -202,8 +202,8 @@ export default function Home() {
   const [sheetsData, setSheetsData] = useState<{ daily: SheetRow[]; forecast: SheetRow[] } | null>(null);
 
   useEffect(() => {
-    fetch('/api/sheets').then(r => r.json()).then(setSheetsData).catch(() => {});
-  }, []);
+    fetch(`/api/sheets?accountId=${selectedAccountId}`).then(r => r.json()).then(setSheetsData).catch(() => {});
+  }, [selectedAccountId]);
 
   const handleSetDateRange = (v: string) => {
     setDateRange(v);

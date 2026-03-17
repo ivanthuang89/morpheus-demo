@@ -24,7 +24,7 @@ interface CacheEntry {
   ts: number;
 }
 
-let cache: CacheEntry | null = null;
+const caches = new Map<string, CacheEntry>();
 const CACHE_TTL = 30 * 60 * 1000; // 30 minutes
 
 // Append year to M/D dates so agents never have to guess — "3/5" → "3/5/26"
@@ -232,16 +232,15 @@ export interface PartnershipRow {
   roas: number;
 }
 
-let partnershipsCache: { data: PartnershipRow[]; ts: number } | null = null;
+const partnershipsCaches = new Map<string, { data: PartnershipRow[]; ts: number }>();
 const PARTNERSHIPS_CACHE_TTL = 30 * 60 * 1000;
 
-export async function buildPartnershipsData(): Promise<PartnershipRow[]> {
-  if (partnershipsCache && Date.now() - partnershipsCache.ts < PARTNERSHIPS_CACHE_TTL) {
-    return partnershipsCache.data;
-  }
-
-  const sheetId = process.env.PARTNERSHIPS_SHEET_ID;
+export async function buildPartnershipsData(sheetId: string): Promise<PartnershipRow[]> {
   if (!sheetId) return [];
+  const cached = partnershipsCaches.get(sheetId);
+  if (cached && Date.now() - cached.ts < PARTNERSHIPS_CACHE_TTL) {
+    return cached.data;
+  }
 
   const credentials = {
     client_email: 'morpheus-sheets@morpheus-490203.iam.gserviceaccount.com',
@@ -311,7 +310,7 @@ export async function buildPartnershipsData(): Promise<PartnershipRow[]> {
     });
   }
 
-  partnershipsCache = { data: results, ts: Date.now() };
+  partnershipsCaches.set(sheetId, { data: results, ts: Date.now() });
   return results;
 }
 
@@ -346,14 +345,15 @@ ${strongHeadlines.length > 0 ? `\nTop-performing headlines (ROAS > 100%):\n${str
 ${weakHeadlines.length > 0 ? `\nUnderperforming headlines (ROAS < 50%, spend > $200):\n${weakHeadlines.map(h => `  - ${h}`).join('\n')}` : ''}`;
 }
 
-export async function fetchSheetsData(): Promise<{ daily: SheetRow[]; forecast: SheetRow[] }> {
-  if (cache && Date.now() - cache.ts < CACHE_TTL) return cache.data;
+export async function fetchSheetsData(sheetId: string): Promise<{ daily: SheetRow[]; forecast: SheetRow[] }> {
+  const cached = caches.get(sheetId);
+  if (cached && Date.now() - cached.ts < CACHE_TTL) return cached.data;
 
   const credentials = {
     client_email: 'morpheus-sheets@morpheus-490203.iam.gserviceaccount.com',
     private_key: '-----BEGIN PRIVATE KEY-----\nMIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQCfPAIWcRStNZJt\nutORbVaRXFWezrVkw5/l3ltSIu0j27pVFsBkznaFUi92djjwvdD6yP+P3eXn7EjS\nidgEgNHLnaOmZ/EY3nErJSUemGcDDpZondbRxcGUyNtucILsRc4k05wzLXB6hi3r\nhTvnvvFXs2YdZr7XPUDMvW3uvepTndz1NpMWgNIW/O6V/akyt8ZNsK/i81xsmrEN\n0X+NMVlCL8rD5ll5TVejayHwi9tHKzVYu9LWEGG2bPg1SCauaNFGwraMMfM8J/hg\nXcXZZsxpIOjO39tlj6ON7mm6wm7JK/oRBsuxn6jZ1RAL+TSNjCqw/UO7rHlaD++A\ndQWYzDN/AgMBAAECggEACj26yKS3NrimVUZZyxWkJq8wlokm43ctdoRJjUvPwqmk\nH0raTuF0f/icMttBqEIdCbQZs7AK1FK/EENrUEbUt2rJFq/Cst3Dm4nFDGWy4mBy\nzgGwykcUvzP34O99jCKlMnslpaj7ffXZSDeGdc4zCXfxTlzIU2GOJFzekCdIxd3c\nWa9AYSGggvf7+s66Nd3JCTOzh1RBT1NisfEPyzT91N+zIdRm9KRup9vIr41gydm2\nZKat7zkOmq83v1OVMIKNDCcoi1ehR1kjz4mgvJQRy6tpq0cZ9HKPVrfJ5MxPr0Qf\npbsfDmW/S+Pe9ETQGHBFOFGBDYLRiYW9YoCLocxsuQKBgQDNWituJ2W4zMrYMPjS\nKouD0ic+gd2tIaXXVSoiO4mxxdnOr1gOKhXPEm4hfrBt5miV0etjkDy38ShrN/MV\nQhr6GYTK8G4Bw1cVYi7PymVgyj3EobLqfdFuNLpyEmawZ7Ewfs2zWTBVHTkPc78A\nMuJm+1JnXzSKyDoACzD8xWS8ZQKBgQDGgfvlUhqyANuacjde6/3sqgP2cuSxcanX\nRaK0NxDYgeQqgsIdVHoz8baThpBl9FEnjU74yKbKR53tV/2EVDU1dMaX8f/Ka5xm\nzvcg7OJNFii5PXdzByw2m2Wco+mIG+NwmkEQeqQQZzSEvxy5xlMtK+AabpNSGCps\njvYKv5nYEwKBgDWXFYRutaYvk7Qtu5GlVrl1C5bNb1tyT4RNjmxWm02Qc5HzwogX\nxY8/oQwOst5LZfnLSaG3D5F1VvX8KOzgTof8RuJrMlo1bzF+aPcDO8exn8MD69w0\nL4aSLiH82V2qAdzFCsuGOA3OTYjRzQOxQ9JaPhwKBX0+WZyPTx54KRzdAoGAAg26\nM2ckC49itjhURlEesWIY5GXP494PKcD4q/Cd5f+CAsaTh4YmNX9cqi4MNGHQrR4T\nIRPCVfljst7kKohMfJ8Wpt/EC64NUir194s71BxUk4YFRFVgqbf11ycC9XuEYNfX\nsHn0VI8cxfrMK0fX+HGpwdw+/exuE+1usjHFP60CgYBTNtWyt4qIXtolBnJSLyj5\nC/fm5kQiuOxWcNcUW0eK6ohtP2FUVaw+CDIulN/MiZci/3K50f494NF1MJFmn4EU\n+V11jO7vylx5LeW+MMaa0jQnsi0UtlGGNLZumS8yO0BlqX52HaGkSD8dzoVJUScg\nfvRHnPYx5KAoeq9pVAr1Yw==\n-----END PRIVATE KEY-----\n',
   };
-  const SHEET_ID = '16ODUD7ZuXzVjZW4cFGBbNZVnuxUs-lTtYEz-0mNd_nM';
+  const SHEET_ID = sheetId;
 
   const auth = new google.auth.JWT({
     email: credentials.client_email,
@@ -376,7 +376,7 @@ export async function fetchSheetsData(): Promise<{ daily: SheetRow[]; forecast: 
   const forecast = parseRows((forecastRange?.values ?? []) as string[][]);
 
   const data = { daily, forecast };
-  cache = { data, ts: Date.now() };
+  caches.set(sheetId, { data, ts: Date.now() });
   return data;
 }
 

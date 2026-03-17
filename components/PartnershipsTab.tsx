@@ -75,7 +75,7 @@ function SkeletonCard() {
 // Per-session cache keyed by date range + headlines
 const insightsCache: Record<string, string> = {};
 
-export default function PartnershipsTab({ dateRange = 'last_30d', customStart = '', customEnd = '' }: PartnershipsTabProps) {
+export default function PartnershipsTab({ dateRange = 'last_30d', customStart = '', customEnd = '', accountId = '' }: PartnershipsTabProps) {
   const [allRows, setAllRows]   = useState<PartnershipRow[]>([]);
   const [loading, setLoading]   = useState(true);
   const [error, setError]       = useState('');
@@ -124,11 +124,11 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
   useEffect(() => {
     if (!hasFetched.current) { setLoading(true); hasFetched.current = true; }
     setError('');
-    fetch('/api/partnerships')
+    fetch(`/api/partnerships?accountId=${encodeURIComponent(accountId ?? '')}`)
       .then(r => r.json())
       .then(d => { setAllRows(d.data ?? []); setLoading(false); })
       .catch(() => { setError('Failed to load partnerships data'); setLoading(false); });
-  }, [dateRange, customStart, customEnd]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dateRange, customStart, customEnd, accountId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Clear stale insights + reset publisher filter when date range changes
   useEffect(() => {

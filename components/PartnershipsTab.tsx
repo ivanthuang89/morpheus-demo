@@ -38,21 +38,21 @@ function resolveRange(dateRange: string, customStart: string, customEnd: string)
   return { start: toISO(cutoff), end: toISO(today) };
 }
 
+// Filter by START date only — a placement is included if its send date falls within the selected range.
+// This prevents multi-week placements from inflating MTD spend when only part of the run is in period.
 function filterByRange(rows: PartnershipRow[], dateRange: string, customStart: string, customEnd: string): PartnershipRow[] {
   const { start: rs, end: re } = resolveRange(dateRange, customStart, customEnd);
   const rangeStart = new Date(rs + 'T00:00:00');
   const rangeEnd   = new Date(re + 'T23:59:59');
   return rows.filter(r => {
-    const d    = parseRowDate(r.date);
-    const dEnd = r.dateEnd ? parseRowDate(r.dateEnd) : d;
+    const d = parseRowDate(r.date);
     if (!d) return false;
-    const effectiveEnd = dEnd ?? d;
-    return d <= rangeEnd && effectiveEnd >= rangeStart;
+    return d >= rangeStart && d <= rangeEnd;
   });
 }
 
 type TrendSortKey = 'publisher' | 'sends' | 'avgRoas';
-type LogSortCol   = 'spend' | 'funded' | 'roas';
+type LogSortCol   = 'date' | 'spend' | 'funded' | 'roas';
 
 function truncate(s: string, n = 40) { return s.length > n ? s.slice(0, n) + '…' : s; }
 
@@ -149,11 +149,13 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
     [filtered, selectedPublisher]
   );
 
-  // Sort Send Log: metric columns or default to date desc
+  // Sort Send Log — null = date desc (default)
   const sorted = useMemo(() => {
     const base = [...displayRows];
-    if (!logSort) {
-      return base.sort((a, b) => (parseRowDate(b.date)?.getTime() ?? 0) - (parseRowDate(a.date)?.getTime() ?? 0));
+    const dateMs = (r: PartnershipRow) => parseRowDate(r.date)?.getTime() ?? 0;
+    if (!logSort || logSort.col === 'date') {
+      const dir = logSort?.dir === 'asc' ? 1 : -1; // default desc (newest first)
+      return base.sort((a, b) => (dateMs(a) - dateMs(b)) * dir);
     }
     const dir = logSort.dir === 'desc' ? -1 : 1;
     return base.sort((a, b) => {
@@ -175,7 +177,7 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
       byPub[r.publisher].push(r);
     }
     return Object.entries(byPub)
-      .filter(([, sends]) => sends.length >= 2)
+      .filter(([, sends]) => sends.length >= 1)
       .map(([publisher, sends]) => {
         const chrono = [...sends].sort((a, b) => (parseRowDate(a.date)?.getTime() ?? 0) - (parseRowDate(b.date)?.getTime() ?? 0));
         const avgRoasVal = chrono.reduce((s, r) => s + r.roas, 0) / chrono.length;
@@ -183,7 +185,7 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
         const worst = [...sends].sort((a, b) => a.roas - b.roas)[0];
         const firstRoas = chrono[0].roas;
         const lastRoas  = chrono[chrono.length - 1].roas;
-        const trend = lastRoas > firstRoas + 5 ? '↑' : lastRoas < firstRoas - 5 ? '↓' : '→';
+        const trend = chrono.length === 1 ? '→' : lastRoas > firstRoas + 5 ? '↑' : lastRoas < firstRoas - 5 ? '↓' : '→';
         return { publisher, sends: sends.length, avgRoas: avgRoasVal, best, worst, trend };
       });
   }, [filtered]);
@@ -206,9 +208,14 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
     return <span className="text-cyan-400 ml-0.5">{trendSort.dir === 'desc' ? '↓' : '↑'}</span>;
   };
 
-  // Send Log sort: desc → asc → reset (null = date desc)
+  // Send Log sort — date: asc→desc→reset; metrics: desc→asc→reset
   const handleLogSort = (col: LogSortCol) => {
     setLogSort(prev => {
+      if (col === 'date') {
+        if (!prev || prev.col !== 'date') return { col: 'date', dir: 'asc', cycle: 1 };
+        if (prev.cycle === 1) return { col: 'date', dir: 'desc', cycle: 2 };
+        return null;
+      }
       if (!prev || prev.col !== col) return { col, dir: 'desc', cycle: 1 };
       if (prev.cycle === 1) return { col, dir: 'asc', cycle: 2 };
       return null;
@@ -216,6 +223,11 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
   };
 
   const logSortArrow = (col: LogSortCol) => {
+    // Date column: when null (default) show ↓ since default is date desc
+    if (col === 'date') {
+      if (!logSort || logSort.col !== 'date') return <span className="text-zinc-500 ml-0.5">↓</span>;
+      return <span className="text-cyan-400 ml-0.5">{logSort.dir === 'asc' ? '↑' : '↓'}</span>;
+    }
     if (!logSort || logSort.col !== col) return <span className="text-zinc-700 ml-0.5">↕</span>;
     return <span className="text-cyan-400 ml-0.5">{logSort.dir === 'desc' ? '↓' : '↑'}</span>;
   };
@@ -243,7 +255,7 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
         body: JSON.stringify({
           adSets: [],
           thresholds: {},
-          systemPromptOverride: 'You are a performance analyst reviewing newsletter partnership results. Analyze the data provided and identify 3 headline patterns that correlate with strong ROAS (above 100%) vs weak ROAS (below 50%). Focus on themes, angles, urgency, specificity, and framing. Be specific — reference actual headlines from the data. Format your response as exactly three insights, each with: "Pattern: [pattern name]", "Finding: [what worked or didn\'t]", "Example: [actual headline]". Separate each insight with a blank line. No preamble. No markdown symbols.',
+          systemPromptOverride: 'You are a performance analyst reviewing newsletter partnership results. Analyze the data provided and identify 3 headline patterns that correlate with strong ROAS (above 100%) vs weak ROAS (below 50%). Focus on themes, angles, urgency, specificity, and framing. Be specific — reference actual headlines from the data. Format your response as exactly three insights, each with: "Pattern: [pattern name]", "Finding: [what worked or didn\'t]", "Example: [actual headline]". Separate each insight with a blank line. CRITICAL: Do not use any markdown, hashtags, or headers. Start your response directly with the first pattern. No preamble, no title, no section headers.',
           messages: [{ role: 'user', content: dataStr }],
         }),
       });
@@ -327,7 +339,7 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
               <span className="w-2 h-2 bg-amber-400 rounded-full" />
               Publisher Trends
             </h3>
-            <p className="text-xs text-zinc-500 mt-0.5">Publishers with 2+ sends in selected period</p>
+            <p className="text-xs text-zinc-500 mt-0.5">All publishers in selected period</p>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-xs" style={{ minWidth: '760px' }}>
@@ -464,7 +476,12 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
             <table className="w-full text-xs" style={{ minWidth: '1100px' }}>
               <thead>
                 <tr className="bg-zinc-800/50 border-b border-zinc-700 text-zinc-400 font-medium">
-                  <th className="text-left px-4 py-2.5 w-24">Date</th>
+                  <th
+                    onClick={() => handleLogSort('date')}
+                    className="text-left px-4 py-2.5 w-24 cursor-pointer hover:text-zinc-200 select-none"
+                  >
+                    Date {logSortArrow('date')}
+                  </th>
                   <th className="text-left px-3 py-2.5 w-36">Publisher</th>
                   <th className="text-left px-3 py-2.5 w-36">Placement</th>
                   <th className="text-left px-3 py-2.5">Headline</th>

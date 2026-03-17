@@ -15,15 +15,16 @@ import AlertPanel from '@/components/AlertPanel';
 import SnapshotTab, { type SnapshotSavedState } from '@/components/SnapshotTab';
 import PartnershipsTab from '@/components/PartnershipsTab';
 
-type Tab = 'tracker' | 'pacing' | 'snapshot' | 'ivanbot' | 'clienthub' | 'partnerships';
+type Tab = 'pacing' | 'snapshot' | 'partnerships' | 'dis' | 'ivanbot' | 'clienthub';
+type PacingSubView = 'cross-channel' | 'meta-detail';
 
 const TABS: { id: Tab; label: string }[] = [
-  { id: 'pacing',    label: 'Pacing' },
-  { id: 'snapshot',  label: 'Snapshot' },
-  { id: 'tracker',  label: 'Meta Ads Tracker' },
-  { id: 'ivanbot',  label: 'Agents' },
-  { id: 'clienthub',    label: 'Client Hub' },
+  { id: 'pacing',       label: 'Pacing' },
+  { id: 'snapshot',     label: 'Snapshot' },
   { id: 'partnerships', label: 'Partnerships' },
+  { id: 'dis',          label: 'DIS' },
+  { id: 'ivanbot',      label: 'Agents' },
+  { id: 'clienthub',    label: 'Settings' },
 ];
 
 const DATE_OPTIONS = [
@@ -177,9 +178,9 @@ function KeyDateCountdown({ accountId }: { accountId: string }) {
 
 export default function Home() {
   const [activeTab, setActiveTab] = useState<Tab>('pacing');
+  const [pacingSubView, setPacingSubView] = useState<PacingSubView>('cross-channel');
   const [appData, setAppData] = useState<AppData>({ current: [] });
   const [thresholds, setThresholds] = useState<ThresholdSettings>(DEFAULT_THRESHOLDS);
-  const [hubReportText, setHubReportText] = useState<string>('');
   const snapshotStateRef = useRef<SnapshotSavedState | null>(null);
 
   // ── Global account selector ────────────────────────────────────────────────
@@ -380,30 +381,74 @@ export default function Home() {
 
       {/* Main Content */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
-        {activeTab === 'tracker' && (
-          <TestTracker
-            data={appData}
-            thresholds={thresholds}
-            onThresholdsChange={setThresholds}
-            onDataLoaded={setAppData}
-            accountId={selectedAccountId}
-            dateRange={dateRange}
-            customStart={customStart}
-            customEnd={customEnd}
-            fetchKey={fetchKey}
-          />
-        )}
         {activeTab === 'pacing' && (
-          <PacingTab
-            dateRange={dateRange}
-            customStart={customStart}
-            customEnd={customEnd}
-            accountId={selectedAccountId}
-            accountName={appData.accountName ?? AD_ACCOUNTS.find(a => a.id === selectedAccountId)?.name ?? ''}
-          />
+          <>
+            {/* Pacing sub-nav */}
+            <div className="flex items-center gap-1 mb-5 bg-zinc-900 border border-zinc-800 rounded-xl p-1 w-fit">
+              <button
+                onClick={() => setPacingSubView('cross-channel')}
+                className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+                  pacingSubView === 'cross-channel'
+                    ? 'bg-zinc-700 text-white'
+                    : 'text-zinc-500 hover:text-zinc-300'
+                }`}
+              >
+                Cross-Channel
+              </button>
+              <button
+                onClick={() => setPacingSubView('meta-detail')}
+                className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+                  pacingSubView === 'meta-detail'
+                    ? 'bg-zinc-700 text-white'
+                    : 'text-zinc-500 hover:text-zinc-300'
+                }`}
+              >
+                Meta Detail
+              </button>
+            </div>
+            {pacingSubView === 'cross-channel' && (
+              <PacingTab
+                dateRange={dateRange}
+                customStart={customStart}
+                customEnd={customEnd}
+                accountId={selectedAccountId}
+                accountName={appData.accountName ?? AD_ACCOUNTS.find(a => a.id === selectedAccountId)?.name ?? ''}
+              />
+            )}
+            {pacingSubView === 'meta-detail' && (
+              <TestTracker
+                data={appData}
+                thresholds={thresholds}
+                onThresholdsChange={setThresholds}
+                onDataLoaded={setAppData}
+                accountId={selectedAccountId}
+                dateRange={dateRange}
+                customStart={customStart}
+                customEnd={customEnd}
+                fetchKey={fetchKey}
+              />
+            )}
+          </>
         )}
         {activeTab === 'snapshot' && (
           <SnapshotTab sheetsData={sheetsData} stateRef={snapshotStateRef} />
+        )}
+        {activeTab === 'partnerships' && (
+          <PartnershipsTab
+            dateRange={dateRange}
+            customStart={customStart}
+            customEnd={customEnd}
+            accountId={selectedAccountId}
+          />
+        )}
+        {activeTab === 'dis' && (
+          <div className="flex flex-col items-center justify-center py-32 text-center">
+            <div className="w-12 h-12 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center mb-4">
+              <span className="text-2xl">📊</span>
+            </div>
+            <h2 className="text-lg font-semibold text-white mb-1">DIS</h2>
+            <p className="text-sm text-zinc-500">Deal Intelligence Suite — coming soon</p>
+          </div>
         )}
         {activeTab === 'ivanbot' && (
           <IvanBot
@@ -417,20 +462,6 @@ export default function Home() {
         {activeTab === 'clienthub' && (
           <ClientHub
             data={appData}
-            thresholds={thresholds}
-            dateRange={dateRange}
-            customStart={customStart}
-            customEnd={customEnd}
-            reportText={hubReportText}
-            onReportTextChange={setHubReportText}
-          />
-        )}
-        {activeTab === 'partnerships' && (
-          <PartnershipsTab
-            dateRange={dateRange}
-            customStart={customStart}
-            customEnd={customEnd}
-            accountId={selectedAccountId}
           />
         )}
       </main>

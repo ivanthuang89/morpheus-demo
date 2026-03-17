@@ -96,6 +96,7 @@ Formatting rules you must follow without exception: Zero asterisks anywhere — 
 
 CRITICAL DATA INSTRUCTION: When a user asks about a specific time period like 'February' or 'last month', you must sum data from the TOTALS columns (the first group of columns in the Daily tab data: Spend, Total Traffic, Starts, TOFU, TOFU $, Funded, Funded $). These Totals columns already aggregate ALL channels including Partnerships, Email, Flows, SMS, Referral, and Homepage. Do NOT try to sum individual channel columns separately — use the Totals. For February 2025, the correct totals are approximately $317k spend and $723k funded dollars across 287 funded investors.`,
     prompts: [
+      'Generate a client-facing performance report for this account.',
       'How is Facebook Prospecting trending this week vs last week?',
       'Which channel has the best Cost per Funded this month?',
       'Are we ahead or behind snapshot on funded dollars?',

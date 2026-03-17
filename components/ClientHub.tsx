@@ -1,67 +1,33 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { AppData, ThresholdSettings, DEFAULT_THRESHOLDS } from '@/lib/types';
+import { AppData } from '@/lib/types';
 import { AD_ACCOUNTS } from '@/lib/accounts';
-import { StoredDoc, getDocs, saveDocs, getKeyDates, saveKeyDates, KeyDates, getClientContext, getLearnings } from '@/lib/clientDocs';
-
-function renderMd(text: string): string {
-  return text
-    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-    .split('\n\n')
-    .map(p => `<p class="mb-1 last:mb-0">${p.replace(/\n/g, '<br>')}</p>`)
-    .join('');
-}
+import { StoredDoc, getDocs, saveDocs } from '@/lib/clientDocs';
 
 interface ClientHubProps {
   data: AppData;
-  thresholds?: ThresholdSettings;
-  dateRange?: string;
-  customStart?: string;
-  customEnd?: string;
-  reportText?: string;
-  onReportTextChange?: (text: string) => void;
 }
 
-export default function ClientHub({ data, thresholds = DEFAULT_THRESHOLDS, dateRange = 'last_30d', customStart = '', customEnd = '', reportText: reportTextProp, onReportTextChange }: ClientHubProps) {
+export default function ClientHub({ data }: ClientHubProps) {
   const [selectedAccountId, setSelectedAccountId] = useState(
     data.accountId ?? AD_ACCOUNTS[0].id
   );
   const [docs, setDocs] = useState<StoredDoc[]>([]);
-  const [keyDates, setKeyDates] = useState<KeyDates>(() => getKeyDates(data.accountId ?? AD_ACCOUNTS[0].id));
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  // Report state
-  const [reportText, setReportTextLocal] = useState(reportTextProp ?? '');
-  const setReportText = useCallback((t: string) => {
-    setReportTextLocal(t);
-    onReportTextChange?.(t);
-  }, [onReportTextChange]);
-  const [reportLoading, setReportLoading] = useState(false);
-  const [reportError, setReportError] = useState('');
-  const [reportCopied, setReportCopied] = useState(false);
-  const reportAbortRef = useRef<AbortController | null>(null);
 
   // Follow the loaded account when app data changes
   useEffect(() => {
     if (data.accountId) setSelectedAccountId(data.accountId);
   }, [data.accountId]);
 
-  // Reload docs, learnings, key dates, and prefs when account changes
+  // Reload docs when account changes
   useEffect(() => {
     setDocs(getDocs(selectedAccountId));
-    setKeyDates(getKeyDates(selectedAccountId));
   }, [selectedAccountId]);
-
-  const updateKeyDate = (field: keyof KeyDates, value: string) => {
-    const updated = { ...keyDates, [field]: value };
-    setKeyDates(updated);
-    saveKeyDates(selectedAccountId, updated);
-  };
-
 
   const processFile = useCallback(async (file: File) => {
     const ext = file.name.split('.').pop()?.toLowerCase();
@@ -107,7 +73,7 @@ export default function ClientHub({ data, thresholds = DEFAULT_THRESHOLDS, dateR
       const newDoc: StoredDoc = {
         id: `${Date.now()}_${Math.random().toString(36).slice(2)}`,
         filename: file.name,
-        text: text.slice(0, 50000), // cap at 50k chars
+        text: text.slice(0, 50000),
         uploadedAt: new Date().toISOString(),
       };
 
@@ -123,7 +89,6 @@ export default function ClientHub({ data, thresholds = DEFAULT_THRESHOLDS, dateR
 
   const handleFiles = useCallback((files: FileList | null) => {
     if (!files || files.length === 0) return;
-    // Process sequentially so uploading state is accurate
     const run = async () => {
       for (const file of Array.from(files)) {
         await processFile(file);
@@ -138,54 +103,6 @@ export default function ClientHub({ data, thresholds = DEFAULT_THRESHOLDS, dateR
     setDocs(updated);
   };
 
-  const generateReport = useCallback(async () => {
-    if (reportLoading) { reportAbortRef.current?.abort(); return; }
-    setReportText(''); setReportError(''); setReportCopied(false); setReportLoading(true);
-    reportAbortRef.current = new AbortController();
-    try {
-      const res = await fetch('/api/analyze', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: reportAbortRef.current.signal,
-        body: JSON.stringify({
-          adSets: data.current,
-          thresholds,
-          messages: [{ role: 'user', content: 'Generate a client-facing performance report for this account.' }],
-          reportMode: true,
-          accountName: data.accountName ?? '',
-          dateLabel: data.dateLabel,
-          dateRange: dateRange ?? 'last_30d',
-          customStart,
-          customEnd,
-          clientContext: selectedAccountId ? getClientContext(selectedAccountId) : undefined,
-          accountId: selectedAccountId,
-          keyDates: selectedAccountId ? getKeyDates(selectedAccountId) : undefined,
-          learnings: selectedAccountId ? getLearnings(selectedAccountId) : undefined,
-        }),
-      });
-      if (!res.ok) { const j = await res.json(); throw new Error(j.error ?? `Request failed ${res.status}`); }
-      const reader = res.body?.getReader();
-      if (!reader) throw new Error('No response body');
-      const decoder = new TextDecoder();
-      let acc = '';
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        acc += decoder.decode(value, { stream: true });
-        setReportText(acc);
-      }
-    } catch (err) {
-      if ((err as Error).name === 'AbortError') return;
-      setReportError(err instanceof Error ? err.message : 'Something went wrong');
-    } finally { setReportLoading(false); }
-  }, [data.current, thresholds, selectedAccountId, dateRange, customStart, customEnd, reportLoading]);
-
-  const copyReport = async () => {
-    await navigator.clipboard.writeText(reportText);
-    setReportCopied(true);
-    setTimeout(() => setReportCopied(false), 2000);
-  };
-
   return (
     <div className="space-y-6">
 
@@ -195,7 +112,7 @@ export default function ClientHub({ data, thresholds = DEFAULT_THRESHOLDS, dateR
           <div>
             <h2 className="text-lg font-semibold text-white flex items-center gap-2">
               <span className="w-2 h-2 bg-amber-400 rounded-full"></span>
-              Client Hub
+              Settings
             </h2>
             <p className="text-sm text-zinc-500 mt-0.5">
               Upload strategy briefs, creative decks, and brand docs. Their content is injected as context into every AI analysis for this account.
@@ -215,32 +132,6 @@ export default function ClientHub({ data, thresholds = DEFAULT_THRESHOLDS, dateR
               <option key={a.id} value={a.id}>{a.name}</option>
             ))}
           </select>
-        </div>
-      </div>
-
-      {/* Key Dates */}
-      <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-4 py-3">
-        <div className="flex items-center gap-5 flex-wrap">
-          <span className="text-xs font-semibold text-white flex items-center gap-1.5 shrink-0">
-            <span className="w-1.5 h-1.5 bg-amber-400 rounded-full"></span>
-            Key Dates
-          </span>
-          {([
-            { field: 'period1' as keyof KeyDates, label: 'Period 1' },
-            { field: 'period2' as keyof KeyDates, label: 'Period 2' },
-            { field: 'period3' as keyof KeyDates, label: 'Period 3' },
-            { field: 'endDate' as keyof KeyDates, label: 'End Date' },
-          ]).map(({ field, label }) => (
-            <div key={field} className="flex items-center gap-2">
-              <span className="text-xs text-zinc-500 shrink-0">{label}</span>
-              <input
-                type="date"
-                value={keyDates[field]}
-                onChange={e => updateKeyDate(field, e.target.value)}
-                className="bg-zinc-800 border border-zinc-700 rounded-md px-2 py-1 text-white text-xs focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 [color-scheme:dark] w-[130px]"
-              />
-            </div>
-          ))}
         </div>
       </div>
 
@@ -313,56 +204,6 @@ export default function ClientHub({ data, thresholds = DEFAULT_THRESHOLDS, dateR
             {uploadError}
           </div>
         )}
-      </div>
-
-      {/* Client Report */}
-      <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-6 space-y-4">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold text-white flex items-center gap-2">
-              <span className="w-2 h-2 bg-violet-400 rounded-full"></span>
-              Client Report
-            </h2>
-            <p className="text-xs text-zinc-500 mt-0.5">
-              {data.accountName ? `${data.accountName} · ` : ''}AI-generated performance narrative
-            </p>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            {reportText && !reportLoading && (
-              <button
-                onClick={copyReport}
-                className={`text-xs px-3 py-1.5 rounded-lg font-medium transition-all ${reportCopied ? 'bg-green-700 text-green-100' : 'bg-zinc-700 hover:bg-zinc-600 text-zinc-300'}`}
-              >
-                {reportCopied ? 'Copied!' : 'Copy'}
-              </button>
-            )}
-            <button
-              onClick={generateReport}
-              className={`text-xs px-3 py-1.5 rounded-lg font-medium transition-colors ${
-                reportLoading ? 'bg-red-700 hover:bg-red-600 text-white' : 'bg-violet-600 hover:bg-violet-500 text-white'
-              }`}
-            >
-              {reportLoading ? 'Stop' : reportText ? 'Regenerate' : 'Generate Report'}
-            </button>
-          </div>
-        </div>
-
-        <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-4 min-h-[160px]">
-          {reportError && <p className="text-red-400 text-xs">{reportError}</p>}
-          {!reportText && !reportLoading && !reportError && (
-            <p className="text-zinc-600 text-xs">
-              Generate a client-facing performance narrative ready to copy into an email or deck.
-            </p>
-          )}
-          {(reportText || reportLoading) && (
-            <div className="text-xs text-zinc-200 leading-relaxed">
-              <div dangerouslySetInnerHTML={{ __html: renderMd(reportText) }} />
-              {reportLoading && (
-                <span className="inline-block w-1 h-3.5 bg-violet-400 ml-0.5 animate-pulse rounded-sm align-text-bottom" />
-              )}
-            </div>
-          )}
-        </div>
       </div>
 
     </div>

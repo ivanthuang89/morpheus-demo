@@ -21,7 +21,7 @@ function parseRowDate(dateStr: string): Date | null {
   let yr = 2026;
   if (parts.length === 3) {
     const y = parseInt(parts[2]);
-    yr = y > 100 ? y : 2000 + y; // handle both 2-digit (26) and 4-digit (2026) years
+    yr = y > 100 ? y : 2000 + y;
   }
   return new Date(yr, parseInt(parts[0]) - 1, parseInt(parts[1]));
 }
@@ -38,7 +38,6 @@ function resolveRange(dateRange: string, customStart: string, customEnd: string)
   return { start: toISO(cutoff), end: toISO(today) };
 }
 
-// Overlap filter: include if placement date range overlaps with [rangeStart, rangeEnd]
 function filterByRange(rows: PartnershipRow[], dateRange: string, customStart: string, customEnd: string): PartnershipRow[] {
   const { start: rs, end: re } = resolveRange(dateRange, customStart, customEnd);
   const rangeStart = new Date(rs + 'T00:00:00');
@@ -48,12 +47,12 @@ function filterByRange(rows: PartnershipRow[], dateRange: string, customStart: s
     const dEnd = r.dateEnd ? parseRowDate(r.dateEnd) : d;
     if (!d) return false;
     const effectiveEnd = dEnd ?? d;
-    // Overlap: placement.date <= rangeEnd && placement.dateEnd >= rangeStart
     return d <= rangeEnd && effectiveEnd >= rangeStart;
   });
 }
 
 type TrendSortKey = 'publisher' | 'sends' | 'avgRoas';
+type LogSortCol   = 'spend' | 'funded' | 'roas';
 
 function truncate(s: string, n = 40) { return s.length > n ? s.slice(0, n) + '…' : s; }
 
@@ -67,41 +66,57 @@ function SkeletonCard() {
   );
 }
 
-// Per-session cache for AI headline insights
+// Per-session cache keyed by date range + headlines
 const insightsCache: Record<string, string> = {};
 
 export default function PartnershipsTab({ dateRange = 'last_30d', customStart = '', customEnd = '' }: PartnershipsTabProps) {
   const [allRows, setAllRows]   = useState<PartnershipRow[]>([]);
   const [loading, setLoading]   = useState(true);
   const [error, setError]       = useState('');
-  const [sortDir, setSortDir]   = useState<'asc' | 'desc'>('desc');
   const [insights, setInsights] = useState('');
   const [insLoading, setInsLoading] = useState(false);
+
+  // Publisher Trends sort
   const [trendSort, setTrendSort] = useState<{ key: TrendSortKey; dir: 'desc' | 'asc' }>({ key: 'avgRoas', dir: 'desc' });
-  const abortRef  = useRef<AbortController | null>(null);
+
+  // Send Log state
+  const [selectedPublisher, setSelectedPublisher] = useState('all');
+  const [logSort, setLogSort] = useState<{ col: LogSortCol; dir: 'desc' | 'asc'; cycle: 1 | 2 } | null>(null);
+
+  const abortRef   = useRef<AbortController | null>(null);
   const hasFetched = useRef(false);
 
-  // Dual scroll sync
+  // Triple scroll sync: top mirror ↔ table ↔ bottom mirror
   const topScrollRef = useRef<HTMLDivElement>(null);
   const tableWrapRef = useRef<HTMLDivElement>(null);
+  const botScrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const top = topScrollRef.current, tbl = tableWrapRef.current;
+    const top = topScrollRef.current, tbl = tableWrapRef.current, bot = botScrollRef.current;
     if (!top || !tbl) return;
     let syncing = false;
-    const onTbl = () => { if (!syncing) { syncing = true; top.scrollLeft = tbl.scrollLeft; syncing = false; } };
-    const onTop = () => { if (!syncing) { syncing = true; tbl.scrollLeft = top.scrollLeft; syncing = false; } };
-    tbl.addEventListener('scroll', onTbl);
+    const syncAll = (sl: number) => {
+      if (syncing) return; syncing = true;
+      top.scrollLeft = sl; tbl.scrollLeft = sl;
+      if (bot) bot.scrollLeft = sl;
+      syncing = false;
+    };
+    const onTop = () => syncAll(top.scrollLeft);
+    const onTbl = () => syncAll(tbl.scrollLeft);
+    const onBot = bot ? () => syncAll(bot.scrollLeft) : null;
     top.addEventListener('scroll', onTop);
-    return () => { tbl.removeEventListener('scroll', onTbl); top.removeEventListener('scroll', onTop); };
+    tbl.addEventListener('scroll', onTbl);
+    if (bot && onBot) bot.addEventListener('scroll', onBot);
+    return () => {
+      top.removeEventListener('scroll', onTop);
+      tbl.removeEventListener('scroll', onTbl);
+      if (bot && onBot) bot.removeEventListener('scroll', onBot);
+    };
   }, [allRows]);
 
-  // Re-fetch when date range changes; show spinner only on initial load
+  // Re-fetch when date range changes; spinner only on initial load
   useEffect(() => {
-    if (!hasFetched.current) {
-      setLoading(true);
-      hasFetched.current = true;
-    }
+    if (!hasFetched.current) { setLoading(true); hasFetched.current = true; }
     setError('');
     fetch('/api/partnerships')
       .then(r => r.json())
@@ -109,28 +124,53 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
       .catch(() => { setError('Failed to load partnerships data'); setLoading(false); });
   }, [dateRange, customStart, customEnd]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Clear stale insights + reset publisher filter when date range changes
+  useEffect(() => {
+    setInsights('');
+    setSelectedPublisher('all');
+    if (abortRef.current) { abortRef.current.abort(); abortRef.current = null; }
+  }, [dateRange, customStart, customEnd]);
+
+  // Date-filtered rows
   const filtered = useMemo(() =>
     filterByRange(allRows, dateRange, customStart, customEnd),
     [allRows, dateRange, customStart, customEnd]
   );
 
-  const sorted = useMemo(() =>
-    [...filtered].sort((a, b) => {
-      const da = parseRowDate(a.date)?.getTime() ?? 0;
-      const db = parseRowDate(b.date)?.getTime() ?? 0;
-      return sortDir === 'desc' ? db - da : da - db;
-    }),
-    [filtered, sortDir]
+  // Publisher filter options from filtered rows
+  const publishersInPeriod = useMemo(() =>
+    Array.from(new Set(filtered.map(r => r.publisher))).sort(),
+    [filtered]
   );
+
+  // Apply publisher filter
+  const displayRows = useMemo(() =>
+    selectedPublisher === 'all' ? filtered : filtered.filter(r => r.publisher === selectedPublisher),
+    [filtered, selectedPublisher]
+  );
+
+  // Sort Send Log: metric columns or default to date desc
+  const sorted = useMemo(() => {
+    const base = [...displayRows];
+    if (!logSort) {
+      return base.sort((a, b) => (parseRowDate(b.date)?.getTime() ?? 0) - (parseRowDate(a.date)?.getTime() ?? 0));
+    }
+    const dir = logSort.dir === 'desc' ? -1 : 1;
+    return base.sort((a, b) => {
+      if (logSort.col === 'spend')   return (a.spend - b.spend) * dir;
+      if (logSort.col === 'funded')  return (a.fundedDollars - b.fundedDollars) * dir;
+      return (a.roas - b.roas) * dir;
+    });
+  }, [displayRows, logSort]);
 
   const totalSpend  = filtered.reduce((s, r) => s + r.spend, 0);
   const totalFunded = filtered.reduce((s, r) => s + r.fundedDollars, 0);
   const avgRoas     = filtered.length > 0 ? filtered.reduce((s, r) => s + r.roas, 0) / filtered.length : 0;
 
-  // Publisher trends — uses allRows (all-time data)
+  // Publisher Trends — filtered to current period
   const publisherTrends = useMemo(() => {
     const byPub: Record<string, PartnershipRow[]> = {};
-    for (const r of allRows) {
+    for (const r of filtered) {
       if (!byPub[r.publisher]) byPub[r.publisher] = [];
       byPub[r.publisher].push(r);
     }
@@ -146,7 +186,7 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
         const trend = lastRoas > firstRoas + 5 ? '↑' : lastRoas < firstRoas - 5 ? '↓' : '→';
         return { publisher, sends: sends.length, avgRoas: avgRoasVal, best, worst, trend };
       });
-  }, [allRows]);
+  }, [filtered]);
 
   const sortedTrends = useMemo(() => {
     const dir = trendSort.dir === 'desc' ? -1 : 1;
@@ -158,10 +198,7 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
   }, [publisherTrends, trendSort]);
 
   const handleTrendSort = (key: TrendSortKey) => {
-    setTrendSort(prev => ({
-      key,
-      dir: prev.key === key && prev.dir === 'desc' ? 'asc' : 'desc',
-    }));
+    setTrendSort(prev => ({ key, dir: prev.key === key && prev.dir === 'desc' ? 'asc' : 'desc' }));
   };
 
   const trendSortArrow = (key: TrendSortKey) => {
@@ -169,9 +206,24 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
     return <span className="text-cyan-400 ml-0.5">{trendSort.dir === 'desc' ? '↓' : '↑'}</span>;
   };
 
+  // Send Log sort: desc → asc → reset (null = date desc)
+  const handleLogSort = (col: LogSortCol) => {
+    setLogSort(prev => {
+      if (!prev || prev.col !== col) return { col, dir: 'desc', cycle: 1 };
+      if (prev.cycle === 1) return { col, dir: 'asc', cycle: 2 };
+      return null;
+    });
+  };
+
+  const logSortArrow = (col: LogSortCol) => {
+    if (!logSort || logSort.col !== col) return <span className="text-zinc-700 ml-0.5">↕</span>;
+    return <span className="text-cyan-400 ml-0.5">{logSort.dir === 'desc' ? '↓' : '↑'}</span>;
+  };
+
+  // Headline Patterns — uses filtered rows, cache key includes date range
   const generateInsights = useCallback(async (force = false) => {
-    if (allRows.length === 0) return;
-    const cacheKey = allRows.map(r => r.headline).join('|').slice(0, 200);
+    if (filtered.length === 0) return;
+    const cacheKey = `${dateRange}|${customStart}|${customEnd}|${filtered.map(r => r.headline).join('|').slice(0, 200)}`;
     if (!force && insightsCache[cacheKey]) { setInsights(insightsCache[cacheKey]); return; }
 
     if (abortRef.current) abortRef.current.abort();
@@ -179,7 +231,7 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
     setInsLoading(true);
     setInsights('');
 
-    const dataStr = allRows.map(r =>
+    const dataStr = filtered.map(r =>
       `Publisher: ${r.publisher} | Headline: "${r.headline}" | ROAS: ${r.roas.toFixed(0)}% | Spend: $${Math.round(r.spend)} | Funded $: $${Math.round(r.fundedDollars)}`
     ).join('\n');
 
@@ -209,16 +261,15 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
     } catch (err) {
       if ((err as Error).name !== 'AbortError') setInsights('Unable to generate insights.');
     } finally { setInsLoading(false); }
-  }, [allRows]);
+  }, [filtered, dateRange, customStart, customEnd]);
 
-  // Auto-generate insights once data is loaded
+  // Auto-generate insights when data is ready and insights are empty
   useEffect(() => {
-    if (!loading && allRows.length > 0 && !insights && !insLoading) {
+    if (!loading && filtered.length > 0 && !insights && !insLoading) {
       generateInsights(false);
     }
-  }, [loading, allRows.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [loading, filtered.length, insights]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Parse insights into three cards
   const insightCards = useMemo(() => {
     if (!insights) return [];
     const blocks = insights.split(/\n\s*\n/).filter(b => b.trim().length > 0);
@@ -268,7 +319,7 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
         ))}
       </div>
 
-      {/* Publisher Trends — sortable table */}
+      {/* Publisher Trends — sortable table, filtered to current period */}
       {sortedTrends.length > 0 && (
         <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
           <div className="px-4 py-3 border-b border-zinc-700">
@@ -276,28 +327,19 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
               <span className="w-2 h-2 bg-amber-400 rounded-full" />
               Publisher Trends
             </h3>
-            <p className="text-xs text-zinc-500 mt-0.5">Publishers with 2+ sends — all-time data</p>
+            <p className="text-xs text-zinc-500 mt-0.5">Publishers with 2+ sends in selected period</p>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-xs" style={{ minWidth: '760px' }}>
               <thead>
                 <tr className="bg-zinc-800/50 border-b border-zinc-700 text-zinc-400 font-medium">
-                  <th
-                    onClick={() => handleTrendSort('publisher')}
-                    className="text-left px-4 py-2.5 cursor-pointer hover:text-zinc-200 select-none"
-                  >
+                  <th onClick={() => handleTrendSort('publisher')} className="text-left px-4 py-2.5 cursor-pointer hover:text-zinc-200 select-none">
                     Publisher {trendSortArrow('publisher')}
                   </th>
-                  <th
-                    onClick={() => handleTrendSort('sends')}
-                    className="text-right px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none"
-                  >
+                  <th onClick={() => handleTrendSort('sends')} className="text-right px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none">
                     Sends {trendSortArrow('sends')}
                   </th>
-                  <th
-                    onClick={() => handleTrendSort('avgRoas')}
-                    className="text-right px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none"
-                  >
+                  <th onClick={() => handleTrendSort('avgRoas')} className="text-right px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none">
                     Avg ROAS {trendSortArrow('avgRoas')}
                   </th>
                   <th className="text-center px-3 py-2.5">Trend</th>
@@ -307,7 +349,7 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
               </thead>
               <tbody className="divide-y divide-zinc-800">
                 {sortedTrends.map(p => {
-                  const roasCls = p.avgRoas >= 100 ? 'text-emerald-400' : p.avgRoas >= 50 ? 'text-amber-400' : 'text-red-400';
+                  const roasCls  = p.avgRoas >= 100 ? 'text-emerald-400' : p.avgRoas >= 50 ? 'text-amber-400' : 'text-red-400';
                   const trendCls = p.trend === '↑' ? 'text-emerald-400' : p.trend === '↓' ? 'text-red-400' : 'text-zinc-400';
                   return (
                     <tr key={p.publisher} className="hover:bg-zinc-800/40 transition-colors">
@@ -344,11 +386,11 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
               <span className="w-2 h-2 bg-violet-400 rounded-full" />
               Headline Patterns
             </h3>
-            <p className="text-xs text-zinc-500 mt-0.5">AI pattern recognition across all sends</p>
+            <p className="text-xs text-zinc-500 mt-0.5">AI pattern recognition across sends in selected period</p>
           </div>
           <button
             onClick={() => generateInsights(true)}
-            disabled={insLoading || allRows.length === 0}
+            disabled={insLoading || filtered.length === 0}
             className="text-xs px-3 py-1.5 bg-zinc-700 hover:bg-zinc-600 disabled:opacity-50 text-zinc-300 rounded-lg transition-colors"
           >
             {insLoading ? 'Generating…' : 'Refresh Insights'}
@@ -380,24 +422,31 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
               <span className="inline-block w-1 h-3.5 bg-violet-400 animate-pulse rounded-sm" />
             )}
           </div>
-        ) : allRows.length === 0 ? (
-          <p className="text-zinc-600 text-sm">No partnership data available.</p>
+        ) : filtered.length === 0 ? (
+          <p className="text-zinc-600 text-sm">No partnership data in this date range.</p>
         ) : null}
       </div>
 
       {/* Send Log */}
       <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
-        <div className="px-4 py-3 border-b border-zinc-700 flex items-center justify-between">
+        {/* Header + Publisher filter */}
+        <div className="px-4 py-3 border-b border-zinc-700 flex items-center justify-between gap-3 flex-wrap">
           <div>
             <h3 className="text-sm font-semibold text-white">Send Log</h3>
-            <p className="text-xs text-zinc-500 mt-0.5">{filtered.length} sends in selected period</p>
+            <p className="text-xs text-zinc-500 mt-0.5">{displayRows.length} sends{selectedPublisher !== 'all' ? ` · ${selectedPublisher}` : ' in selected period'}</p>
           </div>
-          <button
-            onClick={() => setSortDir(d => d === 'desc' ? 'asc' : 'desc')}
-            className="text-xs text-zinc-400 hover:text-zinc-200 transition-colors flex items-center gap-1"
-          >
-            Date {sortDir === 'desc' ? '↓' : '↑'}
-          </button>
+          {publishersInPeriod.length > 1 && (
+            <select
+              value={selectedPublisher}
+              onChange={e => setSelectedPublisher(e.target.value)}
+              className="bg-zinc-800 border border-zinc-600 rounded-lg px-2.5 py-1.5 text-xs text-zinc-300 focus:outline-none focus:border-cyan-400 cursor-pointer"
+            >
+              <option value="all">All Publishers</option>
+              {publishersInPeriod.map(p => (
+                <option key={p} value={p}>{p}</option>
+              ))}
+            </select>
+          )}
         </div>
 
         {/* Top scroll mirror */}
@@ -406,7 +455,7 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
         </div>
 
         <div ref={tableWrapRef} className="overflow-x-auto">
-          {filtered.length === 0 ? (
+          {displayRows.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16 text-zinc-500 gap-2">
               <p className="text-sm font-medium">No sends in this date range</p>
               <p className="text-xs">Try a wider date range</p>
@@ -419,9 +468,24 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
                   <th className="text-left px-3 py-2.5 w-36">Publisher</th>
                   <th className="text-left px-3 py-2.5 w-36">Placement</th>
                   <th className="text-left px-3 py-2.5">Headline</th>
-                  <th className="text-right px-3 py-2.5 w-24">Spend</th>
-                  <th className="text-right px-3 py-2.5 w-24">Funded $</th>
-                  <th className="text-right px-3 py-2.5 w-20">ROAS</th>
+                  <th
+                    onClick={() => handleLogSort('spend')}
+                    className="text-right px-3 py-2.5 w-24 cursor-pointer hover:text-zinc-200 select-none"
+                  >
+                    Spend {logSortArrow('spend')}
+                  </th>
+                  <th
+                    onClick={() => handleLogSort('funded')}
+                    className="text-right px-3 py-2.5 w-24 cursor-pointer hover:text-zinc-200 select-none"
+                  >
+                    Funded $ {logSortArrow('funded')}
+                  </th>
+                  <th
+                    onClick={() => handleLogSort('roas')}
+                    className="text-right px-3 py-2.5 w-20 cursor-pointer hover:text-zinc-200 select-none"
+                  >
+                    ROAS {logSortArrow('roas')}
+                  </th>
                   <th className="text-center px-3 py-2.5 w-16">Preview</th>
                 </tr>
               </thead>
@@ -445,12 +509,8 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
                       </td>
                       <td className="px-3 py-3 text-center">
                         {row.previewUrl ? (
-                          <a
-                            href={row.previewUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-xs px-2 py-1 bg-zinc-700 hover:bg-zinc-600 text-zinc-300 rounded transition-colors"
-                          >
+                          <a href={row.previewUrl} target="_blank" rel="noopener noreferrer"
+                            className="text-xs px-2 py-1 bg-zinc-700 hover:bg-zinc-600 text-zinc-300 rounded transition-colors">
                             View
                           </a>
                         ) : <span className="text-zinc-700">—</span>}
@@ -461,6 +521,11 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
               </tbody>
             </table>
           )}
+        </div>
+
+        {/* Bottom scroll mirror */}
+        <div ref={botScrollRef} className="overflow-x-auto overflow-y-hidden bg-zinc-800/30 border-t border-zinc-700/50" style={{ height: '10px' }}>
+          <div style={{ width: '1100px', height: '1px' }} />
         </div>
       </div>
 

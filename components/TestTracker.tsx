@@ -80,8 +80,8 @@ const COL_MIN_W: Record<string, number> = {
 const colDefW = (k: string) => COL_DEF_W[k] ?? 120;
 const colMinW = (k: string) => COL_MIN_W[k] ?? 80;
 
-const ADSET_COL_KEYS  = ['adSetName','funnel','format','spend','revenue','purchases','roas','cpa','ctr','status'] as const;
-const AD_COL_KEYS     = ['adName','adSetName','campaignName','spend','impressions','clicks','purchases','revenue','roas','ctr'] as const;
+const ADSET_COL_KEYS  = ['adSetName','funnel','format','spend','revenue','roas','cpa','ctr','status'] as const;
+const AD_COL_KEYS     = ['adName','adSetName','campaignName','spend','impressions','clicks','revenue','roas','ctr'] as const;
 
 export default function TestTracker({ data, thresholds, onThresholdsChange, onDataLoaded, accountId: selectedAccountId, dateRange: globalDateRange, customStart: globalCustomStart, customEnd: globalCustomEnd, fetchKey }: TestTrackerProps) {
   // ── Toolbar / fetch state ────────────────────────────────────────────────
@@ -758,7 +758,6 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                     <Th k="spend" label="Spend" center viewKey="ad" />
                     <Th k="impressions" label="Impr." center viewKey="ad" />
                     <Th k="clicks" label="Clicks" center viewKey="ad" />
-                    <Th k="purchases" label="Purch." center viewKey="ad" />
                     <Th k="revenue" label="Revenue" center viewKey="ad" />
                     <Th k="roas" label="ROAS" center viewKey="ad" />
                     <Th k="ctr" label="CTR" center viewKey="ad" />
@@ -782,7 +781,6 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                       <td className="px-3 py-3 text-center font-mono text-zinc-200">{formatCurrency(row.spend)}</td>
                       <td className="px-3 py-3 text-center text-zinc-300">{row.impressions.toLocaleString()}</td>
                       <td className="px-3 py-3 text-center text-zinc-300">{row.clicks.toLocaleString()}</td>
-                      <td className="px-3 py-3 text-center text-zinc-200">{row.purchases}</td>
                       <td className="px-3 py-3 text-center font-mono text-zinc-200">{formatCurrency(row.revenue)}</td>
                       <td className={`px-3 py-3 text-center font-mono font-semibold ${row.roas >= 1.5 ? 'text-green-400' : row.roas > 0 ? 'text-yellow-400' : 'text-zinc-500'}`}>{formatROAS(row.roas)}</td>
                       <td className="px-3 py-3 text-center text-zinc-300">{formatPercent(row.ctr)}</td>
@@ -810,7 +808,6 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                   <Th k="format" label="Format" center viewKey="adset" />
                   <Th k="spend" label="Spend" center viewKey="adset" />
                   <Th k="revenue" label="Revenue" center viewKey="adset" />
-                  <Th k="purchases" label="Purch." center viewKey="adset" />
                   <Th k="roas" label="ROAS" center viewKey="adset" />
                   <Th k="cpa" label="CPA" center viewKey="adset" />
                   <Th k="ctr" label="CTR" center viewKey="adset" />
@@ -838,7 +835,6 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                     </td>
                     <td className="px-3 py-3 text-center font-mono text-zinc-200">{formatCurrency(row.spend)}</td>
                     <td className="px-3 py-3 text-center font-mono text-zinc-200">{formatCurrency(row.revenue)}</td>
-                    <td className="px-3 py-3 text-center text-zinc-200">{row.purchases}</td>
                     <td className={`px-3 py-3 text-center font-mono font-semibold ${roasColor(row.roas, row.funnel, thresholds)}`}>{formatROAS(row.roas)}</td>
                     <td className={`px-3 py-3 text-center font-mono ${cpaColor(row.cpa, row.funnel, thresholds)}`}>{row.cpa > 0 ? formatCurrency(row.cpa) : '—'}</td>
                     <td className="px-3 py-3 text-center text-zinc-300">{formatPercent(row.ctr)}</td>

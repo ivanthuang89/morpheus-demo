@@ -31,6 +31,7 @@ const DATE_OPTIONS = [
   { label: 'Last 14d', value: 'last_14d' },
   { label: 'Last 30d', value: 'last_30d' },
   { label: 'MTD',      value: 'mtd'      },
+  { label: 'YTD',      value: 'ytd'      },
   { label: 'Custom…',  value: 'custom'   },
 ] as const;
 
@@ -41,6 +42,10 @@ function getDateLabel(range: string, start: string, end: string): string {
   if (range === 'mtd') {
     const t = new Date();
     return `${t.toLocaleString('default', { month: 'short' })} 1 – ${t.getDate()}`;
+  }
+  if (range === 'ytd') {
+    const t = new Date();
+    return `Jan 1 – ${t.toLocaleString('default', { month: 'short' })} ${t.getDate()}`;
   }
   if (range === 'custom' && start && end) {
     const fmt = (s: string) => {
@@ -229,6 +234,9 @@ export default function Home() {
     } else if (dateRange === 'mtd') {
       const first = new Date(today.getFullYear(), today.getMonth(), 1);
       rows = sheetsData.forecast.filter(r => { const d = parseD(r.date); return d && d >= first && d <= today; });
+    } else if (dateRange === 'ytd') {
+      const first = new Date(today.getFullYear(), 0, 1);
+      rows = sheetsData.forecast.filter(r => { const d = parseD(r.date); return d && d >= first && d <= today; });
     } else {
       const days = dateRange === 'last_7d' ? 7 : dateRange === 'last_14d' ? 14 : 30;
       const cutoff = new Date(today); cutoff.setDate(today.getDate() - days);
@@ -247,7 +255,8 @@ export default function Home() {
     const roasScore = Math.min(30, (actualRoas / 200) * 30);
     const spendDiff = targetSpend > 0 ? Math.abs((actualSpend - targetSpend) / targetSpend) * 100 : 100;
     const spendScore = spendDiff <= 10 ? 20 : spendDiff <= 25 ? 10 : 0;
-    return Math.min(100, Math.round(fundedScore + roasScore + spendScore));
+    const score = Math.min(100, Math.round(fundedScore + roasScore + spendScore));
+    return { score, fundedScore, roasScore, spendScore, actualFunded, targetFunded, actualRoas, actualSpend, targetSpend, spendDiff };
   }, [sheetsData, dateRange, customStart, customEnd]);
 
   return (
@@ -306,13 +315,49 @@ export default function Home() {
 
               {/* Deal Health Score */}
               {dealHealthScore !== null && (
-                <span className={`hidden sm:flex items-center gap-1 text-xs font-medium border rounded-lg px-2 py-1 ${
-                  dealHealthScore >= 80 ? 'text-green-300 bg-green-950/50 border-green-700' :
-                  dealHealthScore >= 50 ? 'text-amber-300 bg-amber-950/50 border-amber-700' :
-                  'text-red-300 bg-red-950/50 border-red-700'
-                }`}>
-                  Health: {dealHealthScore}
-                </span>
+                <div className="relative group hidden sm:flex">
+                  <span className={`flex items-center gap-1 text-xs font-medium border rounded-lg px-2 py-1 cursor-default ${
+                    dealHealthScore.score >= 80 ? 'text-green-300 bg-green-950/50 border-green-700' :
+                    dealHealthScore.score >= 50 ? 'text-amber-300 bg-amber-950/50 border-amber-700' :
+                    'text-red-300 bg-red-950/50 border-red-700'
+                  }`}>
+                    Health: {dealHealthScore.score}
+                  </span>
+                  <div className="absolute right-0 top-full mt-2 z-50 invisible group-hover:visible opacity-0 group-hover:opacity-100 transition-opacity duration-150 bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl p-3 min-w-[260px] text-xs pointer-events-none">
+                    <div className="text-zinc-200 font-semibold mb-2.5">Deal Health Score: {dealHealthScore.score}/100</div>
+                    <div className="space-y-2">
+                      <div>
+                        <div className="flex justify-between items-center">
+                          <span className="text-zinc-400">Funded $ vs Target</span>
+                          <span className="text-cyan-300 font-medium">{Math.round(dealHealthScore.fundedScore)}/50</span>
+                        </div>
+                        <div className="text-zinc-500 text-[10px] mt-0.5">${Math.round(dealHealthScore.actualFunded / 1000)}k of ${Math.round(dealHealthScore.targetFunded / 1000)}k target</div>
+                      </div>
+                      <div>
+                        <div className="flex justify-between items-center">
+                          <span className="text-zinc-400">Funded ROAS vs Benchmark</span>
+                          <span className="text-cyan-300 font-medium">{Math.round(dealHealthScore.roasScore)}/30</span>
+                        </div>
+                        <div className="text-zinc-500 text-[10px] mt-0.5">{Math.round(dealHealthScore.actualRoas)}% vs 200% benchmark</div>
+                      </div>
+                      <div>
+                        <div className="flex justify-between items-center">
+                          <span className="text-zinc-400">Spend Efficiency</span>
+                          <span className="text-cyan-300 font-medium">{dealHealthScore.spendScore}/20</span>
+                        </div>
+                        <div className="text-zinc-500 text-[10px] mt-0.5">
+                          {dealHealthScore.spendDiff <= 25
+                            ? `within ${Math.round(dealHealthScore.spendDiff)}% of target`
+                            : `${Math.round(dealHealthScore.spendDiff)}% from target`}
+                        </div>
+                      </div>
+                      <div className="border-t border-zinc-700 pt-2 flex justify-between items-center">
+                        <span className="text-zinc-300 font-medium">Total</span>
+                        <span className="text-zinc-100 font-semibold">{dealHealthScore.score}/100</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               )}
 
               {/* Key date countdown */}

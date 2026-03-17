@@ -33,6 +33,9 @@ function resolveRange(dateRange: string, customStart: string, customEnd: string)
   if (dateRange === 'mtd') {
     return { start: toISO(new Date(today.getFullYear(), today.getMonth(), 1)), end: toISO(today) };
   }
+  if (dateRange === 'ytd') {
+    return { start: toISO(new Date(today.getFullYear(), 0, 1)), end: toISO(today) };
+  }
   const days = dateRange === 'last_7d' ? 7 : dateRange === 'last_14d' ? 14 : 30;
   const cutoff = new Date(today); cutoff.setDate(today.getDate() - days);
   return { start: toISO(cutoff), end: toISO(today) };

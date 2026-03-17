@@ -34,6 +34,10 @@ function computeEffectiveDates(
     const d = new Date(today.getFullYear(), today.getMonth(), 1);
     return { effectiveStart: fmtISO(d), effectiveEnd: todayStr };
   }
+  if (dateRange === 'ytd') {
+    const d = new Date(today.getFullYear(), 0, 1);
+    return { effectiveStart: fmtISO(d), effectiveEnd: todayStr };
+  }
   // Default and last_30d
   const d = new Date(today); d.setDate(d.getDate() - 30);
   return { effectiveStart: fmtISO(d), effectiveEnd: todayStr };

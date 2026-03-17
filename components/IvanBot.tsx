@@ -96,7 +96,7 @@ Formatting rules you must follow without exception: Zero asterisks anywhere — 
 
 CRITICAL DATA INSTRUCTION: When a user asks about a specific time period like 'February' or 'last month', you must sum data from the TOTALS columns (the first group of columns in the Daily tab data: Spend, Total Traffic, Starts, TOFU, TOFU $, Funded, Funded $). These Totals columns already aggregate ALL channels including Partnerships, Email, Flows, SMS, Referral, and Homepage. Do NOT try to sum individual channel columns separately — use the Totals. For February 2025, the correct totals are approximately $317k spend and $723k funded dollars across 287 funded investors.`,
     prompts: [
-      'Generate a client-facing performance report for this account.',
+      'Generate a client performance report for the current date range.',
       'How is Facebook Prospecting trending this week vs last week?',
       'Which channel has the best Cost per Funded this month?',
       'Are we ahead or behind snapshot on funded dollars?',
@@ -681,16 +681,23 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
 
                 {rows.length > 0 && (
                   <div className="flex flex-wrap gap-2 justify-center max-w-lg">
-                    {agent.prompts.map(p => (
-                      <button
-                        key={p}
-                        onClick={() => sendMessage(p)}
-                        disabled={streaming}
-                        className="text-xs bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 hover:border-zinc-600 text-zinc-300 px-3 py-1.5 rounded-full transition-colors"
-                      >
-                        {p}
-                      </button>
-                    ))}
+                    {agent.prompts.map(p => {
+                      const isReport = p === 'Generate a client performance report for the current date range.';
+                      return (
+                        <button
+                          key={p}
+                          onClick={() => sendMessage(p)}
+                          disabled={streaming}
+                          className={`text-xs px-3 py-1.5 rounded-full transition-colors ${
+                            isReport
+                              ? 'bg-zinc-800 hover:bg-cyan-950/60 border border-cyan-700 hover:border-cyan-500 text-cyan-300 hover:text-cyan-200'
+                              : 'bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 hover:border-zinc-600 text-zinc-300'
+                          }`}
+                        >
+                          {isReport ? '📋 Generate Report' : p}
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
               </div>

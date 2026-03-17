@@ -250,7 +250,7 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
     setInsights('');
 
     const dataStr = filtered.map(r =>
-      `Publisher: ${r.publisher} | Headline: "${r.headline}" | ROAS: ${r.roas.toFixed(0)}% | Spend: $${Math.round(r.spend)} | Funded $: $${Math.round(r.fundedDollars)}`
+      `Publisher: ${r.publisher} | Headline: "${r.headline}" | ROAS: ${r.roas.toFixed(0)}% | Spend: $${Math.round(r.spend).toLocaleString('en-US')} | Funded $: $${Math.round(r.fundedDollars).toLocaleString('en-US')}`
     ).join('\n');
 
     try {
@@ -261,7 +261,15 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
         body: JSON.stringify({
           adSets: [],
           thresholds: {},
-          systemPromptOverride: 'You are a performance analyst reviewing newsletter partnership results. Analyze the data provided and identify 3 headline patterns that correlate with strong ROAS (above 100%) vs weak ROAS (below 50%). Focus on themes, angles, urgency, specificity, and framing. Be specific — reference actual headlines from the data. Format your response as exactly three insights, each with: "Pattern: [pattern name]", "Finding: [what worked or didn\'t]", "Example: [actual headline]". Separate each insight with a blank line. CRITICAL: Do not use any markdown, hashtags, or headers. Start your response directly with the first pattern. No preamble, no title, no section headers.',
+          systemPromptOverride: `Analyze these newsletter partnership results and identify 3 distinct headline patterns that explain performance differences. Each pattern must be different — do not repeat the same theme, publisher, or angle across cards. Focus on what makes headlines work or fail: specificity, urgency, curiosity, celebrity/authority, dollar figures, future vs present framing, question vs statement format.
+
+Return exactly 3 patterns in this format for each:
+Pattern: [one sentence describing the pattern]
+What it means: [one sentence on why it works or doesn't]
+Example: [one actual headline from the data]
+ROAS: [the ROAS of that example]
+
+Rules: No markdown. No hashtags. No preamble. Each pattern must reference a different headline. Patterns must be actionable — a media buyer should be able to use them to brief a future placement.`,
           messages: [{ role: 'user', content: dataStr }],
         }),
       });
@@ -294,9 +302,12 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
     return blocks.slice(0, 3).map(block => {
       const lines = block.trim().split('\n').map(l => l.trim()).filter(Boolean);
       const pattern = lines.find(l => /^pattern:/i.test(l))?.replace(/^pattern:\s*/i, '') ?? lines[0] ?? '';
-      const finding = lines.find(l => /^finding:/i.test(l))?.replace(/^finding:\s*/i, '') ?? lines[1] ?? '';
+      const meaning = lines.find(l => /^what it means:/i.test(l))?.replace(/^what it means:\s*/i, '')
+                   ?? lines.find(l => /^finding:/i.test(l))?.replace(/^finding:\s*/i, '')
+                   ?? lines[1] ?? '';
       const example = lines.find(l => /^example:/i.test(l))?.replace(/^example:\s*/i, '') ?? lines[2] ?? '';
-      return { pattern, finding, example };
+      const roas    = lines.find(l => /^roas:/i.test(l))?.replace(/^roas:\s*/i, '') ?? '';
+      return { pattern, meaning, example, roas };
     }).filter(c => c.pattern);
   }, [insights]);
 
@@ -430,9 +441,12 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
             {insightCards.map((card, i) => (
               <div key={i} className="bg-zinc-800/60 border border-zinc-700 rounded-xl p-4 space-y-2">
                 <div className="text-xs font-semibold text-violet-300">{card.pattern}</div>
-                {card.finding && <p className="text-xs text-zinc-300 leading-relaxed">{card.finding}</p>}
+                {card.meaning && <p className="text-xs text-zinc-300 leading-relaxed">{card.meaning}</p>}
                 {card.example && (
                   <p className="text-xs text-zinc-500 italic border-l-2 border-zinc-600 pl-2 leading-relaxed">&quot;{card.example}&quot;</p>
+                )}
+                {card.roas && (
+                  <div className="text-[11px] font-medium text-cyan-400">{card.roas} ROAS</div>
                 )}
               </div>
             ))}

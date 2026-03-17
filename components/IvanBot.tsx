@@ -134,6 +134,21 @@ function AgentAvatar({
   );
 }
 
+// ─── Typing indicator ─────────────────────────────────────────────────────────
+
+function TypingIndicator({ agent }: { agent: Agent }) {
+  return (
+    <div className="flex gap-3 justify-start">
+      <AgentAvatar agent={agent} size="sm" />
+      <div className="bg-zinc-800 rounded-2xl rounded-tl-sm px-4 py-3 flex items-center gap-1.5">
+        <span className="w-1.5 h-1.5 bg-cyan-400 rounded-full animate-bounce [animation-delay:0ms]" />
+        <span className="w-1.5 h-1.5 bg-cyan-400 rounded-full animate-bounce [animation-delay:150ms]" />
+        <span className="w-1.5 h-1.5 bg-cyan-400 rounded-full animate-bounce [animation-delay:300ms]" />
+      </div>
+    </div>
+  );
+}
+
 // ─── Message bubble ────────────────────────────────────────────────────────────
 
 function MessageBubble({
@@ -150,11 +165,20 @@ function MessageBubble({
   saved?: boolean;
 }) {
   const isUser = message.role === 'user';
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = () => {
+    navigator.clipboard.writeText(message.content).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    });
+  };
+
   return (
     <div className={`flex gap-3 ${isUser ? 'justify-end' : 'justify-start'}`}>
       {!isUser && <AgentAvatar agent={agent} size="sm" />}
       <div className="flex flex-col gap-1 max-w-[80%]">
-        <div className={`rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+        <div className={`relative group/bubble rounded-2xl px-4 py-3 text-sm leading-relaxed ${
           isUser
             ? 'bg-blue-600 text-white rounded-tr-sm'
             : 'bg-zinc-800 text-zinc-200 rounded-tl-sm'
@@ -166,6 +190,24 @@ function MessageBubble({
           )}
           {streaming && (
             <span className="inline-block w-1.5 h-4 bg-zinc-400 ml-0.5 animate-pulse rounded-sm align-text-bottom" />
+          )}
+          {/* Copy button — visible on bubble hover for assistant messages */}
+          {!isUser && !streaming && message.content && (
+            <button
+              onClick={handleCopy}
+              className="absolute top-2 right-2 opacity-0 group-hover/bubble:opacity-100 transition-opacity duration-150 p-0.5 rounded text-zinc-500 hover:text-zinc-300"
+              title={copied ? 'Copied!' : 'Copy'}
+            >
+              {copied ? (
+                <svg className="w-3.5 h-3.5 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                </svg>
+              ) : (
+                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                </svg>
+              )}
+            </button>
           )}
         </div>
         {!isUser && !streaming && message.content && onSave && (
@@ -234,7 +276,8 @@ function clearChat(accountId: string | undefined, agentId: AgentId): void {
 // ─── Chat log preservation helpers ───────────────────────────────────────────
 
 interface ChatLog {
-  ts: string;   // ISO timestamp
+  ts: string;       // ISO timestamp
+  title?: string;   // AI-generated conversation title
   msgs: Message[];
 }
 
@@ -251,11 +294,19 @@ function loadChatLogs(accountId: string | undefined, agentId: AgentId): ChatLog[
   }
 }
 
-function saveChatLog(accountId: string | undefined, agentId: AgentId, msgs: Message[]): void {
+function saveChatLogWithTitle(accountId: string | undefined, agentId: AgentId, msgs: Message[], title?: string): void {
   if (typeof window === 'undefined' || msgs.length === 0) return;
   const existing = loadChatLogs(accountId, agentId);
-  const updated = [{ ts: new Date().toISOString(), msgs }, ...existing].slice(0, 3);
+  const updated = [{ ts: new Date().toISOString(), title, msgs }, ...existing].slice(0, 3);
   localStorage.setItem(chatLogKey(accountId, agentId), JSON.stringify(updated));
+}
+
+function deleteChatLog(accountId: string | undefined, agentId: AgentId, idx: number): ChatLog[] {
+  if (typeof window === 'undefined') return [];
+  const existing = loadChatLogs(accountId, agentId);
+  const updated = existing.filter((_, i) => i !== idx);
+  localStorage.setItem(chatLogKey(accountId, agentId), JSON.stringify(updated));
+  return updated;
 }
 
 // ─── Main component ───────────────────────────────────────────────────────────
@@ -272,9 +323,11 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
   const [chatLogs, setChatLogs] = useState<ChatLog[]>(() => loadChatLogs(data.accountId, 'vad'));
   const [showLogsDropdown, setShowLogsDropdown] = useState(false);
   const [viewingLog, setViewingLog] = useState<ChatLog | null>(null);
+  const [followUps, setFollowUps] = useState<string[]>([]);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const followUpAbortRef = useRef<AbortController | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const resetToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const logsDropdownRef = useRef<HTMLDivElement>(null);
@@ -347,6 +400,40 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
     toastTimer.current = setTimeout(() => setToast(false), 2500);
   };
 
+  const generateFollowUps = useCallback(async (lastResponse: string) => {
+    if (followUpAbortRef.current) followUpAbortRef.current.abort();
+    followUpAbortRef.current = new AbortController();
+    try {
+      const res = await fetch('/api/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: followUpAbortRef.current.signal,
+        body: JSON.stringify({
+          adSets: [],
+          thresholds: {},
+          systemPromptOverride: 'Return ONLY a JSON array of 3 short follow-up question strings, max 8 words each. No explanation, no preamble. Just the array, like: ["Question one?","Question two?","Question three?"]',
+          messages: [{ role: 'user', content: `Suggest 3 follow-up questions a media buyer might ask based on this response:\n\n${lastResponse.slice(0, 600)}` }],
+        }),
+      });
+      const reader = res.body?.getReader();
+      if (!reader) return;
+      const dec = new TextDecoder();
+      let acc = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        acc += dec.decode(value, { stream: true });
+      }
+      const match = acc.match(/\[[\s\S]*?\]/);
+      if (match) {
+        const parsed = JSON.parse(match[0]);
+        if (Array.isArray(parsed)) setFollowUps(parsed.filter((s: unknown) => typeof s === 'string').slice(0, 3));
+      }
+    } catch {
+      // ignore — follow-up chips are non-critical
+    }
+  }, []);
+
   const sendMessage = useCallback(async (text: string) => {
     console.log('[sendMessage] rows:', rows.length, 'text:', text.trim());
     if (!text.trim() || streaming) return;
@@ -357,6 +444,7 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
     setMessages(nextMessages);
     setInput('');
     setError('');
+    setFollowUps([]);
     setStreaming(true);
 
     setMessages(prev => [...prev, { role: 'assistant', content: '' }]);
@@ -406,6 +494,8 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
           return updated;
         });
       }
+      // Generate contextual follow-up chips after full response
+      if (accumulated) generateFollowUps(accumulated).catch(() => {});
     } catch (err) {
       if ((err as Error).name === 'AbortError') return;
       setError(err instanceof Error ? err.message : 'Something went wrong');
@@ -417,7 +507,7 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
     } finally {
       setStreaming(false);
     }
-  }, [messages, rows, thresholds, streaming, agent, data.accountId]);
+  }, [messages, rows, thresholds, streaming, agent, data.accountId, generateFollowUps]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -427,20 +517,61 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
   };
 
   const handleResetChat = useCallback(() => {
-    if (messages.length > 0) {
-      saveChatLog(data.accountId, activeAgentId, messages);
-      setChatLogs(loadChatLogs(data.accountId, activeAgentId));
-    }
+    const msgsToSave = [...messages];
     abortRef.current?.abort();
+    if (followUpAbortRef.current) followUpAbortRef.current.abort();
     setMessages([]);
     setSavedIds(new Set());
     setError('');
     setStreaming(false);
+    setFollowUps([]);
     clearChat(data.accountId, activeAgentId);
     setShowLogsDropdown(false);
     if (resetToastTimer.current) clearTimeout(resetToastTimer.current);
     setShowResetToast(true);
     resetToastTimer.current = setTimeout(() => setShowResetToast(false), 2000);
+
+    if (msgsToSave.length > 0) {
+      // Save immediately without title, then update async once title arrives
+      saveChatLogWithTitle(data.accountId, activeAgentId, msgsToSave, undefined);
+      setChatLogs(loadChatLogs(data.accountId, activeAgentId));
+      const firstUserMsg = msgsToSave.find(m => m.role === 'user')?.content ?? '';
+      if (firstUserMsg) {
+        (async () => {
+          try {
+            const res = await fetch('/api/analyze', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                adSets: [],
+                thresholds: {},
+                systemPromptOverride: 'Return ONLY a short conversation title of 4-6 words, no punctuation, no preamble. Just the title words.',
+                messages: [{ role: 'user', content: `Summarize this conversation topic in 4-6 words: "${firstUserMsg.slice(0, 200)}"` }],
+              }),
+            });
+            const reader = res.body?.getReader();
+            if (!reader) return;
+            const dec = new TextDecoder();
+            let acc = '';
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              acc += dec.decode(value, { stream: true });
+            }
+            const title = acc.trim().replace(/^["'`.,]+|["'`.,]+$/g, '').trim();
+            if (title) {
+              const key = chatLogKey(data.accountId, activeAgentId);
+              const logs = loadChatLogs(data.accountId, activeAgentId);
+              if (logs.length > 0) {
+                logs[0].title = title;
+                localStorage.setItem(key, JSON.stringify(logs));
+                setChatLogs([...logs]);
+              }
+            }
+          } catch { /* fall back to timestamp */ }
+        })();
+      }
+    }
   }, [activeAgentId, data.accountId, messages]);
 
   const isEmpty = messages.length === 0;
@@ -543,20 +674,42 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
               </div>
             )}
 
-            {messages.map((msg, i) => (
-              <MessageBubble
-                key={i}
-                message={msg}
-                agent={agent}
-                streaming={streaming && i === messages.length - 1 && msg.role === 'assistant'}
-                onSave={msg.role === 'assistant' && data.accountId ? () => saveLearning(msg.content, i) : undefined}
-                saved={savedIds.has(i)}
-              />
-            ))}
+            {messages.map((msg, i) => {
+              // Replace empty streaming assistant bubble with typing indicator
+              if (streaming && i === messages.length - 1 && msg.role === 'assistant' && msg.content === '') {
+                return <TypingIndicator key={i} agent={agent} />;
+              }
+              return (
+                <MessageBubble
+                  key={i}
+                  message={msg}
+                  agent={agent}
+                  streaming={streaming && i === messages.length - 1 && msg.role === 'assistant'}
+                  onSave={msg.role === 'assistant' && data.accountId ? () => saveLearning(msg.content, i) : undefined}
+                  saved={savedIds.has(i)}
+                />
+              );
+            })}
 
             {error && (
               <div className="bg-red-950 border border-red-700 rounded-xl px-4 py-3 text-red-300 text-sm">
                 {error}
+              </div>
+            )}
+
+            {/* Follow-up suggestion chips */}
+            {followUps.length > 0 && !streaming && (
+              <div className="flex flex-wrap gap-2 pt-1">
+                {followUps.map((q, i) => (
+                  <button
+                    key={i}
+                    onClick={() => sendMessage(q)}
+                    disabled={streaming}
+                    className="text-xs bg-zinc-800/80 hover:bg-zinc-700 border border-zinc-700 hover:border-cyan-700 text-zinc-400 hover:text-cyan-300 px-3 py-1.5 rounded-full transition-colors text-left"
+                  >
+                    {q}
+                  </button>
+                ))}
               </div>
             )}
 
@@ -636,20 +789,35 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
                   View previous conversations ({chatLogs.length})
                 </button>
                 {showLogsDropdown && (
-                  <div className="absolute bottom-full left-0 mb-1 bg-zinc-900 border border-zinc-700 rounded-xl shadow-xl z-30 min-w-[240px] overflow-hidden">
+                  <div className="absolute bottom-full left-0 mb-1 bg-zinc-900 border border-zinc-700 rounded-xl shadow-xl z-30 min-w-[260px] overflow-hidden">
                     {chatLogs.map((log, i) => (
-                      <button
-                        key={i}
-                        onClick={() => { setViewingLog(log); setShowLogsDropdown(false); }}
-                        className="w-full text-left px-3 py-2.5 hover:bg-zinc-800 transition-colors border-b border-zinc-800 last:border-0"
-                      >
-                        <p className="text-xs text-zinc-300 font-medium">
-                          {new Date(log.ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
-                        </p>
-                        <p className="text-[11px] text-zinc-500 mt-0.5 truncate">
-                          {log.msgs[0]?.content?.slice(0, 60) ?? 'Empty conversation'}
-                        </p>
-                      </button>
+                      <div key={i} className="flex items-center border-b border-zinc-800 last:border-0 group/logentry">
+                        <button
+                          onClick={() => { setViewingLog(log); setShowLogsDropdown(false); }}
+                          className="flex-1 text-left px-3 py-2.5 hover:bg-zinc-800 transition-colors min-w-0"
+                        >
+                          <p className="text-xs text-zinc-300 font-medium truncate">
+                            {log.title ?? new Date(log.ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                          </p>
+                          <p className="text-[11px] text-zinc-500 mt-0.5 truncate">
+                            {log.msgs[0]?.content?.slice(0, 55) ?? 'Empty conversation'}
+                          </p>
+                        </button>
+                        <button
+                          onClick={e => {
+                            e.stopPropagation();
+                            const updated = deleteChatLog(data.accountId, activeAgentId, i);
+                            setChatLogs(updated);
+                            if (updated.length === 0) setShowLogsDropdown(false);
+                          }}
+                          className="shrink-0 w-8 h-full flex items-center justify-center text-zinc-600 hover:text-red-400 opacity-0 group-hover/logentry:opacity-100 transition-all pr-2"
+                          title="Delete"
+                        >
+                          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                          </svg>
+                        </button>
+                      </div>
                     ))}
                   </div>
                 )}

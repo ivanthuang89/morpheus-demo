@@ -305,11 +305,23 @@ function buildMatchContext(rows: DisRow[], stage?: string): string {
 
 // ── JSON parser ───────────────────────────────────────────────────────────────
 
-function parseJSONArray<T>(acc: string): T[] | null {
-  try { const d = JSON.parse(acc.trim()); if (Array.isArray(d)) return d as T[]; } catch { /* fall through */ }
-  const match = acc.match(/\[[\s\S]*\]/);
-  if (match) { try { const d = JSON.parse(match[0]); if (Array.isArray(d)) return d as T[]; } catch { /* fail */ } }
-  return null;
+function parseJSONArray<T>(raw: string): { data: T[] | null; error: string | null } {
+  // Strip markdown fences and trim
+  const clean = raw.replace(/```json/g, '').replace(/```/g, '').trim();
+  // Try direct parse first
+  try { const d = JSON.parse(clean); if (Array.isArray(d)) return { data: d as T[], error: null }; } catch { /* fall through */ }
+  // Extract [ ... ] substring
+  const start = clean.indexOf('[');
+  const end = clean.lastIndexOf(']');
+  if (start !== -1 && end !== -1 && end > start) {
+    try {
+      const d = JSON.parse(clean.substring(start, end + 1));
+      if (Array.isArray(d)) return { data: d as T[], error: null };
+    } catch (e) {
+      return { data: null, error: `JSON parse failed: ${(e as Error).message}\n\nRaw response:\n${raw.slice(0, 500)}` };
+    }
+  }
+  return { data: null, error: `No JSON array found in response:\n${raw.slice(0, 500)}` };
 }
 
 // ── Stream helper ─────────────────────────────────────────────────────────────
@@ -732,12 +744,13 @@ function IssuerMatchView({
 
       const context = buildMatchContext(rows, campaignStage);
       const acc = await streamAnalyze(
-        `You are a newsletter partnerships expert. You have historical performance data below. Return ONLY valid JSON, no other text.\n\n${context}`,
-        `Based on historical newsletter partnership data from 2021-2024, recommend the top 10 publishers for ${issuerName} in ${campaignStage} campaign stage. Only include publishers that have at least one historical send in the ${campaignStage} stage. For each publisher, provide: predicted ROAS based on ${campaignStage} performance, number of ${campaignStage} sends, best performing placement type, and one sentence explaining why this publisher fits. Rank by predicted ROAS. Return as JSON array with these exact fields: publisher (string), predictedRoas (number, e.g. 350 means 350%), relevantSends (number), bestPlacement (string), reasoning (string).`,
+        `You are a newsletter partnerships expert. You have historical performance data below. Return ONLY a valid JSON array. No markdown, no backticks, no explanation, no preamble. Start your response with [ and end with ].\n\n${context}`,
+        `Based on historical newsletter partnership data from 2021-2024, recommend the top 10 publishers for ${issuerName} in ${campaignStage} campaign stage. Only include publishers that have at least one historical send in the ${campaignStage} stage. Rank by predicted ROAS. Return ONLY a valid JSON array with these exact fields: publisher (string), predictedRoas (number, e.g. 350 means 350%), relevantSends (number), bestPlacement (string), reasoning (string). Example: [{"publisher":"Morning Brew","predictedRoas":185,"relevantSends":12,"bestPlacement":"Daily Primary","reasoning":"Strong performer for tech clients"}]`,
         abortRef.current.signal,
         () => {},
       );
-      const parsed = parseJSONArray<IssuerMatchResult>(acc);
+      console.log('[Issuer Match] raw API response:', acc);
+      const { data: parsed, error: parseError } = parseJSONArray<IssuerMatchResult>(acc);
       if (parsed && parsed.length > 0) {
         // Override AI's relevantSends with our computed stage-filtered counts,
         // and exclude any publisher with zero stage-filtered sends
@@ -747,7 +760,7 @@ function IssuerMatchView({
         setResults(scoreIssuerResults(enriched.slice(0, 10)));
         setStageMatchedCount(pubStageStats.size);
       } else {
-        setError('Could not parse recommendations. Try again.');
+        setError(parseError ?? 'Could not parse recommendations. Try again.');
       }
     } catch (err) {
       if ((err as Error).name !== 'AbortError') setError('Request failed. Try again.');
@@ -935,14 +948,15 @@ function PublisherMatchView({
 
       const context = buildPublisherContext(contextRows, matchPublisher);
       const acc = await streamAnalyze(
-        `You are a newsletter partnerships expert. You have historical performance data below. Return ONLY valid JSON, no other text.\n\n${context}`,
-        `Based on historical newsletter partnership data from 2021-2024, which issuers/clients would be the best fit for ${matchPublisher}?${dowNote} Consider historical ROAS by client, campaign stage performance, and publisher audience fit. Return top 5 recommended issuers as JSON array with these exact fields: client (string), predictedRoas (number, e.g. 350 means 350%), historicalSends (number), campaignStageNote (string, e.g. "typically in urgency period in Q1"), reasoning (string, one sentence).`,
+        `You are a newsletter partnerships expert. You have historical performance data below. Return ONLY a valid JSON array. No markdown, no backticks, no explanation, no preamble. Start your response with [ and end with ].\n\n${context}`,
+        `Based on historical newsletter partnership data from 2021-2024, which issuers/clients would be the best fit for ${matchPublisher}?${dowNote} Consider historical ROAS by client, campaign stage performance, and publisher audience fit. Return ONLY a valid JSON array (top 5) with these exact fields: client (string), predictedRoas (number, e.g. 350 means 350%), historicalSends (number), campaignStageNote (string, e.g. "typically in urgency period in Q1"), reasoning (string, one sentence). Example: [{"client":"Acme Inc","predictedRoas":200,"historicalSends":8,"campaignStageNote":"strong in Evergreen","reasoning":"Consistent performer"}]`,
         abortRef.current.signal,
         () => {},
       );
-      const parsed = parseJSONArray<PublisherMatchResult>(acc);
+      console.log('[Publisher Match] raw API response:', acc);
+      const { data: parsed, error: parseError } = parseJSONArray<PublisherMatchResult>(acc);
       if (parsed && parsed.length > 0) setResults(scorePublisherResults(parsed.slice(0, 5)));
-      else setError('Could not parse recommendations. Try again.');
+      else setError(parseError ?? 'Could not parse recommendations. Try again.');
     } catch (err) {
       if ((err as Error).name !== 'AbortError') setError('Request failed. Try again.');
     } finally { setLoading(false); }

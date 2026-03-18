@@ -12,7 +12,6 @@ import TestTracker from '@/components/TestTracker';
 import IvanBot from '@/components/IvanBot';
 import ClientHub from '@/components/ClientHub';
 import PacingTab from '@/components/PacingTab';
-import AlertPanel from '@/components/AlertPanel';
 import SnapshotTab, { type SnapshotSavedState } from '@/components/SnapshotTab';
 import PartnershipsTab from '@/components/PartnershipsTab';
 import DISTab, { type DISView } from '@/components/DISTab';
@@ -328,17 +327,23 @@ export default function Home() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
           <div className="flex items-center h-14 gap-6">
 
-            {/* Left: Logo + mode switcher */}
+            {/* Left: Logo */}
             <div className="flex items-center gap-2.5 shrink-0">
               <Image src="/logo.png" alt="morpheus" width={28} height={28} className="rounded-lg" />
               <span className="text-white text-base tracking-tight" style={{ fontFamily: "'Graduate', serif" }}>morpheus</span>
-              {/* Mode switcher pill */}
-              <div className="flex items-center gap-0.5 bg-zinc-900 border border-zinc-800 rounded-lg p-0.5 ml-1">
+            </div>
+
+            {/* Mode switcher — visually separated from logo and tabs */}
+            <div className="flex items-center shrink-0 self-stretch">
+              <div className="w-px bg-zinc-800 self-stretch mx-2" />
+              <div className="flex items-center gap-1 bg-zinc-900 border border-zinc-700 rounded-xl p-1">
                 <button
                   onClick={() => setNavMode('morpheus')}
                   onMouseDown={e => e.preventDefault()}
-                  className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors ${
-                    navMode === 'morpheus' ? 'bg-zinc-700 text-white' : 'text-zinc-500 hover:text-zinc-300'
+                  className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all ${
+                    navMode === 'morpheus'
+                      ? 'bg-zinc-600 text-white shadow-sm'
+                      : 'text-zinc-500 hover:text-zinc-300'
                   }`}
                 >
                   morpheus
@@ -346,13 +351,16 @@ export default function Home() {
                 <button
                   onClick={() => setNavMode('dis')}
                   onMouseDown={e => e.preventDefault()}
-                  className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors ${
-                    navMode === 'dis' ? 'bg-amber-900/60 text-amber-300 border border-amber-800' : 'text-zinc-500 hover:text-zinc-300'
+                  className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all ${
+                    navMode === 'dis'
+                      ? 'bg-teal-700 text-white shadow-sm'
+                      : 'text-zinc-500 hover:text-zinc-300'
                   }`}
                 >
                   DIS
                 </button>
               </div>
+              <div className="w-px bg-zinc-800 self-stretch mx-2" />
             </div>
 
             {/* Center: Tabs — morpheus or DIS */}
@@ -381,7 +389,7 @@ export default function Home() {
                       onMouseDown={e => e.preventDefault()}
                       className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
                         disView === tab.id
-                          ? 'text-amber-300 bg-amber-950/40'
+                          ? 'text-white bg-zinc-800'
                           : 'text-zinc-500 hover:text-zinc-300'
                       }`}
                     >
@@ -479,15 +487,6 @@ export default function Home() {
                   {/* Key date countdown */}
                   <KeyDateCountdown accountId={selectedAccountId} />
 
-                  {/* Alert bell */}
-                  <AlertPanel
-                    sheetsData={sheetsData}
-                    accountId={appData.accountId}
-                    accountName={appData.accountName}
-                    dateRange={dateRange}
-                    customStart={customStart}
-                    customEnd={customEnd}
-                  />
                 </>
               )}
             </div>

@@ -781,6 +781,14 @@ function IssuerMatchView({
 
 // ── Publisher Match view ──────────────────────────────────────────────────────
 
+function buildDowTable(rows: DisRow[]): { day: string; sends: number; roas: number }[] {
+  return DOW_ORDER.map(day => {
+    const dr = rows.filter(r => r.dayOfWeek === day && r.spend > 0);
+    const spend = dr.reduce((s, r) => s + r.spend, 0);
+    return { day, sends: dr.length, roas: spend > 0 ? (dr.reduce((s, r) => s + r.fundedDollars, 0) / spend) * 100 : 0 };
+  });
+}
+
 function PublisherMatchView({
   rows, publishers,
 }: {
@@ -791,20 +799,56 @@ function PublisherMatchView({
   const [results, setResults] = useState<ScoredPublisherResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [dowMeta, setDowMeta] = useState<{ selectedDay: string; usedDow: boolean; dowSends: number } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+
+  // DOW performance table for selected publisher
+  const dowTable = useMemo(() => {
+    if (!matchPublisher) return null;
+    const pubRows = rows.filter(r => r.publisher === matchPublisher && r.spend > 0);
+    if (pubRows.length === 0) return null;
+    return buildDowTable(pubRows);
+  }, [rows, matchPublisher]);
+
+  // Formatted date label
+  const dateLabel = useMemo(() => {
+    if (!matchDate) return null;
+    const d = new Date(matchDate + 'T00:00:00');
+    const day = d.toLocaleDateString('en-US', { weekday: 'long' });
+    const formatted = d.toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
+    return { day, formatted };
+  }, [matchDate]);
 
   const handleFind = async () => {
     if (!matchPublisher.trim()) return;
     if (abortRef.current) abortRef.current.abort();
     abortRef.current = new AbortController();
-    setLoading(true); setResults([]); setError('');
+    setLoading(true); setResults([]); setError(''); setDowMeta(null);
     try {
       const pubRows = rows.filter(r => r.publisher === matchPublisher);
-      const context = buildPublisherContext(pubRows, matchPublisher);
-      const dateNote = matchDate ? ` on or around ${matchDate}` : '';
+
+      let contextRows = pubRows;
+      let dowNote = '';
+      let selectedDay = '';
+      let usedDow = false;
+
+      if (matchDate && dateLabel) {
+        selectedDay = dateLabel.day;
+        const dowRows = pubRows.filter(r => r.dayOfWeek === selectedDay);
+        if (dowRows.length >= 3) {
+          contextRows = dowRows;
+          usedDow = true;
+          dowNote = ` The send date is ${dateLabel.formatted} (a ${selectedDay}). Performance data is filtered to historical ${selectedDay} sends only — day of week is the best available proxy for future date performance.`;
+        } else {
+          dowNote = ` The send date is ${dateLabel.formatted} (a ${selectedDay}). Only ${dowRows.length} historical ${selectedDay} sends exist for this publisher — showing overall average (limited day-of-week data).`;
+        }
+        setDowMeta({ selectedDay, usedDow, dowSends: pubRows.filter(r => r.dayOfWeek === selectedDay).length });
+      }
+
+      const context = buildPublisherContext(contextRows, matchPublisher);
       const acc = await streamAnalyze(
         `You are a newsletter partnerships expert. You have historical performance data below. Return ONLY valid JSON, no other text.\n\n${context}`,
-        `Based on historical newsletter partnership data from 2021-2024, which issuers/clients would be the best fit for ${matchPublisher}${dateNote}? Consider historical ROAS by client, campaign stage performance, and publisher audience fit. Return top 5 recommended issuers as JSON array with these exact fields: client (string), predictedRoas (number, e.g. 350 means 350%), historicalSends (number), campaignStageNote (string, e.g. "typically in urgency period in Q1"), reasoning (string, one sentence).`,
+        `Based on historical newsletter partnership data from 2021-2024, which issuers/clients would be the best fit for ${matchPublisher}?${dowNote} Consider historical ROAS by client, campaign stage performance, and publisher audience fit. Return top 5 recommended issuers as JSON array with these exact fields: client (string), predictedRoas (number, e.g. 350 means 350%), historicalSends (number), campaignStageNote (string, e.g. "typically in urgency period in Q1"), reasoning (string, one sentence).`,
         abortRef.current.signal,
         () => {},
       );
@@ -816,30 +860,41 @@ function PublisherMatchView({
     } finally { setLoading(false); }
   };
 
+  const dowMaxRoas = dowTable ? Math.max(...dowTable.map(d => d.roas), 1) : 1;
+
   return (
     <div className="space-y-4">
       <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-5">
         <h3 className="text-sm font-semibold text-white mb-1">Find Best Issuers for a Publisher</h3>
-        <p className="text-xs text-zinc-500 mb-4">Select a publisher and optional date to get AI-ranked issuer recommendations. Scores are weighted by send volume confidence.</p>
+        <p className="text-xs text-zinc-500 mb-4">
+          Select a publisher and optional send date to get AI-ranked issuer recommendations. When a date is provided, predictions are based on historical performance for that day of week.
+        </p>
         <div className="flex gap-3 flex-wrap">
           <SearchableSelect
             options={publishers}
             value={matchPublisher}
-            onChange={setMatchPublisher}
+            onChange={v => { setMatchPublisher(v); setResults([]); setDowMeta(null); }}
             placeholder="Search publishers…"
             className="flex-1 min-w-[200px]"
           />
-          <input
-            type="date"
-            value={matchDate}
-            onChange={e => setMatchDate(e.target.value)}
-            className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-cyan-500 [color-scheme:dark]"
-            style={{ colorScheme: 'dark' }}
-          />
+          <div className="flex flex-col gap-1">
+            <input
+              type="date"
+              value={matchDate}
+              onChange={e => setMatchDate(e.target.value)}
+              className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-cyan-500 [color-scheme:dark]"
+              style={{ colorScheme: 'dark' }}
+            />
+            {dateLabel && (
+              <span className="text-[11px] text-cyan-400 font-medium px-1">
+                Available: {dateLabel.day}, {dateLabel.formatted}
+              </span>
+            )}
+          </div>
           <button
             onClick={handleFind}
             disabled={!matchPublisher.trim() || loading}
-            className="bg-cyan-700 hover:bg-cyan-600 disabled:bg-zinc-700 disabled:text-zinc-500 text-white text-sm px-4 py-2 rounded-lg transition-colors font-medium"
+            className="bg-cyan-700 hover:bg-cyan-600 disabled:bg-zinc-700 disabled:text-zinc-500 text-white text-sm px-4 py-2 rounded-lg transition-colors font-medium self-start"
           >
             {loading ? (
               <span className="flex items-center gap-2">
@@ -855,11 +910,59 @@ function PublisherMatchView({
         {error && <p className="text-xs text-red-400 mt-3">{error}</p>}
       </div>
 
+      {/* Day of week performance panel — shown when publisher selected */}
+      {dowTable && matchPublisher && (
+        <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-5">
+          <div className="flex items-center justify-between mb-3">
+            <h4 className="text-sm font-semibold text-white">Day of Week Performance — {matchPublisher}</h4>
+            <p className="text-[11px] text-zinc-600">Day of week is the best available proxy for future send performance</p>
+          </div>
+          <div className="flex items-end gap-2 h-20">
+            {dowTable.map(d => {
+              const h = d.roas > 0 ? Math.max(4, (d.roas / dowMaxRoas) * 64) : 0;
+              const isSelected = dateLabel?.day === d.day;
+              const isTop = d.roas > 0 && d.roas === Math.max(...dowTable.map(x => x.roas));
+              return (
+                <div key={d.day} className="flex flex-col items-center gap-1 flex-1">
+                  <div className="relative flex items-end" style={{ height: 64 }}>
+                    <div
+                      className={`w-full rounded-sm ${
+                        isSelected ? 'bg-cyan-400 ring-1 ring-cyan-300' :
+                        isTop ? 'bg-cyan-600' : 'bg-zinc-700'
+                      }`}
+                      style={{ height: h || 2 }}
+                      title={`${d.day}: ${fmtRoas(d.roas)} avg ROAS (${d.sends} sends)`}
+                    />
+                  </div>
+                  <span className={`text-[9px] leading-none font-medium ${isSelected ? 'text-cyan-400' : 'text-zinc-500'}`}>{d.day.slice(0, 2)}</span>
+                  {d.roas > 0 && <span className={`text-[9px] leading-none ${isSelected ? 'text-cyan-300' : 'text-zinc-500'}`}>{Math.round(d.roas)}%</span>}
+                  {d.sends > 0 && <span className="text-[8px] text-zinc-700 leading-none">{d.sends}x</span>}
+                </div>
+              );
+            })}
+          </div>
+          {dateLabel && (
+            <p className="text-[11px] text-zinc-600 mt-2">
+              {dateLabel.day} highlighted — selected date falls on a {dateLabel.day}
+            </p>
+          )}
+        </div>
+      )}
+
       {results.length > 0 && (
         <div className="space-y-2">
-          <h4 className="text-xs text-zinc-500 font-medium px-1">
-            Best issuer fits for <span className="text-zinc-300">{matchPublisher}</span> · ranked by weighted score
-          </h4>
+          <div className="flex items-center justify-between px-1">
+            <h4 className="text-xs text-zinc-500 font-medium">
+              Best issuer fits for <span className="text-zinc-300">{matchPublisher}</span> · ranked by weighted score
+            </h4>
+            {dowMeta && (
+              <span className="text-[11px] text-zinc-600">
+                {dowMeta.usedDow
+                  ? `Predicted ROAS based on historical ${dowMeta.selectedDay} performance (${dowMeta.dowSends} sends)`
+                  : `Limited ${dowMeta.selectedDay} data (${dowMeta.dowSends} sends) — showing overall average`}
+              </span>
+            )}
+          </div>
           {results.map((r, i) => (
             <div key={i} className="bg-zinc-900 border border-zinc-700 rounded-xl p-4 flex gap-4 items-start">
               <div className="text-2xl font-bold text-zinc-600 w-8 shrink-0 text-right">{i + 1}</div>

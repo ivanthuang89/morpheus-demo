@@ -77,30 +77,6 @@ function filterByDateRange(rows: SheetRow[], range: string, start: string, end: 
   return rows.filter(r => { const d = parseD(r.date); return d && d >= cutoff && d <= today; });
 }
 
-function OnTrackBadge({ pct }: { pct: number }) {
-  if (pct >= 5) {
-    return (
-      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-950 border border-emerald-700 text-emerald-400 text-xs font-semibold">
-        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-        On Track
-      </span>
-    );
-  }
-  if (pct >= -5) {
-    return (
-      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-950 border border-amber-700 text-amber-400 text-xs font-semibold">
-        <span className="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
-        At Risk
-      </span>
-    );
-  }
-  return (
-    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-950 border border-red-800 text-red-400 text-xs font-semibold">
-      <span className="w-1.5 h-1.5 rounded-full bg-red-400"></span>
-      Behind
-    </span>
-  );
-}
 
 function SkeletonCards() {
   return (
@@ -396,7 +372,6 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <h2 className="text-lg font-semibold text-white">Pacing</h2>
-          <OnTrackBadge pct={funded$Pct} />
           {rows.length > 0 && (
             <span className="text-xs text-zinc-500">{rangeLabel} · {rows.length} days with actuals</span>
           )}

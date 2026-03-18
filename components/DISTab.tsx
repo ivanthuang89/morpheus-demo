@@ -9,7 +9,7 @@ export type DISView = 'library' | 'issuer-match' | 'publisher-match';
 
 type ConfidenceTier = 'Emerging' | 'Promising' | 'Reliable' | 'Proven';
 
-const CAMPAIGN_STAGES = ['Evergreen', 'Final Month', 'Final Week', 'Last Day'] as const;
+const CAMPAIGN_STAGES = ['Evergreen', 'Final Month', 'Final Week', 'Final Day'] as const;
 type CampaignStage = typeof CAMPAIGN_STAGES[number];
 
 interface IssuerMatchResult {
@@ -187,7 +187,7 @@ function computeBestUrgencyLift(rows: DisRow[]): number | null {
   if (egRoas === 0 || egRows.length === 0) return null;
 
   let best: number | null = null;
-  for (const stage of ['Final Month', 'Final Week', 'Last Day']) {
+  for (const stage of ['Final Month', 'Final Week', 'Final Day']) {
     const sr = rows.filter(r => r.campaignStage === stage && r.spend > 0);
     if (sr.length === 0) continue;
     const spend = sr.reduce((s, r) => s + r.spend, 0);
@@ -1181,7 +1181,7 @@ export default function DISTab({
 
     streamAnalyze(
       `You are analyzing historical newsletter partnership data.\n\n${context}`,
-      `You are analyzing historical newsletter partnership data for ${selectedPublisher}. Based on ${pubRows.length} sends across ${clients} from 2021–2024, provide 3 sharp insights a partnerships manager needs to know before pitching this publisher to a new issuer. Focus on: which issuer types this publisher works best for, performance differences across campaign stages (Evergreen vs Final Month/Final Week/Last Day), and any meaningful patterns in ROAS by placement type or day of week. Be specific with numbers. No markdown. No preamble. No bullet points — write in short punchy sentences separated by a line break.`,
+      `You are analyzing historical newsletter partnership data for ${selectedPublisher}. Based on ${pubRows.length} sends across ${clients} from 2021–2024, provide 3 sharp insights a partnerships manager needs to know before pitching this publisher to a new issuer. Focus on: which issuer types this publisher works best for, performance differences across campaign stages (Evergreen vs Final Month/Final Week/Final Day), and any meaningful patterns in ROAS by placement type or day of week. Be specific with numbers. No markdown. No preamble. No bullet points — write in short punchy sentences separated by a line break.`,
       publisherAbortRef.current.signal,
       txt => setPublisherInsight(txt),
     ).then(() => setPublisherInsightLoading(false)).catch(() => setPublisherInsightLoading(false));

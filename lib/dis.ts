@@ -17,7 +17,7 @@ export interface DisRow {
   dayOfWeek: string;
   month: string;
   year: string;
-  campaignStage: string;   // col AC: Evergreen | Final Month | Final Week | Last Day
+  campaignStage: string;   // col AC: Evergreen | Final Month | Final Week | Final Day
 }
 
 const DIS_SHEET_ID = '1T4zg22aPYhVwl_2a1Pzlv9ZYxYG--ozJKpuA5HqwRds';
@@ -28,7 +28,7 @@ function parseCampaignStage(v: string | undefined): string {
   const s = (v ?? '').trim();
   if (s === 'Final Month') return 'Final Month';
   if (s === 'Final Week') return 'Final Week';
-  if (s === 'Last Day') return 'Last Day';
+  if (s === 'Last Day' || s === 'Final Day') return 'Final Day';
   return 'Evergreen'; // 'N/A' or empty → Evergreen
 }
 

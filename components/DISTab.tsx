@@ -496,12 +496,70 @@ function PublisherDetail({
   );
 }
 
+// ── Searchable select (combobox) ──────────────────────────────────────────────
+
+function SearchableSelect({
+  options, value, onChange, placeholder, className,
+}: {
+  options: string[]; value: string; onChange: (v: string) => void;
+  placeholder?: string; className?: string;
+}) {
+  const [query, setQuery] = useState(value);
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  // Keep query in sync when value is cleared externally
+  useEffect(() => { if (!value) setQuery(''); }, [value]);
+
+  const filtered = useMemo(() =>
+    query.trim() === ''
+      ? options
+      : options.filter(o => o.toLowerCase().includes(query.toLowerCase())),
+    [options, query],
+  );
+
+  useEffect(() => {
+    function handleClick(e: MouseEvent) {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
+    }
+    document.addEventListener('mousedown', handleClick);
+    return () => document.removeEventListener('mousedown', handleClick);
+  }, []);
+
+  return (
+    <div ref={wrapRef} className={`relative ${className ?? ''}`}>
+      <input
+        type="text"
+        value={query}
+        onChange={e => { setQuery(e.target.value); onChange(''); setOpen(true); }}
+        onFocus={() => setOpen(true)}
+        placeholder={placeholder}
+        autoComplete="off"
+        className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-cyan-500"
+      />
+      {open && filtered.length > 0 && (
+        <ul className="absolute z-50 mt-1 w-full bg-zinc-800 border border-zinc-700 rounded-lg shadow-xl max-h-56 overflow-y-auto">
+          {filtered.map(o => (
+            <li
+              key={o}
+              onMouseDown={() => { onChange(o); setQuery(o); setOpen(false); }}
+              className="px-3 py-2 text-sm text-zinc-200 hover:bg-zinc-700 cursor-pointer truncate"
+            >
+              {o}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 // ── Issuer Match view ─────────────────────────────────────────────────────────
 
 function IssuerMatchView({
-  rows, onViewPublisher,
+  rows, clients, onViewPublisher,
 }: {
-  rows: DisRow[]; onViewPublisher: (pub: string) => void;
+  rows: DisRow[]; clients: string[]; onViewPublisher: (pub: string) => void;
 }) {
   const [issuerName, setIssuerName] = useState('');
   const [campaignStage, setCampaignStage] = useState('Evergreen');
@@ -537,13 +595,12 @@ function IssuerMatchView({
         <h3 className="text-sm font-semibold text-white mb-1">Find Best Publishers for an Issuer</h3>
         <p className="text-xs text-zinc-500 mb-4">Enter an issuer name and campaign stage to get AI-ranked publisher recommendations based on 2021–2024 performance data.</p>
         <div className="flex gap-3 flex-wrap">
-          <input
-            type="text"
+          <SearchableSelect
+            options={clients}
             value={issuerName}
-            onChange={e => setIssuerName(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && handleFind()}
-            placeholder="Issuer name (e.g. Miso Robotics)"
-            className="flex-1 min-w-[200px] bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-cyan-500"
+            onChange={setIssuerName}
+            placeholder="Search issuers…"
+            className="flex-1 min-w-[200px]"
           />
           <select
             value={campaignStage}
@@ -646,14 +703,13 @@ function PublisherMatchView({
         <h3 className="text-sm font-semibold text-white mb-1">Find Best Issuers for a Publisher</h3>
         <p className="text-xs text-zinc-500 mb-4">Select a publisher and optional date to get AI-ranked issuer recommendations based on historical fit.</p>
         <div className="flex gap-3 flex-wrap">
-          <select
+          <SearchableSelect
+            options={publishers}
             value={matchPublisher}
-            onChange={e => setMatchPublisher(e.target.value)}
-            className="flex-1 min-w-[200px] bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-cyan-500 cursor-pointer"
-          >
-            <option value="">Select a publisher…</option>
-            {publishers.map(p => <option key={p} value={p}>{p}</option>)}
-          </select>
+            onChange={setMatchPublisher}
+            placeholder="Search publishers…"
+            className="flex-1 min-w-[200px]"
+          />
           <input
             type="date"
             value={matchDate}
@@ -946,7 +1002,7 @@ export default function DISTab() {
 
       {/* Issuer Match view */}
       {disView === 'issuer-match' && (
-        <IssuerMatchView rows={data?.rows ?? []} onViewPublisher={handleViewPublisher} />
+        <IssuerMatchView rows={data?.rows ?? []} clients={data?.clients ?? []} onViewPublisher={handleViewPublisher} />
       )}
 
       {/* Publisher Match view */}

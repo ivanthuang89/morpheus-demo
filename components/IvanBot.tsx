@@ -27,7 +27,7 @@ interface Message {
 
 // ─── Agent definitions ────────────────────────────────────────────────────────
 
-type AgentId = 'vad' | 'alex' | 'chase' | 'scribe';
+type AgentId = 'vad' | 'alex' | 'chase';
 
 interface Agent {
   id: AgentId;
@@ -104,17 +104,6 @@ CRITICAL DATA INSTRUCTION: When a user asks about a specific time period like 'F
       'Which channels are underdelivering right now?',
     ],
   },
-  {
-    id: 'scribe',
-    name: 'Agent Scribe',
-    role: 'The Scribe',
-    image: '',
-    sendBtn: 'bg-violet-600 hover:bg-violet-700',
-    inputFocus: 'focus:border-violet-500 focus:ring-violet-500',
-    persona: '',
-    prompts: ['Generate client performance report'],
-    reportMode: true,
-  },
 ];
 
 // ─── Agent avatar (with photo + initials fallback) ────────────────────────────
@@ -129,16 +118,6 @@ function AgentAvatar({
   const [imgError, setImgError] = useState(false);
   const dim = size === 'sm' ? 'w-7 h-7 text-xs' : size === 'xl' ? 'w-24 h-24 text-2xl' : size === 'lg' ? 'w-16 h-16 text-xl' : 'w-10 h-10 text-sm';
   const iconDim = size === 'sm' ? 'w-3 h-3' : size === 'xl' ? 'w-10 h-10' : size === 'lg' ? 'w-7 h-7' : 'w-4 h-4';
-
-  if (agent.id === 'scribe') {
-    return (
-      <div className={`${dim} rounded-full bg-violet-950 border border-violet-700 flex items-center justify-center shrink-0`}>
-        <svg className={`${iconDim} text-violet-300`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-        </svg>
-      </div>
-    );
-  }
 
   if (imgError) {
     return (

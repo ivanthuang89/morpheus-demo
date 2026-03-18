@@ -583,7 +583,7 @@ export default function Home() {
       {/* Footer */}
       <footer className="border-t border-zinc-800 mt-12">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between text-xs text-zinc-600">
-          <span>morpheus — Meta Paid Media Performance</span>
+          <span>morpheus — Powered by DealMaker</span>
           <span>Powered by Claude AI</span>
         </div>
       </footer>

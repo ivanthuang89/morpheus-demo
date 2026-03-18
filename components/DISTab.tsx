@@ -42,6 +42,12 @@ interface ScoredPublisherResult extends PublisherMatchResult {
   isHighPotential: boolean;
 }
 
+interface SavedIssuerState {
+  issuerName: string;
+  campaignStage: CampaignStage;
+  results: ScoredIssuerResult[];
+}
+
 // ── Confidence scoring ────────────────────────────────────────────────────────
 
 function getConfidence(sends: number): ConfidenceTier {
@@ -390,11 +396,12 @@ function Th({ label, col, sortKey, sortDir, onSort }: {
 // ── Publisher detail panel ────────────────────────────────────────────────────
 
 function PublisherDetail({
-  rows, publisher, insight, insightLoading, onRefreshInsight, onClose,
+  rows, publisher, insight, insightLoading, onRefreshInsight, onClose, onBackToIssuerMatch,
 }: {
   rows: DisRow[]; publisher: string;
   insight: string; insightLoading: boolean; onRefreshInsight: () => void;
   onClose: () => void;
+  onBackToIssuerMatch?: () => void;
 }) {
   const agg = useMemo(() => aggregatePublisher(rows), [rows]);
   const stageStats = useMemo(() => computeStageRoas(rows), [rows]);
@@ -426,9 +433,16 @@ function PublisherDetail({
           <h3 className="text-lg font-semibold text-white">{publisher}</h3>
           <p className="text-xs text-zinc-500 mt-0.5">{agg.totalSends} total sends · {agg.sendsWithConversions} with funded investors</p>
         </div>
-        <button onClick={onClose} className="flex items-center gap-1.5 text-xs text-zinc-400 hover:text-white bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 px-3 py-1.5 rounded-lg transition-colors">
-          ← All Publishers
-        </button>
+        <div className="flex items-center gap-2">
+          {onBackToIssuerMatch && (
+            <button onClick={onBackToIssuerMatch} className="flex items-center gap-1.5 text-xs text-cyan-400 hover:text-cyan-300 bg-cyan-950/40 hover:bg-cyan-900/50 border border-cyan-800 px-3 py-1.5 rounded-lg transition-colors">
+              ← Issuer Match
+            </button>
+          )}
+          <button onClick={onClose} className="flex items-center gap-1.5 text-xs text-zinc-400 hover:text-white bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 px-3 py-1.5 rounded-lg transition-colors">
+            ← All Publishers
+          </button>
+        </div>
       </div>
 
       {/* AI Insight card */}
@@ -663,13 +677,15 @@ function ConfidenceBadge({ tier }: { tier: ConfidenceTier }) {
 // ── Issuer Match view ─────────────────────────────────────────────────────────
 
 function IssuerMatchView({
-  rows, clients, onViewPublisher,
+  rows, clients, onViewPublisher, initialState,
 }: {
-  rows: DisRow[]; clients: string[]; onViewPublisher: (pub: string) => void;
+  rows: DisRow[]; clients: string[];
+  onViewPublisher: (pub: string, state: SavedIssuerState) => void;
+  initialState?: SavedIssuerState;
 }) {
-  const [issuerName, setIssuerName] = useState('');
-  const [campaignStage, setCampaignStage] = useState<CampaignStage>('Evergreen');
-  const [results, setResults] = useState<ScoredIssuerResult[]>([]);
+  const [issuerName, setIssuerName] = useState(initialState?.issuerName ?? '');
+  const [campaignStage, setCampaignStage] = useState<CampaignStage>(initialState?.campaignStage ?? 'Evergreen');
+  const [results, setResults] = useState<ScoredIssuerResult[]>(initialState?.results ?? []);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const abortRef = useRef<AbortController | null>(null);
@@ -783,7 +799,7 @@ function IssuerMatchView({
                 {r.reasoning && <p className="text-xs text-zinc-400 mt-2">{r.reasoning}</p>}
               </div>
               <button
-                onClick={() => onViewPublisher(r.publisher)}
+                onClick={() => onViewPublisher(r.publisher, { issuerName, campaignStage, results })}
                 className="shrink-0 text-xs text-cyan-400 hover:text-cyan-300 bg-cyan-950/40 hover:bg-cyan-900/50 border border-cyan-800 px-2.5 py-1.5 rounded-lg transition-colors whitespace-nowrap"
               >
                 View →
@@ -1048,6 +1064,7 @@ export default function DISTab({
   const [publisherSearch, setPublisherSearch] = useState('');
   const [selectedClient, setSelectedClient] = useState('');
   const [selectedPublisher, setSelectedPublisher] = useState<string | null>(null);
+  const [savedIssuerState, setSavedIssuerState] = useState<SavedIssuerState | null>(null);
   const [sortKey, setSortKey] = useState<SortKey>('avgRoas');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
 
@@ -1178,7 +1195,8 @@ export default function DISTab({
     else { setSortKey(col); setSortDir('desc'); }
   };
 
-  const handleViewPublisher = (pub: string) => {
+  const handleViewPublisher = (pub: string, issuerState: SavedIssuerState) => {
+    setSavedIssuerState(issuerState);
     onViewChange('library');
     setSelectedPublisher(pub);
   };
@@ -1260,7 +1278,12 @@ export default function DISTab({
 
       {/* Issuer Match view */}
       {view === 'issuer-match' && (
-        <IssuerMatchView rows={data?.rows ?? []} clients={data?.clients ?? []} onViewPublisher={handleViewPublisher} />
+        <IssuerMatchView
+          rows={data?.rows ?? []}
+          clients={data?.clients ?? []}
+          onViewPublisher={handleViewPublisher}
+          initialState={savedIssuerState ?? undefined}
+        />
       )}
 
       {/* Publisher Match view */}
@@ -1349,7 +1372,11 @@ export default function DISTab({
                 insight={publisherInsight}
                 insightLoading={publisherInsightLoading}
                 onRefreshInsight={handleRefreshPublisherInsight}
-                onClose={() => setSelectedPublisher(null)}
+                onClose={() => { setSelectedPublisher(null); setSavedIssuerState(null); }}
+                onBackToIssuerMatch={savedIssuerState ? () => {
+                  setSelectedPublisher(null);
+                  onViewChange('issuer-match');
+                } : undefined}
               />
             </div>
           ) : (
@@ -1376,7 +1403,7 @@ export default function DISTab({
                     {displayedStats.map(p => {
                       const liftFmt = fmtLift(p.bestUrgencyLift);
                       return (
-                        <tr key={p.publisher} onClick={() => setSelectedPublisher(p.publisher)}
+                        <tr key={p.publisher} onClick={() => { setSelectedPublisher(p.publisher); setSavedIssuerState(null); }}
                           className="border-b border-zinc-800/50 hover:bg-zinc-800/40 cursor-pointer transition-colors">
                           <td className="px-3 py-2.5 text-xs text-zinc-200 font-medium">{p.publisher}</td>
                           <td className="px-3 py-2.5 text-xs text-zinc-400 text-right">{fmtInt(p.totalSends)}</td>

@@ -807,6 +807,39 @@ function AgeBars({ distribution }: { distribution: Record<string, number> }) {
   );
 }
 
+// ── Ranking methodology info popover ─────────────────────────────────────────
+
+function MethodologyInfo() {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    function handle(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    }
+    if (open) document.addEventListener('mousedown', handle);
+    return () => document.removeEventListener('mousedown', handle);
+  }, [open]);
+  return (
+    <div ref={ref} className="relative inline-flex">
+      <button
+        onClick={e => { e.stopPropagation(); setOpen(v => !v); }}
+        className="w-4 h-4 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-500 hover:text-zinc-300 text-[10px] font-bold flex items-center justify-center transition-colors border border-zinc-700"
+        aria-label="How matches are ranked"
+      >
+        i
+      </button>
+      {open && (
+        <div className="absolute top-6 left-1/2 -translate-x-1/2 z-50 w-72 bg-zinc-900 border border-zinc-600 rounded-xl p-4 shadow-2xl">
+          <p className="text-[11px] font-semibold text-zinc-200 mb-2">How matches are ranked</p>
+          <p className="text-[11px] text-zinc-400 leading-relaxed">
+            Publishers are ranked using a weighted score combining historical Funded ROAS (60%) and audience age affinity (40%). Volume confidence is applied — publishers with more sends carry more weight. Campaign stage filters ensure only relevant historical data is used.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ── Issuer Match view ─────────────────────────────────────────────────────────
 
 function IssuerMatchView({
@@ -934,8 +967,9 @@ function IssuerMatchView({
       {results.length > 0 && (
         <div className="space-y-2">
           <div className="flex items-center justify-between px-1 flex-wrap gap-1">
-            <h4 className="text-xs text-zinc-500 font-medium">
-              Top publishers for <span className="text-zinc-300">{issuerName}</span> · {campaignStage} · ranked by weighted score
+            <h4 className="text-xs text-zinc-500 font-medium flex items-center gap-1.5">
+              Top publishers for <span className="text-zinc-300">{issuerName}</span> · {campaignStage}
+              <MethodologyInfo />
             </h4>
             {stageMatchedCount !== null && (
               <span className="text-[11px] text-zinc-600">
@@ -949,34 +983,18 @@ function IssuerMatchView({
               onClick={() => onViewPublisher(r.publisher, { issuerName, campaignStage, results })}
               className="bg-zinc-900 border border-zinc-700 hover:border-zinc-500 hover:bg-zinc-800/70 rounded-xl p-4 flex gap-4 items-start cursor-pointer transition-colors"
             >
-              <div className="text-2xl font-bold text-zinc-600 w-8 shrink-0 text-right">{i + 1}</div>
+              <div className="text-2xl font-bold text-zinc-600 w-8 shrink-0 text-right leading-none pt-0.5">{i + 1}</div>
               <div className="flex-1 min-w-0">
-                <div className="flex items-start justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <p className="text-sm font-semibold text-white">{r.publisher}</p>
-                    <ConfidenceBadge tier={r.confidence} />
-                    {ageMatchData && <AudienceFitBadge score={r.affinityScore} issuerName={issuerName} />}
-                    {r.isHighPotential && (
-                      <span className="relative group/hp inline-flex">
-                        <span className="text-[10px] font-semibold border rounded px-1.5 py-0.5 bg-yellow-950/50 text-yellow-400 border-yellow-800 cursor-default">High Potential</span>
-                        <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-50 invisible group-hover/hp:visible opacity-0 group-hover/hp:opacity-100 transition-opacity duration-150 pointer-events-none whitespace-nowrap bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-[11px] text-zinc-200 shadow-xl">
-                          1–2 sends but ROAS &gt; 200% — exceptional early signal
-                        </span>
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-right shrink-0">
-                    <span className={`text-sm font-bold ${roasColor(r.weightedScore)}`}>{fmtRoas(r.weightedScore)}</span>
-                    <span className="text-[10px] text-zinc-600 ml-1">(raw {fmtRoas(r.predictedRoas)} × {r.multiplier}x)</span>
+                <div className="flex items-start justify-between gap-4">
+                  <p className="text-sm font-semibold text-white">{r.publisher}</p>
+                  <div className="text-right shrink-0 w-24">
+                    <p className={`text-sm font-bold tabular-nums ${roasColor(r.weightedScore)}`}>{fmtRoas(r.weightedScore)}</p>
+                    <p className="text-[10px] text-zinc-600 tabular-nums">{r.relevantSends} sends</p>
                   </div>
                 </div>
-                <div className="flex gap-3 mt-1 flex-wrap">
-                  <span className="text-xs text-zinc-500">{r.relevantSends} {campaignStage} sends</span>
-                  {r.relevantSends < 3 && (
-                    <span className="text-xs text-zinc-600">Limited {campaignStage} history — based on {r.relevantSends} send{r.relevantSends !== 1 ? 's' : ''}</span>
-                  )}
-                  {r.bestPlacement && <span className="text-xs text-zinc-500">Best: {r.bestPlacement}</span>}
-                </div>
+                {r.bestPlacement && (
+                  <p className="text-xs text-zinc-500 mt-1">Best: {r.bestPlacement}</p>
+                )}
                 {r.reasoning && <p className="text-xs text-zinc-400 mt-2">{r.reasoning}</p>}
               </div>
             </div>
@@ -1193,8 +1211,9 @@ function PublisherMatchView({
       {results.length > 0 && (
         <div className="space-y-2">
           <div className="flex items-center justify-between px-1">
-            <h4 className="text-xs text-zinc-500 font-medium">
-              Best issuer fits for <span className="text-zinc-300">{matchPublisher}</span> · ranked by weighted score
+            <h4 className="text-xs text-zinc-500 font-medium flex items-center gap-1.5">
+              Best issuer fits for <span className="text-zinc-300">{matchPublisher}</span>
+              <MethodologyInfo />
             </h4>
             {dowMeta && (
               <span className="text-[11px] text-zinc-600">
@@ -1206,31 +1225,18 @@ function PublisherMatchView({
           </div>
           {results.map((r, i) => (
             <div key={i} className="bg-zinc-900 border border-zinc-700 rounded-xl p-4 flex gap-4 items-start">
-              <div className="text-2xl font-bold text-zinc-600 w-8 shrink-0 text-right">{i + 1}</div>
+              <div className="text-2xl font-bold text-zinc-600 w-8 shrink-0 text-right leading-none pt-0.5">{i + 1}</div>
               <div className="flex-1 min-w-0">
-                <div className="flex items-start justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <p className="text-sm font-semibold text-white">{r.client}</p>
-                    <ConfidenceBadge tier={r.confidence} />
-                    {ageMatchData && <AudienceFitBadge score={r.affinityScore} issuerName={r.client} />}
-                    {r.isHighPotential && (
-                      <span className="relative group/hp inline-flex">
-                        <span className="text-[10px] font-semibold border rounded px-1.5 py-0.5 bg-yellow-950/50 text-yellow-400 border-yellow-800 cursor-default">High Potential</span>
-                        <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-50 invisible group-hover/hp:visible opacity-0 group-hover/hp:opacity-100 transition-opacity duration-150 pointer-events-none whitespace-nowrap bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-[11px] text-zinc-200 shadow-xl">
-                          1–2 sends but ROAS &gt; 200% — exceptional early signal
-                        </span>
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-right shrink-0">
-                    <span className={`text-sm font-bold ${roasColor(r.weightedScore)}`}>{fmtRoas(r.weightedScore)}</span>
-                    <span className="text-[10px] text-zinc-600 ml-1">(raw {fmtRoas(r.predictedRoas)} × {r.multiplier}x)</span>
+                <div className="flex items-start justify-between gap-4">
+                  <p className="text-sm font-semibold text-white">{r.client}</p>
+                  <div className="text-right shrink-0 w-24">
+                    <p className={`text-sm font-bold tabular-nums ${roasColor(r.weightedScore)}`}>{fmtRoas(r.weightedScore)}</p>
+                    <p className="text-[10px] text-zinc-600 tabular-nums">{r.historicalSends} sends</p>
                   </div>
                 </div>
-                <div className="flex gap-3 mt-1 flex-wrap">
-                  <span className="text-xs text-zinc-500">{r.historicalSends} historical sends</span>
-                  {r.campaignStageNote && <span className="text-xs text-zinc-500">{r.campaignStageNote}</span>}
-                </div>
+                {r.campaignStageNote && (
+                  <p className="text-xs text-zinc-500 mt-1">{r.campaignStageNote}</p>
+                )}
                 {r.reasoning && <p className="text-xs text-zinc-400 mt-2">{r.reasoning}</p>}
               </div>
             </div>

@@ -25,6 +25,7 @@ interface ScoredIssuerResult extends IssuerMatchResult {
   multiplier: number;
   weightedScore: number;
   isHighPotential: boolean;
+  affinityScore: number; // 0-100; 50 = neutral/no data
 }
 
 interface PublisherMatchResult {
@@ -40,6 +41,7 @@ interface ScoredPublisherResult extends PublisherMatchResult {
   multiplier: number;
   weightedScore: number;
   isHighPotential: boolean;
+  affinityScore: number; // 0-100; 50 = neutral/no data
 }
 
 interface SavedIssuerState {
@@ -48,7 +50,30 @@ interface SavedIssuerState {
   results: ScoredIssuerResult[];
 }
 
+interface AgeMatchData {
+  dealProfiles: { issuer: string; ageDistribution: Record<string, number> }[];
+  publisherProfiles: { publisher: string; ageDistribution: Record<string, number> }[];
+  rankings: { publisher: string; issuer: string; affinityScore: number }[];
+}
+
+const AGE_BUCKETS = ['18-24', '25-34', '35-44', '45-54', '55-64', '65+'] as const;
+
 // ── Confidence scoring ────────────────────────────────────────────────────────
+
+// Strips regulatory suffix for fuzzy name matching across sheets
+function normalizeIssuerName(name: string): string {
+  return name.replace(/\s*-\s*Reg\s.*/i, '').trim().toLowerCase();
+}
+
+function lookupAffinity(rankings: AgeMatchData['rankings'], publisher: string, issuer: string): number {
+  const normIssuer = normalizeIssuerName(issuer);
+  const normPub = publisher.toLowerCase();
+  const match = rankings.find(r =>
+    r.publisher.toLowerCase() === normPub &&
+    normalizeIssuerName(r.issuer) === normIssuer,
+  );
+  return match?.affinityScore ?? 50; // 50 = neutral when no data
+}
 
 function getConfidence(sends: number): ConfidenceTier {
   if (sends <= 2) return 'Emerging';
@@ -61,24 +86,34 @@ function getMultiplier(tier: ConfidenceTier): number {
   return tier === 'Emerging' ? 0.5 : tier === 'Promising' ? 0.75 : tier === 'Reliable' ? 0.9 : 1.0;
 }
 
-function scoreIssuerResults(results: IssuerMatchResult[]): ScoredIssuerResult[] {
+function scoreIssuerResults(
+  results: IssuerMatchResult[],
+  issuerName: string,
+  rankings: AgeMatchData['rankings'],
+): ScoredIssuerResult[] {
   return results
     .map(r => {
       const confidence = getConfidence(r.relevantSends);
       const multiplier = getMultiplier(confidence);
-      const weightedScore = r.predictedRoas * multiplier;
-      return { ...r, confidence, multiplier, weightedScore, isHighPotential: confidence === 'Emerging' && r.predictedRoas > 200 };
+      const affinityScore = lookupAffinity(rankings, r.publisher, issuerName);
+      const weightedScore = (r.predictedRoas * multiplier * 0.6) + (affinityScore * 0.4);
+      return { ...r, confidence, multiplier, weightedScore, affinityScore, isHighPotential: confidence === 'Emerging' && r.predictedRoas > 200 };
     })
     .sort((a, b) => b.weightedScore - a.weightedScore);
 }
 
-function scorePublisherResults(results: PublisherMatchResult[]): ScoredPublisherResult[] {
+function scorePublisherResults(
+  results: PublisherMatchResult[],
+  publisherName: string,
+  rankings: AgeMatchData['rankings'],
+): ScoredPublisherResult[] {
   return results
     .map(r => {
       const confidence = getConfidence(r.historicalSends);
       const multiplier = getMultiplier(confidence);
-      const weightedScore = r.predictedRoas * multiplier;
-      return { ...r, confidence, multiplier, weightedScore, isHighPotential: confidence === 'Emerging' && r.predictedRoas > 200 };
+      const affinityScore = lookupAffinity(rankings, publisherName, r.client);
+      const weightedScore = (r.predictedRoas * multiplier * 0.6) + (affinityScore * 0.4);
+      return { ...r, confidence, multiplier, weightedScore, affinityScore, isHighPotential: confidence === 'Emerging' && r.predictedRoas > 200 };
     })
     .sort((a, b) => b.weightedScore - a.weightedScore);
 }
@@ -408,12 +443,13 @@ function Th({ label, col, sortKey, sortDir, onSort }: {
 // ── Publisher detail panel ────────────────────────────────────────────────────
 
 function PublisherDetail({
-  rows, publisher, insight, insightLoading, onRefreshInsight, onClose, onBackToIssuerMatch,
+  rows, publisher, insight, insightLoading, onRefreshInsight, onClose, onBackToIssuerMatch, ageMatchData,
 }: {
   rows: DisRow[]; publisher: string;
   insight: string; insightLoading: boolean; onRefreshInsight: () => void;
   onClose: () => void;
   onBackToIssuerMatch?: () => void;
+  ageMatchData: AgeMatchData | null;
 }) {
   const agg = useMemo(() => aggregatePublisher(rows), [rows]);
   const stageStats = useMemo(() => computeStageRoas(rows), [rows]);
@@ -603,6 +639,44 @@ function PublisherDetail({
           </table>
         </div>
       )}
+      {/* Audience Profile */}
+      {ageMatchData && (() => {
+        const profile = ageMatchData.publisherProfiles.find(
+          p => p.publisher.toLowerCase() === publisher.toLowerCase(),
+        );
+        const topIssuers = ageMatchData.rankings
+          .filter(r => r.publisher.toLowerCase() === publisher.toLowerCase())
+          .sort((a, b) => b.affinityScore - a.affinityScore)
+          .slice(0, 3);
+        if (!profile && topIssuers.length === 0) return null;
+        return (
+          <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-4">
+            <h4 className="text-sm font-semibold text-white mb-3">Audience Profile</h4>
+            {profile ? (
+              <div className="mb-4">
+                <p className="text-xs text-zinc-500 mb-2">Age distribution of this publisher&apos;s audience</p>
+                <AgeBars distribution={profile.ageDistribution} />
+              </div>
+            ) : (
+              <p className="text-xs text-zinc-600 mb-4">Age distribution data not available for this publisher.</p>
+            )}
+            {topIssuers.length > 0 && (
+              <div>
+                <p className="text-xs text-zinc-500 mb-2">Best issuer matches by audience fit:</p>
+                <p className="text-xs text-zinc-300">
+                  {topIssuers.map((r, i) => (
+                    <span key={r.issuer}>
+                      {i > 0 && <span className="text-zinc-600 mx-1.5">·</span>}
+                      <span className="text-zinc-200">{r.issuer}</span>
+                      <span className="text-emerald-400 ml-1">({Math.round(r.affinityScore)}%)</span>
+                    </span>
+                  ))}
+                </p>
+              </div>
+            )}
+          </div>
+        );
+      })()}
     </div>
   );
 }
@@ -686,14 +760,62 @@ function ConfidenceBadge({ tier }: { tier: ConfidenceTier }) {
   );
 }
 
+// ── Audience fit badge ────────────────────────────────────────────────────────
+
+function AudienceFitBadge({ score, issuerName }: { score: number; issuerName: string }) {
+  const cls = score >= 75
+    ? 'bg-emerald-950/50 text-emerald-400 border-emerald-800'
+    : score >= 50
+    ? 'bg-amber-950/50 text-amber-400 border-amber-800'
+    : 'bg-red-950/50 text-red-400 border-red-800';
+  return (
+    <span className="relative group/fit inline-flex">
+      <span className={`text-[10px] font-semibold border rounded px-1.5 py-0.5 cursor-default ${cls}`}>
+        Audience Fit: {Math.round(score)}%
+      </span>
+      <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-50 invisible group-hover/fit:visible opacity-0 group-hover/fit:opacity-100 transition-opacity duration-150 pointer-events-none whitespace-nowrap bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-[11px] text-zinc-200 shadow-xl">
+        Based on age distribution overlap between this publisher&apos;s audience and {issuerName}&apos;s funded investors
+      </span>
+    </span>
+  );
+}
+
+// ── Age distribution bars ─────────────────────────────────────────────────────
+
+function AgeBars({ distribution }: { distribution: Record<string, number> }) {
+  const max = Math.max(...AGE_BUCKETS.map(b => distribution[b] ?? 0), 1);
+  return (
+    <div className="flex items-end gap-1.5 h-20">
+      {AGE_BUCKETS.map(bucket => {
+        const pct = distribution[bucket] ?? 0;
+        const h = pct > 0 ? Math.max(4, (pct / max) * 52) : 0;
+        return (
+          <div key={bucket} className="flex flex-col items-center gap-1 flex-1">
+            <span className="text-[9px] text-zinc-400 leading-none">{pct > 0 ? `${Math.round(pct)}%` : ''}</span>
+            <div className="relative flex items-end w-full" style={{ height: 40 }}>
+              <div
+                className="w-full rounded-sm bg-amber-600/70"
+                style={{ height: h || 2 }}
+                title={`${bucket}: ${pct}%`}
+              />
+            </div>
+            <span className="text-[9px] text-zinc-500 leading-none">{bucket}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 // ── Issuer Match view ─────────────────────────────────────────────────────────
 
 function IssuerMatchView({
-  rows, clients, onViewPublisher, initialState,
+  rows, clients, onViewPublisher, initialState, ageMatchData,
 }: {
   rows: DisRow[]; clients: string[];
   onViewPublisher: (pub: string, state: SavedIssuerState) => void;
   initialState?: SavedIssuerState;
+  ageMatchData: AgeMatchData | null;
 }) {
   const [issuerName, setIssuerName] = useState(initialState?.issuerName ?? '');
   const [campaignStage, setCampaignStage] = useState<CampaignStage>(initialState?.campaignStage ?? 'Evergreen');
@@ -757,7 +879,7 @@ function IssuerMatchView({
         const enriched = parsed
           .filter(r => pubStageStats.has(r.publisher))
           .map(r => ({ ...r, relevantSends: pubStageStats.get(r.publisher)!.sends }));
-        setResults(scoreIssuerResults(enriched.slice(0, 10)));
+        setResults(scoreIssuerResults(enriched.slice(0, 10), issuerName, ageMatchData?.rankings ?? []));
         setStageMatchedCount(pubStageStats.size);
       } else {
         setError(parseError ?? 'Could not parse recommendations. Try again.');
@@ -833,6 +955,7 @@ function IssuerMatchView({
                   <div className="flex items-center gap-2 flex-wrap">
                     <p className="text-sm font-semibold text-white">{r.publisher}</p>
                     <ConfidenceBadge tier={r.confidence} />
+                    {ageMatchData && <AudienceFitBadge score={r.affinityScore} issuerName={issuerName} />}
                     {r.isHighPotential && (
                       <span className="relative group/hp inline-flex">
                         <span className="text-[10px] font-semibold border rounded px-1.5 py-0.5 bg-yellow-950/50 text-yellow-400 border-yellow-800 cursor-default">High Potential</span>
@@ -875,9 +998,10 @@ function buildDowTable(rows: DisRow[]): { day: string; sends: number; roas: numb
 }
 
 function PublisherMatchView({
-  rows, publishers,
+  rows, publishers, ageMatchData,
 }: {
   rows: DisRow[]; publishers: string[];
+  ageMatchData: AgeMatchData | null;
 }) {
   const [matchPublisher, setMatchPublisher] = useState('');
   const [matchDate, setMatchDate] = useState('');
@@ -955,7 +1079,7 @@ function PublisherMatchView({
       );
       console.log('[Publisher Match] raw API response:', acc);
       const { data: parsed, error: parseError } = parseJSONArray<PublisherMatchResult>(acc);
-      if (parsed && parsed.length > 0) setResults(scorePublisherResults(parsed.slice(0, 5)));
+      if (parsed && parsed.length > 0) setResults(scorePublisherResults(parsed.slice(0, 5), matchPublisher, ageMatchData?.rankings ?? []));
       else setError(parseError ?? 'Could not parse recommendations. Try again.');
     } catch (err) {
       if ((err as Error).name !== 'AbortError') setError('Request failed. Try again.');
@@ -1051,6 +1175,21 @@ function PublisherMatchView({
         </div>
       )}
 
+      {/* Publisher audience profile */}
+      {matchPublisher && ageMatchData && (() => {
+        const profile = ageMatchData.publisherProfiles.find(
+          p => p.publisher.toLowerCase() === matchPublisher.toLowerCase(),
+        );
+        if (!profile) return null;
+        return (
+          <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-5">
+            <h4 className="text-sm font-semibold text-white mb-1">Publisher Audience — {matchPublisher}</h4>
+            <p className="text-xs text-zinc-500 mb-3">Age distribution of this publisher&apos;s audience</p>
+            <AgeBars distribution={profile.ageDistribution} />
+          </div>
+        );
+      })()}
+
       {results.length > 0 && (
         <div className="space-y-2">
           <div className="flex items-center justify-between px-1">
@@ -1073,6 +1212,7 @@ function PublisherMatchView({
                   <div className="flex items-center gap-2 flex-wrap">
                     <p className="text-sm font-semibold text-white">{r.client}</p>
                     <ConfidenceBadge tier={r.confidence} />
+                    {ageMatchData && <AudienceFitBadge score={r.affinityScore} issuerName={r.client} />}
                     {r.isHighPotential && (
                       <span className="relative group/hp inline-flex">
                         <span className="text-[10px] font-semibold border rounded px-1.5 py-0.5 bg-yellow-950/50 text-yellow-400 border-yellow-800 cursor-default">High Potential</span>
@@ -1110,6 +1250,7 @@ export default function DISTab({
   onViewChange: (v: DISView) => void;
 }) {
   const [data, setData] = useState<{ rows: DisRow[]; publishers: string[]; clients: string[] } | null>(null);
+  const [ageMatchData, setAgeMatchData] = useState<AgeMatchData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -1133,10 +1274,14 @@ export default function DISTab({
 
   // ── Fetch data ───────────────────────────────────────────────────────────────
   useEffect(() => {
-    fetch('/api/dis')
-      .then(r => r.json())
-      .then(d => { setData(d); setLoading(false); })
-      .catch(e => { setError(e.message ?? 'Failed to load'); setLoading(false); });
+    Promise.all([
+      fetch('/api/dis').then(r => r.json()),
+      fetch('/api/age-match').then(r => r.json()).catch(() => null),
+    ]).then(([disData, ageData]) => {
+      setData(disData);
+      if (ageData && !ageData.error) setAgeMatchData(ageData);
+      setLoading(false);
+    }).catch(e => { setError(e.message ?? 'Failed to load'); setLoading(false); });
   }, []);
 
   // ── Library insight — auto-generates on load, session-cached ─────────────────
@@ -1336,12 +1481,13 @@ export default function DISTab({
           clients={data?.clients ?? []}
           onViewPublisher={handleViewPublisher}
           initialState={savedIssuerState ?? undefined}
+          ageMatchData={ageMatchData}
         />
       )}
 
       {/* Publisher Match view */}
       {view === 'publisher-match' && (
-        <PublisherMatchView rows={data?.rows ?? []} publishers={data?.publishers ?? []} />
+        <PublisherMatchView rows={data?.rows ?? []} publishers={data?.publishers ?? []} ageMatchData={ageMatchData} />
       )}
 
       {/* Library view */}
@@ -1430,6 +1576,7 @@ export default function DISTab({
                   setSelectedPublisher(null);
                   onViewChange('issuer-match');
                 } : undefined}
+                ageMatchData={ageMatchData}
               />
             </div>
           ) : (

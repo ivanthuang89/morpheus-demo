@@ -835,6 +835,22 @@ function PublisherMatchView({
       if (matchDate && dateLabel) {
         selectedDay = dateLabel.day;
         const dowRows = pubRows.filter(r => r.dayOfWeek === selectedDay);
+
+        const calcRoas = (rs: typeof pubRows) => {
+          const spend = rs.filter(r => r.spend > 0).reduce((s, r) => s + r.spend, 0);
+          const funded = rs.filter(r => r.spend > 0).reduce((s, r) => s + r.fundedDollars, 0);
+          return spend > 0 ? Math.round((funded / spend) * 100) : 0;
+        };
+        console.log('[Publisher Match DOW]', {
+          selectedDate: matchDate,
+          extractedDay: selectedDay,
+          totalPublisherSends: pubRows.length,
+          dowMatchedSends: dowRows.length,
+          allSendsRoas: calcRoas(pubRows) + '%',
+          dowFilteredRoas: calcRoas(dowRows) + '%',
+          usingDowFilter: dowRows.length >= 3,
+        });
+
         if (dowRows.length >= 3) {
           contextRows = dowRows;
           usedDow = true;
@@ -842,7 +858,7 @@ function PublisherMatchView({
         } else {
           dowNote = ` The send date is ${dateLabel.formatted} (a ${selectedDay}). Only ${dowRows.length} historical ${selectedDay} sends exist for this publisher — showing overall average (limited day-of-week data).`;
         }
-        setDowMeta({ selectedDay, usedDow, dowSends: pubRows.filter(r => r.dayOfWeek === selectedDay).length });
+        setDowMeta({ selectedDay, usedDow, dowSends: dowRows.length });
       }
 
       const context = buildPublisherContext(contextRows, matchPublisher);

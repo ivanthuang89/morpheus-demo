@@ -335,15 +335,15 @@ export default function Home() {
 
             {/* Mode switcher — visually separated from logo and tabs */}
             <div className="flex items-center shrink-0 self-stretch">
-              <div className="w-px bg-zinc-800 self-stretch mx-2" />
-              <div className="flex items-center gap-1 bg-zinc-900 border border-zinc-700 rounded-xl p-1">
+              <div className="w-px bg-zinc-800 self-stretch mx-3" />
+              <div className="flex items-center gap-1.5 bg-zinc-900 border border-zinc-700 rounded-xl p-1.5">
                 <button
                   onClick={() => setNavMode('morpheus')}
                   onMouseDown={e => e.preventDefault()}
-                  className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all ${
+                  className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${
                     navMode === 'morpheus'
-                      ? 'bg-zinc-600 text-white shadow-sm'
-                      : 'text-zinc-500 hover:text-zinc-300'
+                      ? 'bg-cyan-500 text-zinc-950 shadow'
+                      : 'bg-zinc-800 text-zinc-500 hover:text-zinc-300'
                   }`}
                 >
                   morpheus
@@ -351,20 +351,20 @@ export default function Home() {
                 <button
                   onClick={() => setNavMode('dis')}
                   onMouseDown={e => e.preventDefault()}
-                  className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all ${
+                  className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${
                     navMode === 'dis'
-                      ? 'bg-teal-700 text-white shadow-sm'
-                      : 'text-zinc-500 hover:text-zinc-300'
+                      ? 'bg-amber-500 text-zinc-950 shadow'
+                      : 'bg-zinc-800 text-zinc-500 hover:text-zinc-300'
                   }`}
                 >
                   DIS
                 </button>
               </div>
-              <div className="w-px bg-zinc-800 self-stretch mx-2" />
+              <div className="w-px bg-zinc-800 self-stretch mx-3" />
             </div>
 
             {/* Center: Tabs — morpheus or DIS */}
-            <nav className="flex-1 flex items-center justify-center">
+            <nav className="flex-1 flex items-center">
               <div className="flex items-center">
                 {navMode === 'morpheus' ? (
                   TABS.map(tab => (

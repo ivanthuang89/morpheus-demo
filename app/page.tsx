@@ -15,6 +15,7 @@ import PacingTab from '@/components/PacingTab';
 import AlertPanel from '@/components/AlertPanel';
 import SnapshotTab, { type SnapshotSavedState } from '@/components/SnapshotTab';
 import PartnershipsTab from '@/components/PartnershipsTab';
+import DISTab from '@/components/DISTab';
 
 type Tab = 'pacing' | 'snapshot' | 'partnerships' | 'dis' | 'ivanbot' | 'clienthub';
 type PacingSubView = 'cross-channel' | 'meta-ads-tracker';
@@ -507,15 +508,7 @@ export default function Home() {
             accountId={selectedAccountId}
           />
         )}
-        {activeTab === 'dis' && (
-          <div className="flex flex-col items-center justify-center py-32 text-center">
-            <div className="w-12 h-12 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center mb-4">
-              <span className="text-2xl">📊</span>
-            </div>
-            <h2 className="text-lg font-semibold text-white mb-1">DIS</h2>
-            <p className="text-sm text-zinc-500">Deal Intelligence Suite — coming soon</p>
-          </div>
-        )}
+        {activeTab === 'dis' && <DISTab />}
         {activeTab === 'ivanbot' && (
           <IvanBot
             data={appData}

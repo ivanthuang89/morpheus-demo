@@ -688,6 +688,7 @@ function IssuerMatchView({
   const [results, setResults] = useState<ScoredIssuerResult[]>(initialState?.results ?? []);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [stageMatchedCount, setStageMatchedCount] = useState<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   // Filter to active clients only (at least one send >= Jan 2024)
@@ -706,18 +707,48 @@ function IssuerMatchView({
     if (!issuerName.trim()) return;
     if (abortRef.current) abortRef.current.abort();
     abortRef.current = new AbortController();
-    setLoading(true); setResults([]); setError('');
+    setLoading(true); setResults([]); setError(''); setStageMatchedCount(null);
     try {
+      // Pre-compute stage-filtered stats per publisher (client-side, deterministic)
+      const pubStageStats = new Map<string, { sends: number; spend: number; fundedDollars: number }>();
+      for (const r of rows) {
+        if (!r.publisher || r.campaignStage !== campaignStage || r.spend === 0) continue;
+        if (!pubStageStats.has(r.publisher)) pubStageStats.set(r.publisher, { sends: 0, spend: 0, fundedDollars: 0 });
+        const p = pubStageStats.get(r.publisher)!;
+        p.sends++; p.spend += r.spend; p.fundedDollars += r.fundedDollars;
+      }
+
+      // Console log: per-publisher stage breakdown
+      console.log('[Issuer Match Stage Filter]', {
+        issuer: issuerName, stage: campaignStage,
+        totalRows: rows.length,
+        publishersWithStageData: pubStageStats.size,
+      });
+      for (const [pub, s] of pubStageStats.entries()) {
+        const totalSends = rows.filter(r => r.publisher === pub).length;
+        const stageRoas = s.spend > 0 ? Math.round((s.fundedDollars / s.spend) * 100) : 0;
+        console.log(`  ${pub}: totalSends=${totalSends}, stageSends=${s.sends}, stageRoas=${stageRoas}%`);
+      }
+
       const context = buildMatchContext(rows, campaignStage);
       const acc = await streamAnalyze(
         `You are a newsletter partnerships expert. You have historical performance data below. Return ONLY valid JSON, no other text.\n\n${context}`,
-        `Based on historical newsletter partnership data from 2021-2024, recommend the top 10 publishers for ${issuerName} in ${campaignStage} campaign stage. For each publisher, provide: predicted ROAS based on similar client performance, number of relevant historical sends for this stage, best performing placement type, and one sentence explaining why this publisher fits. Rank by predicted ROAS. Return as JSON array with these exact fields: publisher (string), predictedRoas (number, e.g. 350 means 350%), relevantSends (number), bestPlacement (string), reasoning (string).`,
+        `Based on historical newsletter partnership data from 2021-2024, recommend the top 10 publishers for ${issuerName} in ${campaignStage} campaign stage. Only include publishers that have at least one historical send in the ${campaignStage} stage. For each publisher, provide: predicted ROAS based on ${campaignStage} performance, number of ${campaignStage} sends, best performing placement type, and one sentence explaining why this publisher fits. Rank by predicted ROAS. Return as JSON array with these exact fields: publisher (string), predictedRoas (number, e.g. 350 means 350%), relevantSends (number), bestPlacement (string), reasoning (string).`,
         abortRef.current.signal,
         () => {},
       );
       const parsed = parseJSONArray<IssuerMatchResult>(acc);
-      if (parsed && parsed.length > 0) setResults(scoreIssuerResults(parsed.slice(0, 10)));
-      else setError('Could not parse recommendations. Try again.');
+      if (parsed && parsed.length > 0) {
+        // Override AI's relevantSends with our computed stage-filtered counts,
+        // and exclude any publisher with zero stage-filtered sends
+        const enriched = parsed
+          .filter(r => pubStageStats.has(r.publisher))
+          .map(r => ({ ...r, relevantSends: pubStageStats.get(r.publisher)!.sends }));
+        setResults(scoreIssuerResults(enriched.slice(0, 10)));
+        setStageMatchedCount(pubStageStats.size);
+      } else {
+        setError('Could not parse recommendations. Try again.');
+      }
     } catch (err) {
       if ((err as Error).name !== 'AbortError') setError('Request failed. Try again.');
     } finally { setLoading(false); }
@@ -767,11 +798,22 @@ function IssuerMatchView({
 
       {results.length > 0 && (
         <div className="space-y-2">
-          <h4 className="text-xs text-zinc-500 font-medium px-1">
-            Top publishers for <span className="text-zinc-300">{issuerName}</span> · {campaignStage} · ranked by weighted score
-          </h4>
+          <div className="flex items-center justify-between px-1 flex-wrap gap-1">
+            <h4 className="text-xs text-zinc-500 font-medium">
+              Top publishers for <span className="text-zinc-300">{issuerName}</span> · {campaignStage} · ranked by weighted score
+            </h4>
+            {stageMatchedCount !== null && (
+              <span className="text-[11px] text-zinc-600">
+                {campaignStage} history only — {stageMatchedCount} publishers matched
+              </span>
+            )}
+          </div>
           {results.map((r, i) => (
-            <div key={i} className="bg-zinc-900 border border-zinc-700 rounded-xl p-4 flex gap-4 items-start">
+            <div
+              key={i}
+              onClick={() => onViewPublisher(r.publisher, { issuerName, campaignStage, results })}
+              className="bg-zinc-900 border border-zinc-700 hover:border-zinc-500 hover:bg-zinc-800/70 rounded-xl p-4 flex gap-4 items-start cursor-pointer transition-colors"
+            >
               <div className="text-2xl font-bold text-zinc-600 w-8 shrink-0 text-right">{i + 1}</div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-start justify-between gap-2 flex-wrap">
@@ -793,17 +835,14 @@ function IssuerMatchView({
                   </div>
                 </div>
                 <div className="flex gap-3 mt-1 flex-wrap">
-                  <span className="text-xs text-zinc-500">{r.relevantSends} relevant sends</span>
+                  <span className="text-xs text-zinc-500">{r.relevantSends} {campaignStage} sends</span>
+                  {r.relevantSends < 3 && (
+                    <span className="text-xs text-zinc-600">Limited {campaignStage} history — based on {r.relevantSends} send{r.relevantSends !== 1 ? 's' : ''}</span>
+                  )}
                   {r.bestPlacement && <span className="text-xs text-zinc-500">Best: {r.bestPlacement}</span>}
                 </div>
                 {r.reasoning && <p className="text-xs text-zinc-400 mt-2">{r.reasoning}</p>}
               </div>
-              <button
-                onClick={() => onViewPublisher(r.publisher, { issuerName, campaignStage, results })}
-                className="shrink-0 text-xs text-cyan-400 hover:text-cyan-300 bg-cyan-950/40 hover:bg-cyan-900/50 border border-cyan-800 px-2.5 py-1.5 rounded-lg transition-colors whitespace-nowrap"
-              >
-                View →
-              </button>
             </div>
           ))}
         </div>

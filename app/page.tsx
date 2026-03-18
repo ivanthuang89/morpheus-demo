@@ -15,18 +15,24 @@ import PacingTab from '@/components/PacingTab';
 import AlertPanel from '@/components/AlertPanel';
 import SnapshotTab, { type SnapshotSavedState } from '@/components/SnapshotTab';
 import PartnershipsTab from '@/components/PartnershipsTab';
-import DISTab from '@/components/DISTab';
+import DISTab, { type DISView } from '@/components/DISTab';
 
-type Tab = 'pacing' | 'snapshot' | 'partnerships' | 'dis' | 'ivanbot' | 'clienthub';
+type NavMode = 'morpheus' | 'dis';
+type Tab = 'pacing' | 'snapshot' | 'partnerships' | 'ivanbot' | 'clienthub';
 type PacingSubView = 'cross-channel' | 'meta-ads-tracker';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'pacing',       label: 'Pacing' },
   { id: 'snapshot',     label: 'Snapshot' },
   { id: 'partnerships', label: 'Partnerships' },
-  { id: 'dis',          label: 'DIS' },
   { id: 'ivanbot',      label: 'Agents' },
   { id: 'clienthub',    label: 'Settings' },
+];
+
+const DIS_TABS: { id: DISView; label: string }[] = [
+  { id: 'library',         label: 'Publisher Library' },
+  { id: 'issuer-match',    label: 'Issuer Match' },
+  { id: 'publisher-match', label: 'Publisher Match' },
 ];
 
 const DATE_OPTIONS = [
@@ -179,6 +185,8 @@ function KeyDateCountdown({ accountId }: { accountId: string }) {
 }
 
 export default function Home() {
+  const [navMode, setNavMode] = useState<NavMode>('morpheus');
+  const [disView, setDisView] = useState<DISView>('library');
   const [activeTab, setActiveTab] = useState<Tab>('pacing');
   const [pacingSubView, setPacingSubView] = useState<PacingSubView>('cross-channel');
   const [appData, setAppData] = useState<AppData>({ current: [] });
@@ -320,126 +328,168 @@ export default function Home() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
           <div className="flex items-center h-14 gap-6">
 
-            {/* Left: Logo */}
+            {/* Left: Logo + mode switcher */}
             <div className="flex items-center gap-2.5 shrink-0">
               <Image src="/logo.png" alt="morpheus" width={28} height={28} className="rounded-lg" />
               <span className="text-white text-base tracking-tight" style={{ fontFamily: "'Graduate', serif" }}>morpheus</span>
+              {/* Mode switcher pill */}
+              <div className="flex items-center gap-0.5 bg-zinc-900 border border-zinc-800 rounded-lg p-0.5 ml-1">
+                <button
+                  onClick={() => setNavMode('morpheus')}
+                  onMouseDown={e => e.preventDefault()}
+                  className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors ${
+                    navMode === 'morpheus' ? 'bg-zinc-700 text-white' : 'text-zinc-500 hover:text-zinc-300'
+                  }`}
+                >
+                  morpheus
+                </button>
+                <button
+                  onClick={() => setNavMode('dis')}
+                  onMouseDown={e => e.preventDefault()}
+                  className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors ${
+                    navMode === 'dis' ? 'bg-amber-900/60 text-amber-300 border border-amber-800' : 'text-zinc-500 hover:text-zinc-300'
+                  }`}
+                >
+                  DIS
+                </button>
+              </div>
             </div>
 
-            {/* Center: Tabs */}
+            {/* Center: Tabs — morpheus or DIS */}
             <nav className="flex-1 flex items-center justify-center">
               <div className="flex items-center">
-                {TABS.map(tab => (
-                  <button
-                    key={tab.id}
-                    onClick={() => setActiveTab(tab.id)}
-                    onMouseDown={e => e.preventDefault()}
-                    className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
-                      activeTab === tab.id
-                        ? 'text-white bg-zinc-800'
-                        : 'text-zinc-500 hover:text-zinc-300'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
+                {navMode === 'morpheus' ? (
+                  TABS.map(tab => (
+                    <button
+                      key={tab.id}
+                      onClick={() => setActiveTab(tab.id)}
+                      onMouseDown={e => e.preventDefault()}
+                      className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+                        activeTab === tab.id
+                          ? 'text-white bg-zinc-800'
+                          : 'text-zinc-500 hover:text-zinc-300'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))
+                ) : (
+                  DIS_TABS.map(tab => (
+                    <button
+                      key={tab.id}
+                      onClick={() => setDisView(tab.id)}
+                      onMouseDown={e => e.preventDefault()}
+                      className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+                        disView === tab.id
+                          ? 'text-amber-300 bg-amber-950/40'
+                          : 'text-zinc-500 hover:text-zinc-300'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))
+                )}
               </div>
             </nav>
 
-            {/* Right: Controls */}
+            {/* Right: Controls — hidden in DIS mode */}
             <div className="flex items-center gap-1.5 shrink-0">
-              {/* Account selector */}
-              <select
-                value={selectedAccountId}
-                onChange={e => handleAccountChange(e.target.value)}
-                className="bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1 text-zinc-300 text-xs focus:outline-none focus:border-cyan-500 cursor-pointer"
-              >
-                {AD_ACCOUNTS.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
-              </select>
+              {navMode === 'morpheus' && (
+                <>
+                  {/* Account selector */}
+                  <select
+                    value={selectedAccountId}
+                    onChange={e => handleAccountChange(e.target.value)}
+                    className="bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1 text-zinc-300 text-xs focus:outline-none focus:border-cyan-500 cursor-pointer"
+                  >
+                    {AD_ACCOUNTS.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+                  </select>
 
-              {/* Date range pill */}
-              <DateRangePill
-                dateRange={dateRange}
-                customStart={customStart}
-                customEnd={customEnd}
-                setDateRange={handleSetDateRange}
-                setCustomStart={handleSetCustomStart}
-                setCustomEnd={handleSetCustomEnd}
-              />
+                  {/* Date range pill */}
+                  <DateRangePill
+                    dateRange={dateRange}
+                    customStart={customStart}
+                    customEnd={customEnd}
+                    setDateRange={handleSetDateRange}
+                    setCustomStart={handleSetCustomStart}
+                    setCustomEnd={handleSetCustomEnd}
+                  />
 
-              {/* Meta data loading indicator */}
-              {metaLoading && (
-                <span className="hidden sm:flex items-center gap-1 text-xs text-zinc-500">
-                  <svg className="animate-spin w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                  </svg>
-                  Loading…
-                </span>
-              )}
-              {!metaLoading && appData.current.length > 0 && (
-                <span className="hidden sm:flex text-xs text-zinc-600">{appData.current.length} ad sets</span>
-              )}
+                  {/* Meta data loading indicator */}
+                  {metaLoading && (
+                    <span className="hidden sm:flex items-center gap-1 text-xs text-zinc-500">
+                      <svg className="animate-spin w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24">
+                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                      </svg>
+                      Loading…
+                    </span>
+                  )}
+                  {!metaLoading && appData.current.length > 0 && (
+                    <span className="hidden sm:flex text-xs text-zinc-600">{appData.current.length} ad sets</span>
+                  )}
 
-              {/* Deal Health Score */}
-              {dealHealthScore !== null && (
-                <div className="relative group hidden sm:flex">
-                  <span className={`flex items-center gap-1 text-xs font-medium border rounded-lg px-2 py-1 cursor-default ${
-                    dealHealthScore.score >= 80 ? 'text-green-300 bg-green-950/50 border-green-700' :
-                    dealHealthScore.score >= 50 ? 'text-amber-300 bg-amber-950/50 border-amber-700' :
-                    'text-red-300 bg-red-950/50 border-red-700'
-                  }`}>
-                    Health: {dealHealthScore.score}
-                  </span>
-                  <div className="absolute right-0 top-full mt-2 z-50 invisible group-hover:visible opacity-0 group-hover:opacity-100 transition-opacity duration-150 bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl p-3 min-w-[260px] text-xs pointer-events-none">
-                    <div className="text-zinc-200 font-semibold mb-2.5">Deal Health Score: {dealHealthScore.score}/100</div>
-                    <div className="space-y-2">
-                      <div>
-                        <div className="flex justify-between items-center">
-                          <span className="text-zinc-400">Funded $ vs Target</span>
-                          <span className="text-cyan-300 font-medium">{Math.round(dealHealthScore.fundedScore)}/50</span>
+                  {/* Deal Health Score */}
+                  {dealHealthScore !== null && (
+                    <div className="relative group hidden sm:flex">
+                      <span className={`flex items-center gap-1 text-xs font-medium border rounded-lg px-2 py-1 cursor-default ${
+                        dealHealthScore.score >= 80 ? 'text-green-300 bg-green-950/50 border-green-700' :
+                        dealHealthScore.score >= 50 ? 'text-amber-300 bg-amber-950/50 border-amber-700' :
+                        'text-red-300 bg-red-950/50 border-red-700'
+                      }`}>
+                        Health: {dealHealthScore.score}
+                      </span>
+                      <div className="absolute right-0 top-full mt-2 z-50 invisible group-hover:visible opacity-0 group-hover:opacity-100 transition-opacity duration-150 bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl p-3 min-w-[260px] text-xs pointer-events-none">
+                        <div className="text-zinc-200 font-semibold mb-2.5">Deal Health Score: {dealHealthScore.score}/100</div>
+                        <div className="space-y-2">
+                          <div>
+                            <div className="flex justify-between items-center">
+                              <span className="text-zinc-400">Funded $ vs Target</span>
+                              <span className="text-cyan-300 font-medium">{Math.round(dealHealthScore.fundedScore)}/50</span>
+                            </div>
+                            <div className="text-zinc-500 text-[10px] mt-0.5">${Math.round(dealHealthScore.actualFunded / 1000)}k of ${Math.round(dealHealthScore.targetFunded / 1000)}k target</div>
+                          </div>
+                          <div>
+                            <div className="flex justify-between items-center">
+                              <span className="text-zinc-400">Funded ROAS vs Benchmark</span>
+                              <span className="text-cyan-300 font-medium">{Math.round(dealHealthScore.roasScore)}/30</span>
+                            </div>
+                            <div className="text-zinc-500 text-[10px] mt-0.5">{Math.round(dealHealthScore.actualRoas)}% vs 200% benchmark</div>
+                          </div>
+                          <div>
+                            <div className="flex justify-between items-center">
+                              <span className="text-zinc-400">Spend Efficiency</span>
+                              <span className="text-cyan-300 font-medium">{dealHealthScore.spendScore}/20</span>
+                            </div>
+                            <div className="text-zinc-500 text-[10px] mt-0.5">
+                              {dealHealthScore.spendDiff <= 25
+                                ? `within ${Math.round(dealHealthScore.spendDiff)}% of target`
+                                : `${Math.round(dealHealthScore.spendDiff)}% from target`}
+                            </div>
+                          </div>
+                          <div className="border-t border-zinc-700 pt-2 flex justify-between items-center">
+                            <span className="text-zinc-300 font-medium">Total</span>
+                            <span className="text-zinc-100 font-semibold">{dealHealthScore.score}/100</span>
+                          </div>
                         </div>
-                        <div className="text-zinc-500 text-[10px] mt-0.5">${Math.round(dealHealthScore.actualFunded / 1000)}k of ${Math.round(dealHealthScore.targetFunded / 1000)}k target</div>
-                      </div>
-                      <div>
-                        <div className="flex justify-between items-center">
-                          <span className="text-zinc-400">Funded ROAS vs Benchmark</span>
-                          <span className="text-cyan-300 font-medium">{Math.round(dealHealthScore.roasScore)}/30</span>
-                        </div>
-                        <div className="text-zinc-500 text-[10px] mt-0.5">{Math.round(dealHealthScore.actualRoas)}% vs 200% benchmark</div>
-                      </div>
-                      <div>
-                        <div className="flex justify-between items-center">
-                          <span className="text-zinc-400">Spend Efficiency</span>
-                          <span className="text-cyan-300 font-medium">{dealHealthScore.spendScore}/20</span>
-                        </div>
-                        <div className="text-zinc-500 text-[10px] mt-0.5">
-                          {dealHealthScore.spendDiff <= 25
-                            ? `within ${Math.round(dealHealthScore.spendDiff)}% of target`
-                            : `${Math.round(dealHealthScore.spendDiff)}% from target`}
-                        </div>
-                      </div>
-                      <div className="border-t border-zinc-700 pt-2 flex justify-between items-center">
-                        <span className="text-zinc-300 font-medium">Total</span>
-                        <span className="text-zinc-100 font-semibold">{dealHealthScore.score}/100</span>
                       </div>
                     </div>
-                  </div>
-                </div>
+                  )}
+
+                  {/* Key date countdown */}
+                  <KeyDateCountdown accountId={selectedAccountId} />
+
+                  {/* Alert bell */}
+                  <AlertPanel
+                    sheetsData={sheetsData}
+                    accountId={appData.accountId}
+                    accountName={appData.accountName}
+                    dateRange={dateRange}
+                    customStart={customStart}
+                    customEnd={customEnd}
+                  />
+                </>
               )}
-
-              {/* Key date countdown */}
-              <KeyDateCountdown accountId={selectedAccountId} />
-
-              {/* Alert bell */}
-              <AlertPanel
-                sheetsData={sheetsData}
-                accountId={appData.accountId}
-                accountName={appData.accountName}
-                dateRange={dateRange}
-                customStart={customStart}
-                customEnd={customEnd}
-              />
             </div>
 
           </div>
@@ -448,7 +498,14 @@ export default function Home() {
 
       {/* Main Content */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
-        {activeTab === 'pacing' && (
+
+        {/* DIS mode */}
+        {navMode === 'dis' && (
+          <DISTab view={disView} onViewChange={setDisView} />
+        )}
+
+        {/* morpheus mode */}
+        {navMode === 'morpheus' && activeTab === 'pacing' && (
           <>
             {/* Pacing sub-nav */}
             <div className="flex items-center gap-1 mb-5 bg-zinc-900 border border-zinc-800 rounded-xl p-1 w-fit">
@@ -497,10 +554,10 @@ export default function Home() {
             )}
           </>
         )}
-        {activeTab === 'snapshot' && (
+        {navMode === 'morpheus' && activeTab === 'snapshot' && (
           <SnapshotTab sheetsData={sheetsData} stateRef={snapshotStateRef} />
         )}
-        {activeTab === 'partnerships' && (
+        {navMode === 'morpheus' && activeTab === 'partnerships' && (
           <PartnershipsTab
             dateRange={dateRange}
             customStart={customStart}
@@ -508,8 +565,7 @@ export default function Home() {
             accountId={selectedAccountId}
           />
         )}
-        {activeTab === 'dis' && <DISTab />}
-        {activeTab === 'ivanbot' && (
+        {navMode === 'morpheus' && activeTab === 'ivanbot' && (
           <IvanBot
             data={appData}
             thresholds={thresholds}
@@ -518,7 +574,7 @@ export default function Home() {
             customEnd={customEnd}
           />
         )}
-        {activeTab === 'clienthub' && (
+        {navMode === 'morpheus' && activeTab === 'clienthub' && (
           <ClientHub
             data={appData}
           />

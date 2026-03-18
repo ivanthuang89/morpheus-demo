@@ -11,18 +11,26 @@ export interface DisRow {
   tofuDollars: number;
   funded: number;
   fundedDollars: number;
-  cpFunded: number;     // col O: cost per funded investor
-  tofuRoas: number;     // col T: TOFU ROAS as a number (e.g. 343 = 343%)
-  fundedRoas: number;   // col U: Funded ROAS as a number (e.g. 77 = 77%)
+  cpFunded: number;        // col O: cost per funded investor
+  tofuRoas: number;        // col T: TOFU ROAS as a number (e.g. 343 = 343%)
+  fundedRoas: number;      // col U: Funded ROAS as a number (e.g. 77 = 77%)
   dayOfWeek: string;
   month: string;
   year: string;
-  finalMonth: boolean;
+  campaignStage: string;   // col AC: Evergreen | Final Month | Final Week | Last Day
 }
 
 const DIS_SHEET_ID = '1T4zg22aPYhVwl_2a1Pzlv9ZYxYG--ozJKpuA5HqwRds';
 const CACHE_TTL = 60 * 60 * 1000; // 60 minutes
 let disCache: { data: DisRow[]; ts: number } | null = null;
+
+function parseCampaignStage(v: string | undefined): string {
+  const s = (v ?? '').trim();
+  if (s === 'Final Month') return 'Final Month';
+  if (s === 'Final Week') return 'Final Week';
+  if (s === 'Last Day') return 'Last Day';
+  return 'Evergreen'; // 'N/A' or empty → Evergreen
+}
 
 function parseNum(v: string | undefined): number {
   if (!v || v.trim() === '' || v.trim() === '-') return 0;
@@ -43,7 +51,7 @@ export async function fetchDISRows(): Promise<DisRow[]> {
   const sheets = google.sheets({ version: 'v4', auth: getAuth() });
   const res = await sheets.spreadsheets.values.get({
     spreadsheetId: DIS_SHEET_ID,
-    range: "'DB | Newsletter'!A1:Z2500",
+    range: "'DB | Newsletter'!A1:AC2500",
   });
 
   const rawRows = res.data.values || [];
@@ -64,10 +72,10 @@ export async function fetchDISRows(): Promise<DisRow[]> {
     cpFunded:    parseNum(r[14]),
     tofuRoas:    parseNum(r[19]),
     fundedRoas:  parseNum(r[20]),
-    dayOfWeek:   (r[22] ?? '').trim(),
-    month:       (r[23] ?? '').trim(),
-    year:        (r[24] ?? '').trim(),
-    finalMonth:  !!(r[25] && r[25].trim() !== '' && r[25].trim() !== '0' && r[25].trim().toLowerCase() !== 'no' && r[25].trim() !== '-'),
+    dayOfWeek:     (r[22] ?? '').trim(),
+    month:         (r[23] ?? '').trim(),
+    year:          (r[24] ?? '').trim(),
+    campaignStage: parseCampaignStage(r[28]),
   }));
 
   disCache = { data: rows, ts: Date.now() };

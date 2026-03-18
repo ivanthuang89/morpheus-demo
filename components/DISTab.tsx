@@ -5,7 +5,12 @@ import type { DisRow } from '@/lib/dis';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-type DISView = 'library' | 'issuer-match' | 'publisher-match';
+export type DISView = 'library' | 'issuer-match' | 'publisher-match';
+
+type ConfidenceTier = 'Emerging' | 'Promising' | 'Reliable' | 'Proven';
+
+const CAMPAIGN_STAGES = ['Evergreen', 'Final Month', 'Final Week', 'Last Day'] as const;
+type CampaignStage = typeof CAMPAIGN_STAGES[number];
 
 interface IssuerMatchResult {
   publisher: string;
@@ -15,6 +20,13 @@ interface IssuerMatchResult {
   reasoning: string;
 }
 
+interface ScoredIssuerResult extends IssuerMatchResult {
+  confidence: ConfidenceTier;
+  multiplier: number;
+  weightedScore: number;
+  isHighPotential: boolean;
+}
+
 interface PublisherMatchResult {
   client: string;
   predictedRoas: number;
@@ -22,6 +34,55 @@ interface PublisherMatchResult {
   campaignStageNote: string;
   reasoning: string;
 }
+
+interface ScoredPublisherResult extends PublisherMatchResult {
+  confidence: ConfidenceTier;
+  multiplier: number;
+  weightedScore: number;
+  isHighPotential: boolean;
+}
+
+// ── Confidence scoring ────────────────────────────────────────────────────────
+
+function getConfidence(sends: number): ConfidenceTier {
+  if (sends <= 2) return 'Emerging';
+  if (sends <= 5) return 'Promising';
+  if (sends <= 10) return 'Reliable';
+  return 'Proven';
+}
+
+function getMultiplier(tier: ConfidenceTier): number {
+  return tier === 'Emerging' ? 0.5 : tier === 'Promising' ? 0.75 : tier === 'Reliable' ? 0.9 : 1.0;
+}
+
+function scoreIssuerResults(results: IssuerMatchResult[]): ScoredIssuerResult[] {
+  return results
+    .map(r => {
+      const confidence = getConfidence(r.relevantSends);
+      const multiplier = getMultiplier(confidence);
+      const weightedScore = r.predictedRoas * multiplier;
+      return { ...r, confidence, multiplier, weightedScore, isHighPotential: confidence === 'Emerging' && r.predictedRoas > 200 };
+    })
+    .sort((a, b) => b.weightedScore - a.weightedScore);
+}
+
+function scorePublisherResults(results: PublisherMatchResult[]): ScoredPublisherResult[] {
+  return results
+    .map(r => {
+      const confidence = getConfidence(r.historicalSends);
+      const multiplier = getMultiplier(confidence);
+      const weightedScore = r.predictedRoas * multiplier;
+      return { ...r, confidence, multiplier, weightedScore, isHighPotential: confidence === 'Emerging' && r.predictedRoas > 200 };
+    })
+    .sort((a, b) => b.weightedScore - a.weightedScore);
+}
+
+const CONFIDENCE_STYLES: Record<ConfidenceTier, string> = {
+  Emerging:  'bg-zinc-800 text-zinc-400 border-zinc-700',
+  Promising: 'bg-amber-950/50 text-amber-400 border-amber-800',
+  Reliable:  'bg-teal-950/50 text-teal-400 border-teal-800',
+  Proven:    'bg-emerald-950/50 text-emerald-400 border-emerald-800',
+};
 
 // ── Formatting helpers ────────────────────────────────────────────────────────
 
@@ -50,6 +111,15 @@ function roasColor(n: number): string {
   return n >= 200 ? 'text-emerald-400' : n >= 100 ? 'text-amber-400' : 'text-red-400';
 }
 
+function parseDisDate(dateStr: string): Date | null {
+  if (!dateStr) return null;
+  const mdy = dateStr.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (mdy) return new Date(parseInt(mdy[3]), parseInt(mdy[1]) - 1, parseInt(mdy[2]));
+  const ymd = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (ymd) return new Date(parseInt(ymd[1]), parseInt(ymd[2]) - 1, parseInt(ymd[3]));
+  return null;
+}
+
 // ── Aggregation types ─────────────────────────────────────────────────────────
 
 interface PublisherStat {
@@ -62,7 +132,7 @@ interface PublisherStat {
   avgRoas: number;
   cpa: number;
   bestClient: string;
-  finalMonthLift: number | null;
+  bestUrgencyLift: number | null;  // best urgency stage vs Evergreen
 }
 
 interface ClientStat {
@@ -75,11 +145,17 @@ interface ClientStat {
   cpa: number;
 }
 
+interface StageStats {
+  stage: string;
+  sends: number;
+  roas: number;
+}
+
 const DOW_ORDER = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 // ── Aggregation helpers ───────────────────────────────────────────────────────
 
-function aggregatePublisher(rows: DisRow[]): Omit<PublisherStat, 'publisher' | 'bestClient' | 'finalMonthLift'> {
+function aggregatePublisher(rows: DisRow[]): Omit<PublisherStat, 'publisher' | 'bestClient' | 'bestUrgencyLift'> {
   const totalSpend = rows.reduce((s, r) => s + r.spend, 0);
   const totalFundedDollars = rows.reduce((s, r) => s + r.fundedDollars, 0);
   const totalFunded = rows.reduce((s, r) => s + r.funded, 0);
@@ -89,23 +165,40 @@ function aggregatePublisher(rows: DisRow[]): Omit<PublisherStat, 'publisher' | '
   return { totalSends: rows.length, sendsWithConversions, totalSpend, totalFundedDollars, totalFunded, avgRoas, cpa };
 }
 
-function computeFinalMonthLift(rows: DisRow[]): number | null {
-  const fm = rows.filter(r => r.finalMonth && r.spend > 0);
-  const reg = rows.filter(r => !r.finalMonth && r.spend > 0);
-  if (fm.length === 0 || reg.length === 0) return null;
-  const fmRoas = (fm.reduce((s, r) => s + r.fundedDollars, 0) / fm.reduce((s, r) => s + r.spend, 0)) * 100;
-  const regRoas = (reg.reduce((s, r) => s + r.fundedDollars, 0) / reg.reduce((s, r) => s + r.spend, 0)) * 100;
-  if (regRoas === 0) return null;
-  return ((fmRoas - regRoas) / regRoas) * 100;
+function computeStageRoas(rows: DisRow[]): StageStats[] {
+  return CAMPAIGN_STAGES.map(stage => {
+    const sr = rows.filter(r => r.campaignStage === stage && r.spend > 0);
+    const spend = sr.reduce((s, r) => s + r.spend, 0);
+    const funded = sr.reduce((s, r) => s + r.fundedDollars, 0);
+    return { stage, sends: sr.length, roas: spend > 0 ? (funded / spend) * 100 : 0 };
+  });
 }
 
-type SortKey = 'publisher' | 'totalSends' | 'avgRoas' | 'cpa' | 'totalFundedDollars' | 'totalFunded' | 'bestClient' | 'finalMonthLift';
+function computeBestUrgencyLift(rows: DisRow[]): number | null {
+  const egRows = rows.filter(r => r.campaignStage === 'Evergreen' && r.spend > 0);
+  const egSpend = egRows.reduce((s, r) => s + r.spend, 0);
+  const egRoas = egSpend > 0 ? (egRows.reduce((s, r) => s + r.fundedDollars, 0) / egSpend) * 100 : 0;
+  if (egRoas === 0 || egRows.length === 0) return null;
+
+  let best: number | null = null;
+  for (const stage of ['Final Month', 'Final Week', 'Last Day']) {
+    const sr = rows.filter(r => r.campaignStage === stage && r.spend > 0);
+    if (sr.length === 0) continue;
+    const spend = sr.reduce((s, r) => s + r.spend, 0);
+    const stageRoas = (sr.reduce((s, r) => s + r.fundedDollars, 0) / spend) * 100;
+    const lift = ((stageRoas - egRoas) / egRoas) * 100;
+    if (best === null || lift > best) best = lift;
+  }
+  return best;
+}
+
+type SortKey = 'publisher' | 'totalSends' | 'avgRoas' | 'cpa' | 'totalFundedDollars' | 'totalFunded' | 'bestClient' | 'bestUrgencyLift';
 
 function sortStats(stats: PublisherStat[], key: SortKey, dir: 'asc' | 'desc'): PublisherStat[] {
   return [...stats].sort((a, b) => {
     let cmp = 0;
     if (key === 'publisher' || key === 'bestClient') cmp = a[key].localeCompare(b[key]);
-    else if (key === 'finalMonthLift') cmp = (a.finalMonthLift ?? -Infinity) - (b.finalMonthLift ?? -Infinity);
+    else if (key === 'bestUrgencyLift') cmp = (a.bestUrgencyLift ?? -Infinity) - (b.bestUrgencyLift ?? -Infinity);
     else cmp = (a[key] as number) - (b[key] as number);
     return dir === 'asc' ? cmp : -cmp;
   });
@@ -142,12 +235,13 @@ function buildPublisherContext(rows: DisRow[], publisherName: string): string {
     .map(d => { const m = dowMap.get(d)!; return `${d.slice(0, 3)}: ${m.spend > 0 ? Math.round((m.fundedDollars / m.spend) * 100) : 0}% ROAS (${m.sends} sends)`; })
     .join(', ');
 
-  const fmRows = rows.filter(r => r.finalMonth && r.spend > 0);
-  const regRows = rows.filter(r => !r.finalMonth && r.spend > 0);
-  const fmSpend = fmRows.reduce((s, r) => s + r.spend, 0);
-  const regSpend = regRows.reduce((s, r) => s + r.spend, 0);
-  const fmRoas = fmSpend > 0 ? Math.round((fmRows.reduce((s, r) => s + r.fundedDollars, 0) / fmSpend) * 100) : 0;
-  const regRoas = regSpend > 0 ? Math.round((regRows.reduce((s, r) => s + r.fundedDollars, 0) / regSpend) * 100) : 0;
+  const stageLines = CAMPAIGN_STAGES.map(stage => {
+    const sr = rows.filter(r => r.campaignStage === stage && r.spend > 0);
+    if (sr.length === 0) return null;
+    const spend = sr.reduce((s, r) => s + r.spend, 0);
+    const roas = Math.round((sr.reduce((s, r) => s + r.fundedDollars, 0) / spend) * 100);
+    return `  ${stage}: ${sr.length} sends, ${roas}% avg ROAS`;
+  }).filter(Boolean).join('\n');
 
   const top3 = [...rows].filter(r => r.fundedRoas > 0).sort((a, b) => b.fundedRoas - a.fundedRoas).slice(0, 3);
 
@@ -159,16 +253,18 @@ ${clients.map(c => `  ${c.name}: ${c.sends} sends, ${c.roas}% avg ROAS, ${c.fund
 
 Day of week: ${dow || 'no data'}
 
-Final Month sends: ${fmRows.length} sends, ${fmRoas}% avg ROAS
-Regular sends: ${regRows.length} sends, ${regRoas}% avg ROAS
+Campaign stage performance:
+${stageLines || '  No stage data'}
 
 Top placements by ROAS:
 ${top3.map(r => `  "${r.placement}" for ${r.client} on ${r.date}: $${Math.round(r.spend).toLocaleString('en-US')} spend, ${Math.round(r.fundedRoas)}% ROAS`).join('\n') || '  None with conversions'}`;
 }
 
-function buildMatchContext(rows: DisRow[]): string {
+function buildMatchContext(rows: DisRow[], stage?: string): string {
+  const filtered = stage ? rows.filter(r => r.campaignStage === stage) : rows;
+
   const pubClientMap = new Map<string, Map<string, { spend: number; fundedDollars: number; sends: number; funded: number }>>();
-  for (const r of rows) {
+  for (const r of filtered) {
     if (!r.publisher || r.spend === 0) continue;
     if (!pubClientMap.has(r.publisher)) pubClientMap.set(r.publisher, new Map());
     const cm = pubClientMap.get(r.publisher)!;
@@ -180,12 +276,14 @@ function buildMatchContext(rows: DisRow[]): string {
     .map(([pub, cm]) => {
       const totalFundedDollars = Array.from(cm.values()).reduce((s, c) => s + c.fundedDollars, 0);
       const totalSpend = Array.from(cm.values()).reduce((s, c) => s + c.spend, 0);
-      return { pub, totalFundedDollars, avgRoas: totalSpend > 0 ? Math.round((totalFundedDollars / totalSpend) * 100) : 0, cm };
+      const totalSends = Array.from(cm.values()).reduce((s, c) => s + c.sends, 0);
+      return { pub, totalFundedDollars, totalSends, avgRoas: totalSpend > 0 ? Math.round((totalFundedDollars / totalSpend) * 100) : 0, cm };
     })
     .filter(p => p.avgRoas > 0)
     .sort((a, b) => b.totalFundedDollars - a.totalFundedDollars)
     .slice(0, 35);
 
+  const stageNote = stage ? ` (${stage} sends only)` : '';
   const lines = pubStats.map(p => {
     const clients = Array.from(p.cm.entries())
       .filter(([, c]) => c.funded > 0)
@@ -193,10 +291,10 @@ function buildMatchContext(rows: DisRow[]): string {
       .slice(0, 5)
       .map(([client, c]) => `${client}(${c.sends}x,${c.spend > 0 ? Math.round((c.fundedDollars / c.spend) * 100) : 0}%ROAS,${c.funded}funded)`)
       .join(', ');
-    return `${p.pub} [overall:${p.avgRoas}%ROAS] | clients: ${clients || 'none with conversions'}`;
+    return `${p.pub} [${p.totalSends}sends,${p.avgRoas}%ROAS] | clients: ${clients || 'none with conversions'}`;
   });
 
-  return `HISTORICAL PUBLISHER PERFORMANCE BY CLIENT (2021–2024, top 35 publishers by funded volume):\n${lines.join('\n')}`;
+  return `HISTORICAL PUBLISHER PERFORMANCE BY CLIENT (2021–2024${stageNote}, top 35 publishers by funded volume):\n${lines.join('\n')}`;
 }
 
 // ── JSON parser ───────────────────────────────────────────────────────────────
@@ -299,7 +397,8 @@ function PublisherDetail({
   onClose: () => void;
 }) {
   const agg = useMemo(() => aggregatePublisher(rows), [rows]);
-  const fmLift = useMemo(() => computeFinalMonthLift(rows), [rows]);
+  const stageStats = useMemo(() => computeStageRoas(rows), [rows]);
+  const bestUrgencyLift = useMemo(() => computeBestUrgencyLift(rows), [rows]);
   const clientStats = useMemo((): ClientStat[] => {
     const map = new Map<string, { spend: number; fundedDollars: number; funded: number; sends: number }>();
     for (const r of rows) {
@@ -317,14 +416,8 @@ function PublisherDetail({
       .sort((a, b) => b.avgRoas - a.avgRoas);
   }, [rows]);
 
-  const fmRows = rows.filter(r => r.finalMonth && r.spend > 0);
-  const regRows = rows.filter(r => !r.finalMonth && r.spend > 0);
-  const fmSpend = fmRows.reduce((s, r) => s + r.spend, 0);
-  const regSpend = regRows.reduce((s, r) => s + r.spend, 0);
-  const fmRoas = fmSpend > 0 ? (fmRows.reduce((s, r) => s + r.fundedDollars, 0) / fmSpend) * 100 : 0;
-  const regRoas = regSpend > 0 ? (regRows.reduce((s, r) => s + r.fundedDollars, 0) / regSpend) * 100 : 0;
   const top5 = useMemo(() => [...rows].filter(r => r.fundedRoas > 0).sort((a, b) => b.fundedRoas - a.fundedRoas).slice(0, 5), [rows]);
-  const liftFmt = fmtLift(fmLift);
+  const liftFmt = fmtLift(bestUrgencyLift);
 
   return (
     <div className="space-y-4">
@@ -349,7 +442,6 @@ function PublisherDetail({
             onClick={onRefreshInsight}
             disabled={insightLoading}
             className="text-[11px] text-zinc-500 hover:text-zinc-300 transition-colors disabled:opacity-40"
-            title="Refresh insight"
           >
             {insightLoading ? (
               <svg className="animate-spin w-3 h-3" fill="none" viewBox="0 0 24 24">
@@ -427,35 +519,28 @@ function PublisherDetail({
           </div>
         </div>
 
-        {/* Day of week + Final month */}
+        {/* Day of week + Stage analysis */}
         <div className="space-y-4">
           <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-4">
             <h4 className="text-sm font-semibold text-white mb-3">Day of Week Performance</h4>
             <DowBars rows={rows} />
           </div>
           <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-4">
-            <h4 className="text-sm font-semibold text-white mb-3">Final Month Analysis</h4>
-            {fmRows.length === 0 && regRows.length === 0 ? (
-              <p className="text-xs text-zinc-600">No data</p>
-            ) : (
-              <div className="grid grid-cols-2 gap-3">
-                <div className="bg-zinc-800/60 rounded-lg p-3">
-                  <p className="text-xs text-zinc-500 mb-1">Regular Sends</p>
-                  <p className="text-lg font-semibold text-white">{fmtRoas(regRoas)}</p>
-                  <p className="text-[11px] text-zinc-600 mt-0.5">{regRows.length} sends</p>
+            <div className="flex items-center justify-between mb-3">
+              <h4 className="text-sm font-semibold text-white">Campaign Stage Analysis</h4>
+              {bestUrgencyLift !== null && (
+                <span className={`text-xs font-medium ${liftFmt.cls}`}>Best urgency lift: {liftFmt.text}</span>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {stageStats.map(s => (
+                <div key={s.stage} className={`rounded-lg p-2.5 ${s.sends > 0 ? 'bg-zinc-800/60' : 'bg-zinc-900/60 opacity-40'}`}>
+                  <p className="text-[10px] text-zinc-500 mb-0.5">{s.stage}</p>
+                  <p className={`text-sm font-semibold ${s.sends > 0 ? roasColor(s.roas) : 'text-zinc-600'}`}>{s.sends > 0 ? fmtRoas(s.roas) : '—'}</p>
+                  <p className="text-[10px] text-zinc-600 mt-0.5">{s.sends} sends</p>
                 </div>
-                <div className="bg-zinc-800/60 rounded-lg p-3">
-                  <p className="text-xs text-zinc-500 mb-1">Final Month</p>
-                  <p className="text-lg font-semibold text-white">{fmtRoas(fmRoas)}</p>
-                  <p className="text-[11px] text-zinc-600 mt-0.5">{fmRows.length} sends</p>
-                </div>
-                {fmLift !== null && (
-                  <div className="col-span-2 text-center">
-                    <span className={`text-xs font-medium ${liftFmt.cls}`}>Final Month lift: {liftFmt.text}</span>
-                  </div>
-                )}
-              </div>
-            )}
+              ))}
+            </div>
           </div>
         </div>
       </div>
@@ -508,7 +593,6 @@ function SearchableSelect({
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
 
-  // Keep query in sync when value is cleared externally
   useEffect(() => { if (!value) setQuery(''); }, [value]);
 
   const filtered = useMemo(() =>
@@ -554,6 +638,16 @@ function SearchableSelect({
   );
 }
 
+// ── Confidence badge ──────────────────────────────────────────────────────────
+
+function ConfidenceBadge({ tier }: { tier: ConfidenceTier }) {
+  return (
+    <span className={`text-[10px] font-semibold border rounded px-1.5 py-0.5 ${CONFIDENCE_STYLES[tier]}`}>
+      {tier}
+    </span>
+  );
+}
+
 // ── Issuer Match view ─────────────────────────────────────────────────────────
 
 function IssuerMatchView({
@@ -562,11 +656,23 @@ function IssuerMatchView({
   rows: DisRow[]; clients: string[]; onViewPublisher: (pub: string) => void;
 }) {
   const [issuerName, setIssuerName] = useState('');
-  const [campaignStage, setCampaignStage] = useState('Evergreen');
-  const [results, setResults] = useState<IssuerMatchResult[]>([]);
+  const [campaignStage, setCampaignStage] = useState<CampaignStage>('Evergreen');
+  const [results, setResults] = useState<ScoredIssuerResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const abortRef = useRef<AbortController | null>(null);
+
+  // Filter to active clients only (at least one send >= Jan 2024)
+  const activeClients = useMemo(() => {
+    const JAN_2024 = new Date(2024, 0, 1);
+    const active = new Set<string>();
+    for (const r of rows) {
+      if (!r.client) continue;
+      const d = parseDisDate(r.date);
+      if (d && d >= JAN_2024) active.add(r.client);
+    }
+    return clients.filter(c => active.has(c));
+  }, [rows, clients]);
 
   const handleFind = async () => {
     if (!issuerName.trim()) return;
@@ -574,15 +680,15 @@ function IssuerMatchView({
     abortRef.current = new AbortController();
     setLoading(true); setResults([]); setError('');
     try {
-      const context = buildMatchContext(rows);
+      const context = buildMatchContext(rows, campaignStage);
       const acc = await streamAnalyze(
         `You are a newsletter partnerships expert. You have historical performance data below. Return ONLY valid JSON, no other text.\n\n${context}`,
-        `Based on historical newsletter partnership data from 2021-2024, recommend the top 10 publishers for ${issuerName} in ${campaignStage} campaign stage. For each publisher, provide: predicted ROAS based on similar client performance, number of relevant historical sends, best performing placement type, and one sentence explaining why this publisher fits. Rank by predicted ROAS. Return as JSON array with these exact fields: publisher (string), predictedRoas (number, e.g. 350 means 350%), relevantSends (number), bestPlacement (string), reasoning (string).`,
+        `Based on historical newsletter partnership data from 2021-2024, recommend the top 10 publishers for ${issuerName} in ${campaignStage} campaign stage. For each publisher, provide: predicted ROAS based on similar client performance, number of relevant historical sends for this stage, best performing placement type, and one sentence explaining why this publisher fits. Rank by predicted ROAS. Return as JSON array with these exact fields: publisher (string), predictedRoas (number, e.g. 350 means 350%), relevantSends (number), bestPlacement (string), reasoning (string).`,
         abortRef.current.signal,
         () => {},
       );
       const parsed = parseJSONArray<IssuerMatchResult>(acc);
-      if (parsed && parsed.length > 0) setResults(parsed.slice(0, 10));
+      if (parsed && parsed.length > 0) setResults(scoreIssuerResults(parsed.slice(0, 10)));
       else setError('Could not parse recommendations. Try again.');
     } catch (err) {
       if ((err as Error).name !== 'AbortError') setError('Request failed. Try again.');
@@ -593,22 +699,24 @@ function IssuerMatchView({
     <div className="space-y-4">
       <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-5">
         <h3 className="text-sm font-semibold text-white mb-1">Find Best Publishers for an Issuer</h3>
-        <p className="text-xs text-zinc-500 mb-4">Enter an issuer name and campaign stage to get AI-ranked publisher recommendations based on 2021–2024 performance data.</p>
+        <p className="text-xs text-zinc-500 mb-4">
+          Select an issuer and campaign stage to get AI-ranked publisher recommendations. Scores are weighted by send volume confidence.
+          <span className="ml-1.5 text-zinc-600">({activeClients.length} active issuers since Jan 2024)</span>
+        </p>
         <div className="flex gap-3 flex-wrap">
           <SearchableSelect
-            options={clients}
+            options={activeClients}
             value={issuerName}
             onChange={setIssuerName}
-            placeholder="Search issuers…"
+            placeholder="Search active issuers…"
             className="flex-1 min-w-[200px]"
           />
           <select
             value={campaignStage}
-            onChange={e => setCampaignStage(e.target.value)}
+            onChange={e => setCampaignStage(e.target.value as CampaignStage)}
             className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-cyan-500 cursor-pointer"
           >
-            <option>Evergreen</option>
-            <option>Urgency</option>
+            {CAMPAIGN_STAGES.map(s => <option key={s}>{s}</option>)}
           </select>
           <button
             onClick={handleFind}
@@ -631,14 +739,25 @@ function IssuerMatchView({
 
       {results.length > 0 && (
         <div className="space-y-2">
-          <h4 className="text-xs text-zinc-500 font-medium px-1">Top publishers for <span className="text-zinc-300">{issuerName}</span> · {campaignStage} stage</h4>
+          <h4 className="text-xs text-zinc-500 font-medium px-1">
+            Top publishers for <span className="text-zinc-300">{issuerName}</span> · {campaignStage} · ranked by weighted score
+          </h4>
           {results.map((r, i) => (
             <div key={i} className="bg-zinc-900 border border-zinc-700 rounded-xl p-4 flex gap-4 items-start">
               <div className="text-2xl font-bold text-zinc-600 w-8 shrink-0 text-right">{i + 1}</div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-start justify-between gap-2 flex-wrap">
-                  <p className="text-sm font-semibold text-white">{r.publisher}</p>
-                  <span className={`text-sm font-bold shrink-0 ${roasColor(r.predictedRoas)}`}>{fmtRoas(r.predictedRoas)}</span>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <p className="text-sm font-semibold text-white">{r.publisher}</p>
+                    <ConfidenceBadge tier={r.confidence} />
+                    {r.isHighPotential && (
+                      <span className="text-[10px] font-semibold border rounded px-1.5 py-0.5 bg-yellow-950/50 text-yellow-400 border-yellow-800">High Potential</span>
+                    )}
+                  </div>
+                  <div className="text-right shrink-0">
+                    <span className={`text-sm font-bold ${roasColor(r.weightedScore)}`}>{fmtRoas(r.weightedScore)}</span>
+                    <span className="text-[10px] text-zinc-600 ml-1">(raw {fmtRoas(r.predictedRoas)} × {r.multiplier}x)</span>
+                  </div>
                 </div>
                 <div className="flex gap-3 mt-1 flex-wrap">
                   <span className="text-xs text-zinc-500">{r.relevantSends} relevant sends</span>
@@ -669,7 +788,7 @@ function PublisherMatchView({
 }) {
   const [matchPublisher, setMatchPublisher] = useState('');
   const [matchDate, setMatchDate] = useState('');
-  const [results, setResults] = useState<PublisherMatchResult[]>([]);
+  const [results, setResults] = useState<ScoredPublisherResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const abortRef = useRef<AbortController | null>(null);
@@ -685,12 +804,12 @@ function PublisherMatchView({
       const dateNote = matchDate ? ` on or around ${matchDate}` : '';
       const acc = await streamAnalyze(
         `You are a newsletter partnerships expert. You have historical performance data below. Return ONLY valid JSON, no other text.\n\n${context}`,
-        `Based on historical newsletter partnership data from 2021-2024, which issuers/clients would be the best fit for ${matchPublisher}${dateNote}? Consider historical ROAS by client, campaign stage based on typical raise timelines, and publisher audience fit. Return top 5 recommended issuers as JSON array with these exact fields: client (string), predictedRoas (number, e.g. 350 means 350%), historicalSends (number), campaignStageNote (string, e.g. "typically in urgency period in Q1"), reasoning (string, one sentence).`,
+        `Based on historical newsletter partnership data from 2021-2024, which issuers/clients would be the best fit for ${matchPublisher}${dateNote}? Consider historical ROAS by client, campaign stage performance, and publisher audience fit. Return top 5 recommended issuers as JSON array with these exact fields: client (string), predictedRoas (number, e.g. 350 means 350%), historicalSends (number), campaignStageNote (string, e.g. "typically in urgency period in Q1"), reasoning (string, one sentence).`,
         abortRef.current.signal,
         () => {},
       );
       const parsed = parseJSONArray<PublisherMatchResult>(acc);
-      if (parsed && parsed.length > 0) setResults(parsed.slice(0, 5));
+      if (parsed && parsed.length > 0) setResults(scorePublisherResults(parsed.slice(0, 5)));
       else setError('Could not parse recommendations. Try again.');
     } catch (err) {
       if ((err as Error).name !== 'AbortError') setError('Request failed. Try again.');
@@ -701,7 +820,7 @@ function PublisherMatchView({
     <div className="space-y-4">
       <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-5">
         <h3 className="text-sm font-semibold text-white mb-1">Find Best Issuers for a Publisher</h3>
-        <p className="text-xs text-zinc-500 mb-4">Select a publisher and optional date to get AI-ranked issuer recommendations based on historical fit.</p>
+        <p className="text-xs text-zinc-500 mb-4">Select a publisher and optional date to get AI-ranked issuer recommendations. Scores are weighted by send volume confidence.</p>
         <div className="flex gap-3 flex-wrap">
           <SearchableSelect
             options={publishers}
@@ -738,14 +857,25 @@ function PublisherMatchView({
 
       {results.length > 0 && (
         <div className="space-y-2">
-          <h4 className="text-xs text-zinc-500 font-medium px-1">Best issuer fits for <span className="text-zinc-300">{matchPublisher}</span></h4>
+          <h4 className="text-xs text-zinc-500 font-medium px-1">
+            Best issuer fits for <span className="text-zinc-300">{matchPublisher}</span> · ranked by weighted score
+          </h4>
           {results.map((r, i) => (
             <div key={i} className="bg-zinc-900 border border-zinc-700 rounded-xl p-4 flex gap-4 items-start">
               <div className="text-2xl font-bold text-zinc-600 w-8 shrink-0 text-right">{i + 1}</div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-start justify-between gap-2 flex-wrap">
-                  <p className="text-sm font-semibold text-white">{r.client}</p>
-                  <span className={`text-sm font-bold shrink-0 ${roasColor(r.predictedRoas)}`}>{fmtRoas(r.predictedRoas)}</span>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <p className="text-sm font-semibold text-white">{r.client}</p>
+                    <ConfidenceBadge tier={r.confidence} />
+                    {r.isHighPotential && (
+                      <span className="text-[10px] font-semibold border rounded px-1.5 py-0.5 bg-yellow-950/50 text-yellow-400 border-yellow-800">High Potential</span>
+                    )}
+                  </div>
+                  <div className="text-right shrink-0">
+                    <span className={`text-sm font-bold ${roasColor(r.weightedScore)}`}>{fmtRoas(r.weightedScore)}</span>
+                    <span className="text-[10px] text-zinc-600 ml-1">(raw {fmtRoas(r.predictedRoas)} × {r.multiplier}x)</span>
+                  </div>
                 </div>
                 <div className="flex gap-3 mt-1 flex-wrap">
                   <span className="text-xs text-zinc-500">{r.historicalSends} historical sends</span>
@@ -763,13 +893,15 @@ function PublisherMatchView({
 
 // ── Main DISTab component ─────────────────────────────────────────────────────
 
-export default function DISTab() {
+export default function DISTab({
+  view, onViewChange,
+}: {
+  view: DISView;
+  onViewChange: (v: DISView) => void;
+}) {
   const [data, setData] = useState<{ rows: DisRow[]; publishers: string[]; clients: string[] } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-
-  // View mode
-  const [disView, setDISView] = useState<DISView>('library');
 
   // Library view state
   const [publisherSearch, setPublisherSearch] = useState('');
@@ -838,7 +970,7 @@ export default function DISTab() {
 
     streamAnalyze(
       `You are analyzing historical newsletter partnership data.\n\n${context}`,
-      `You are analyzing historical newsletter partnership data for ${selectedPublisher}. Based on ${pubRows.length} sends across ${clients} from 2021–2024, provide 3 sharp insights a partnerships manager needs to know before pitching this publisher to a new issuer. Focus on: which issuer types this publisher works best for, performance differences between evergreen vs urgency/final month sends, and any meaningful patterns in ROAS by placement type or day of week. Be specific with numbers. No markdown. No preamble. No bullet points — write in short punchy sentences separated by a line break.`,
+      `You are analyzing historical newsletter partnership data for ${selectedPublisher}. Based on ${pubRows.length} sends across ${clients} from 2021–2024, provide 3 sharp insights a partnerships manager needs to know before pitching this publisher to a new issuer. Focus on: which issuer types this publisher works best for, performance differences across campaign stages (Evergreen vs Final Month/Final Week/Last Day), and any meaningful patterns in ROAS by placement type or day of week. Be specific with numbers. No markdown. No preamble. No bullet points — write in short punchy sentences separated by a line break.`,
       publisherAbortRef.current.signal,
       txt => setPublisherInsight(txt),
     ).then(() => setPublisherInsightLoading(false)).catch(() => setPublisherInsightLoading(false));
@@ -885,7 +1017,7 @@ export default function DISTab() {
       const bestClient = Array.from(clientMap.entries())
         .map(([c, d]) => ({ c, roas: d.spend > 0 ? (d.funded / d.spend) * 100 : 0 }))
         .sort((a, b) => b.roas - a.roas)[0]?.c ?? '—';
-      return { publisher, ...agg, bestClient, finalMonthLift: computeFinalMonthLift(rows) };
+      return { publisher, ...agg, bestClient, bestUrgencyLift: computeBestUrgencyLift(rows) };
     });
   }, [clientFilteredRows]);
 
@@ -906,7 +1038,7 @@ export default function DISTab() {
   };
 
   const handleViewPublisher = (pub: string) => {
-    setDISView('library');
+    onViewChange('library');
     setSelectedPublisher(pub);
   };
 
@@ -971,47 +1103,32 @@ export default function DISTab() {
 
       {/* Header */}
       <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-5 py-4">
-        <div className="flex items-start justify-between gap-4 flex-wrap mb-4">
+        <div className="flex items-start justify-between gap-4 flex-wrap">
           <div>
             <h2 className="text-lg font-semibold text-white flex items-center gap-2">
               <span className="w-2 h-2 bg-amber-400 rounded-full"></span>
               DIS — Dynamic Inventory System
             </h2>
-            <p className="text-sm text-zinc-500 mt-0.5">Publisher Intelligence Library</p>
+            <p className="text-sm text-zinc-500 mt-0.5">Publisher Intelligence Library · {data?.rows.length.toLocaleString('en-US')} sends · 2021–2024</p>
           </div>
           <span className="text-xs text-zinc-600 bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1.5">
-            {data?.rows.length.toLocaleString('en-US')} sends · 2021–2024
+            Historical data only · Airtable integration pending
           </span>
-        </div>
-
-        {/* View toggle */}
-        <div className="flex items-center gap-1 bg-zinc-800 border border-zinc-700 rounded-xl p-1 w-fit">
-          {(['library', 'issuer-match', 'publisher-match'] as DISView[]).map(v => (
-            <button
-              key={v}
-              onClick={() => { setDISView(v); setSelectedPublisher(null); }}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
-                disView === v ? 'bg-zinc-600 text-white' : 'text-zinc-500 hover:text-zinc-300'
-              }`}
-            >
-              {v === 'library' ? 'Publisher Library' : v === 'issuer-match' ? 'Issuer Match' : 'Publisher Match'}
-            </button>
-          ))}
         </div>
       </div>
 
       {/* Issuer Match view */}
-      {disView === 'issuer-match' && (
+      {view === 'issuer-match' && (
         <IssuerMatchView rows={data?.rows ?? []} clients={data?.clients ?? []} onViewPublisher={handleViewPublisher} />
       )}
 
       {/* Publisher Match view */}
-      {disView === 'publisher-match' && (
+      {view === 'publisher-match' && (
         <PublisherMatchView rows={data?.rows ?? []} publishers={data?.publishers ?? []} />
       )}
 
       {/* Library view */}
-      {disView === 'library' && (
+      {view === 'library' && (
         <>
           {/* Library insight */}
           {(libraryInsight || libraryInsightLoading) && (
@@ -1108,15 +1225,15 @@ export default function DISTab() {
                       <Th label="Sends"                col="totalSends"         sortKey={sortKey} sortDir={sortDir} onSort={handleSort} />
                       <Th label="Avg Funded ROAS"      col="avgRoas"            sortKey={sortKey} sortDir={sortDir} onSort={handleSort} />
                       <Th label="Avg Cost per Funded"  col="cpa"                sortKey={sortKey} sortDir={sortDir} onSort={handleSort} />
-                      <Th label="Total Funded $"        col="totalFundedDollars" sortKey={sortKey} sortDir={sortDir} onSort={handleSort} />
+                      <Th label="Total Funded $"       col="totalFundedDollars" sortKey={sortKey} sortDir={sortDir} onSort={handleSort} />
                       <Th label="Funded Investors"     col="totalFunded"        sortKey={sortKey} sortDir={sortDir} onSort={handleSort} />
                       <Th label="Best Client"          col="bestClient"         sortKey={sortKey} sortDir={sortDir} onSort={handleSort} />
-                      <Th label="FM Lift"              col="finalMonthLift"     sortKey={sortKey} sortDir={sortDir} onSort={handleSort} />
+                      <Th label="Best Urgency Lift"    col="bestUrgencyLift"    sortKey={sortKey} sortDir={sortDir} onSort={handleSort} />
                     </tr>
                   </thead>
                   <tbody>
                     {displayedStats.map(p => {
-                      const liftFmt = fmtLift(p.finalMonthLift);
+                      const liftFmt = fmtLift(p.bestUrgencyLift);
                       return (
                         <tr key={p.publisher} onClick={() => setSelectedPublisher(p.publisher)}
                           className="border-b border-zinc-800/50 hover:bg-zinc-800/40 cursor-pointer transition-colors">

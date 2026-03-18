@@ -640,10 +640,22 @@ function SearchableSelect({
 
 // ── Confidence badge ──────────────────────────────────────────────────────────
 
+const CONFIDENCE_TOOLTIPS: Record<ConfidenceTier, string> = {
+  Proven:    '11+ sends — strong statistical confidence',
+  Reliable:  '6–10 sends — directionally trustworthy',
+  Promising: '3–5 sends — early signal, test carefully',
+  Emerging:  '1–2 sends — limited data, new relationship',
+};
+
 function ConfidenceBadge({ tier }: { tier: ConfidenceTier }) {
   return (
-    <span className={`text-[10px] font-semibold border rounded px-1.5 py-0.5 ${CONFIDENCE_STYLES[tier]}`}>
-      {tier}
+    <span className="relative group/badge inline-flex">
+      <span className={`text-[10px] font-semibold border rounded px-1.5 py-0.5 cursor-default ${CONFIDENCE_STYLES[tier]}`}>
+        {tier}
+      </span>
+      <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-50 invisible group-hover/badge:visible opacity-0 group-hover/badge:opacity-100 transition-opacity duration-150 pointer-events-none whitespace-nowrap bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-[11px] text-zinc-200 shadow-xl">
+        {CONFIDENCE_TOOLTIPS[tier]}
+      </span>
     </span>
   );
 }
@@ -751,7 +763,12 @@ function IssuerMatchView({
                     <p className="text-sm font-semibold text-white">{r.publisher}</p>
                     <ConfidenceBadge tier={r.confidence} />
                     {r.isHighPotential && (
-                      <span className="text-[10px] font-semibold border rounded px-1.5 py-0.5 bg-yellow-950/50 text-yellow-400 border-yellow-800">High Potential</span>
+                      <span className="relative group/hp inline-flex">
+                        <span className="text-[10px] font-semibold border rounded px-1.5 py-0.5 bg-yellow-950/50 text-yellow-400 border-yellow-800 cursor-default">High Potential</span>
+                        <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-50 invisible group-hover/hp:visible opacity-0 group-hover/hp:opacity-100 transition-opacity duration-150 pointer-events-none whitespace-nowrap bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-[11px] text-zinc-200 shadow-xl">
+                          1–2 sends but ROAS &gt; 200% — exceptional early signal
+                        </span>
+                      </span>
                     )}
                   </div>
                   <div className="text-right shrink-0">
@@ -988,7 +1005,12 @@ function PublisherMatchView({
                     <p className="text-sm font-semibold text-white">{r.client}</p>
                     <ConfidenceBadge tier={r.confidence} />
                     {r.isHighPotential && (
-                      <span className="text-[10px] font-semibold border rounded px-1.5 py-0.5 bg-yellow-950/50 text-yellow-400 border-yellow-800">High Potential</span>
+                      <span className="relative group/hp inline-flex">
+                        <span className="text-[10px] font-semibold border rounded px-1.5 py-0.5 bg-yellow-950/50 text-yellow-400 border-yellow-800 cursor-default">High Potential</span>
+                        <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-50 invisible group-hover/hp:visible opacity-0 group-hover/hp:opacity-100 transition-opacity duration-150 pointer-events-none whitespace-nowrap bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-[11px] text-zinc-200 shadow-xl">
+                          1–2 sends but ROAS &gt; 200% — exceptional early signal
+                        </span>
+                      </span>
                     )}
                   </div>
                   <div className="text-right shrink-0">

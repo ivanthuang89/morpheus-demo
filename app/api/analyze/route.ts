@@ -2,13 +2,10 @@ import { NextRequest } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
 import { AD_ACCOUNTS, KeyDates } from '@/lib/accounts';
 import { parseAdSetName } from '@/lib/parseData';
-import { fetchSheetsData, buildSheetsContext, buildPartnershipsData, buildPartnershipsContext } from '@/lib/sheets';
+import { fetchSheetsData, buildSheetsContext, buildPartnershipsData, buildPartnershipsContext, type SheetRow, type PartnershipRow } from '@/lib/sheets';
 import { fetchDISRows, buildDISContext } from '@/lib/dis';
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-
-// Filter sheets daily rows to a date range before injecting into prompts
-import type { SheetRow } from '@/lib/sheets';
 
 /** Resolve any date range preset to explicit ISO YYYY-MM-DD start/end strings. */
 function computeEffectiveDates(
@@ -54,6 +51,64 @@ function filterDailyByRange(daily: SheetRow[], effectiveStart: string, effective
     const d = new Date(2000 + parseInt(parts[2]), parseInt(parts[0]) - 1, parseInt(parts[1]));
     return d >= start && d <= end;
   });
+}
+
+function parsePartnershipDate(dateStr: string): Date | null {
+  const parts = dateStr.split('/');
+  if (parts.length === 3) {
+    const yr = parseInt(parts[2]) < 100 ? 2000 + parseInt(parts[2]) : parseInt(parts[2]);
+    return new Date(yr, parseInt(parts[0]) - 1, parseInt(parts[1]));
+  }
+  return null;
+}
+
+function buildDualPartnershipsContext(
+  filteredDaily: SheetRow[],
+  partnershipRows: PartnershipRow[],
+  effectiveStart: string,
+  effectiveEnd: string,
+): string {
+  const fmt = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
+
+  // ── Actuals: find Partnerships channel in Daily tab ──────────────────────────
+  let partnershipChannelName: string | null = null;
+  outer: for (const row of filteredDaily) {
+    for (const ch of Object.keys(row.channels)) {
+      if (/partnership|newsletter/i.test(ch)) { partnershipChannelName = ch; break outer; }
+    }
+  }
+
+  let actualsSpend = 0, actualsFundedDollars = 0;
+  if (partnershipChannelName) {
+    for (const row of filteredDaily) {
+      const m = row.channels[partnershipChannelName];
+      if (m) { actualsSpend += m.spend; actualsFundedDollars += m.fundedDollars; }
+    }
+  }
+  const actualsRoas = actualsSpend > 0 ? (actualsFundedDollars / actualsSpend) * 100 : 0;
+
+  // ── Contracted: filter Newsletters tab by date range ─────────────────────────
+  const start = new Date(effectiveStart + 'T00:00:00');
+  const end   = new Date(effectiveEnd   + 'T23:59:59');
+  const filtered = partnershipRows.filter(r => {
+    const d = parsePartnershipDate(r.date);
+    return d && d >= start && d <= end;
+  });
+  const contractedSpend        = filtered.reduce((s, r) => s + r.spend, 0);
+  const contractedFundedDollars = filtered.reduce((s, r) => s + r.fundedDollars, 0);
+  const contractedRoas = contractedSpend > 0 ? (contractedFundedDollars / contractedSpend) * 100 : 0;
+
+  if (actualsSpend === 0 && contractedSpend === 0) return '';
+
+  const actualsBlock = partnershipChannelName
+    ? `Actuals (Daily tab — cash basis, what hit each day):\nSpend: ${fmt(actualsSpend)} | Funded $: ${fmt(actualsFundedDollars)} | Funded ROAS: ${actualsRoas.toFixed(0)}%`
+    : `Actuals (Daily tab — cash basis): No Partnerships channel found in Daily tab for this period.`;
+
+  const contractedBlock = contractedSpend > 0
+    ? `Contracted (Newsletters tab — accrual basis, placement commitments):\nSpend: ${fmt(contractedSpend)} | Funded $: ${fmt(contractedFundedDollars)} | Funded ROAS: ${contractedRoas.toFixed(0)}%`
+    : `Contracted (Newsletters tab — accrual basis): No placements with start dates in this period.`;
+
+  return `\n\nPARTNERSHIPS DATA — TWO VIEWS:\n\n${actualsBlock}\n\n${contractedBlock}\n\nNote: Differences between these two views are expected. Actuals reflect daily reported spend. Contracted reflects total placement value spread across booking dates. Use Actuals for pacing questions and Contracted for partnership planning questions.`;
 }
 
 // Audience segment patterns to extract from ad set names
@@ -162,7 +217,7 @@ KEY INSIGHTS
 Three dashes maximum. Cross-channel findings only. Each insight must include a specific channel name, dollar amount, and performance metric. No Meta ad set detail here.
 
 PARTNERSHIPS
-Two to three sentences. Reference specific publishers, their ROAS, funded investors driven, and headline themes that worked. If no partnerships data is available for the period, omit this section entirely rather than writing a generic placeholder.
+Two to three sentences. Two data views are available — cite both when present, labeling which is which: "Actuals (cash basis): X / Contracted (accrual): Y". Reference specific publishers, their ROAS, funded investors driven, and headline themes that worked. If no partnerships data is available for the period, omit this section entirely rather than writing a generic placeholder.
 
 AUDIENCE & CREATIVE INSIGHTS
 Two to three sentences. Meta Ads data only. Reference specific winning ad set names, creative formats, and audience performance. Include ROAS and CPA figures.
@@ -255,26 +310,37 @@ export async function POST(req: NextRequest) {
     const resolvedPartnershipsSheetId = account?.partnershipsSheetId ?? AD_ACCOUNTS[0].partnershipsSheetId ?? '';
 
     // Cross-channel Google Sheets context — FULL dataset, unfiltered
+    let dailyRows: SheetRow[] = [];
     let sheetsContext = '';
     try {
       const sheetsData = await fetchSheetsData(resolvedSheetId);
-      console.log(`[analyze] sheets rows (full dataset): ${sheetsData.daily.length}`);
-      sheetsContext = buildSheetsContext(sheetsData.daily);
+      dailyRows = sheetsData.daily;
+      console.log(`[analyze] sheets rows (full dataset): ${dailyRows.length}`);
+      sheetsContext = buildSheetsContext(dailyRows);
     } catch {
       // Sheets unavailable — continue without it
     }
 
-    // Partnerships context — FULL dataset, unfiltered
+    // Partnerships context — FULL dataset, unfiltered (per-publisher send detail)
+    let rawPartnershipRows: PartnershipRow[] = [];
     let partnershipsContext = '';
     try {
-      const partnershipRows = await buildPartnershipsData(resolvedPartnershipsSheetId);
-      if (partnershipRows.length > 0) {
+      rawPartnershipRows = await buildPartnershipsData(resolvedPartnershipsSheetId);
+      if (rawPartnershipRows.length > 0) {
         const terminologyNote = `\n\nNote: "Newsletters" and "Partnerships" refer to the same channel. When the user asks about newsletter performance, publisher performance, or sponsored sends, reference the partnerships data below.`;
-        partnershipsContext = terminologyNote + buildPartnershipsContext(partnershipRows);
+        partnershipsContext = terminologyNote + buildPartnershipsContext(rawPartnershipRows);
       }
     } catch {
       // Partnerships data unavailable — continue without it
     }
+
+    // Dual partnerships context — period-filtered summary of both views
+    const dualPartnershipsContext = buildDualPartnershipsContext(
+      filterDailyByRange(dailyRows, effectiveStart, effectiveEnd),
+      rawPartnershipRows,
+      effectiveStart,
+      effectiveEnd,
+    );
 
     // Publisher intelligence from historical DIS dataset
     let disContext = '';
@@ -326,7 +392,7 @@ export async function POST(req: NextRequest) {
     const recommendedActionsBlock = recommendedActions
       ? `\n\nRECOMMENDED ACTIONS (top priorities — Next Steps must align with these):\n${recommendedActions}`
       : '';
-    const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, dateRangeContext, sheetsContext, partnershipsContext, disContext, clientContext, recommendedActionsBlock].filter(Boolean).join('');
+    const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, dateRangeContext, sheetsContext, dualPartnershipsContext, partnershipsContext, disContext, clientContext, recommendedActionsBlock].filter(Boolean).join('');
 
     try {
       const stream = await anthropic.messages.stream({

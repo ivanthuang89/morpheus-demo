@@ -3,15 +3,17 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { AppData } from '@/lib/types';
 import { AD_ACCOUNTS } from '@/lib/accounts';
+import type { AccountConfig } from '@/lib/sheets';
 import { StoredDoc, getDocs, saveDocs } from '@/lib/clientDocs';
 
 interface ClientHubProps {
   data: AppData;
+  accounts?: AccountConfig[];
 }
 
-export default function ClientHub({ data }: ClientHubProps) {
+export default function ClientHub({ data, accounts = AD_ACCOUNTS }: ClientHubProps) {
   const [selectedAccountId, setSelectedAccountId] = useState(
-    data.accountId ?? AD_ACCOUNTS[0].id
+    data.accountId ?? accounts[0]?.id ?? AD_ACCOUNTS[0].id
   );
   const [docs, setDocs] = useState<StoredDoc[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -128,7 +130,7 @@ export default function ClientHub({ data }: ClientHubProps) {
             onChange={e => setSelectedAccountId(e.target.value)}
             className="bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 cursor-pointer"
           >
-            {AD_ACCOUNTS.map(a => (
+            {accounts.map(a => (
               <option key={a.id} value={a.id}>{a.name}</option>
             ))}
           </select>

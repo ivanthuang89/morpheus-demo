@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import Image from 'next/image';
 import { Bot, BookOpen, ChevronDown } from 'lucide-react';
 import { AppData, ThresholdSettings, DEFAULT_THRESHOLDS } from '@/lib/types';
-import { SheetRow } from '@/lib/sheets';
+import { SheetRow, type AccountConfig } from '@/lib/sheets';
 import { getKeyDates } from '@/lib/clientDocs';
 import { AD_ACCOUNTS } from '@/lib/accounts';
 import { parseAPIResponse } from '@/lib/parseData';
@@ -193,12 +193,21 @@ export default function Home() {
   const [metaLoading, setMetaLoading] = useState(false);
   const snapshotStateRef = useRef<SnapshotSavedState | null>(null);
 
+  // ── Dynamic accounts — start with hardcoded, replace when sheet loads ────────
+  const [accounts, setAccounts] = useState<AccountConfig[]>(AD_ACCOUNTS);
+  useEffect(() => {
+    fetch('/api/accounts')
+      .then(r => r.ok ? r.json() : null)
+      .then((data: AccountConfig[] | null) => { if (data && data.length > 0) setAccounts(data); })
+      .catch(() => {}); // silent fallback — hardcoded accounts remain
+  }, []);
+
   // ── Global account selector ────────────────────────────────────────────────
   const [selectedAccountId, setSelectedAccountId] = useState<string>(AD_ACCOUNTS[0].id);
 
   const handleAccountChange = (accountId: string) => {
     setSelectedAccountId(accountId);
-    const account = AD_ACCOUNTS.find(a => a.id === accountId);
+    const account = accounts.find(a => a.id === accountId);
     setAppData(prev => ({ ...prev, current: [], accountId, accountName: account?.name ?? '' }));
     setFetchKey(k => k + 1);
   };
@@ -249,7 +258,7 @@ export default function Home() {
         if (cancelled) return;
         const rows = parseAPIResponse(json, thresholds);
         if (rows.length > 0 && !cancelled) {
-          const account = AD_ACCOUNTS.find(a => a.id === selectedAccountId);
+          const account = accounts.find(a => a.id === selectedAccountId);
           setAppData({
             current: rows,
             loadedAt: new Date().toISOString(),
@@ -410,7 +419,7 @@ export default function Home() {
                     onChange={e => handleAccountChange(e.target.value)}
                     className="bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1 text-zinc-300 text-xs focus:outline-none focus:border-cyan-500 cursor-pointer"
                   >
-                    {AD_ACCOUNTS.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+                    {accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
                   </select>
 
                   {/* Date range pill */}
@@ -576,6 +585,7 @@ export default function Home() {
         {navMode === 'morpheus' && activeTab === 'clienthub' && (
           <ClientHub
             data={appData}
+            accounts={accounts}
           />
         )}
       </main>

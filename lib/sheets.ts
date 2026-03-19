@@ -428,3 +428,64 @@ All dates are in 2026 unless otherwise noted. Dates are formatted M/D/26.
 Note: The Daily tab "forecast" columns show % variance between actuals and snapshot (Actuals vs Snapshot % delta — not dollar forecasts). The Forecast (Daily) tab contains forward-looking projections.
 ${dailyLines.join('\n')}${channelSection}`;
 }
+
+// ── Master Accounts Sheet ──────────────────────────────────────────────────────
+
+export interface AccountConfig {
+  id: string;
+  name: string;
+  sheetId?: string;
+  partnershipsSheetId?: string;
+  keyDates: { endDate: string; period1: string; period2: string; period3: string };
+}
+
+const ACCOUNTS_SHEET_CREDENTIALS = {
+  client_email: 'morpheus-sheets@morpheus-490203.iam.gserviceaccount.com',
+  private_key: '-----BEGIN PRIVATE KEY-----\nMIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQCfPAIWcRStNZJt\nutORbVaRXFWezrVkw5/l3ltSIu0j27pVFsBkznaFUi92djjwvdD6yP+P3eXn7EjS\nidgEgNHLnaOmZ/EY3nErJSUemGcDDpZondbRxcGUyNtucILsRc4k05wzLXB6hi3r\nhTvnvvFXs2YdZr7XPUDMvW3uvepTndz1NpMWgNIW/O6V/akyt8ZNsK/i81xsmrEN\n0X+NMVlCL8rD5ll5TVejayHwi9tHKzVYu9LWEGG2bPg1SCauaNFGwraMMfM8J/hg\nXcXZZsxpIOjO39tlj6ON7mm6wm7JK/oRBsuxn6jZ1RAL+TSNjCqw/UO7rHlaD++A\ndQWYzDN/AgMBAAECggEACj26yKS3NrimVUZZyxWkJq8wlokm43ctdoRJjUvPwqmk\nH0raTuF0f/icMttBqEIdCbQZs7AK1FK/EENrUEbUt2rJFq/Cst3Dm4nFDGWy4mBy\nzgGwykcUvzP34O99jCKlMnslpaj7ffXZSDeGdc4zCXfxTlzIU2GOJFzekCdIxd3c\nWa9AYSGggvf7+s66Nd3JCTOzh1RBT1NisfEPyzT91N+zIdRm9KRup9vIr41gydm2\nZKat7zkOmq83v1OVMIKNDCcoi1ehR1kjz4mgvJQRy6tpq0cZ9HKPVrfJ5MxPr0Qf\npbsfDmW/S+Pe9ETQGHBFOFGBDYLRiYW9YoCLocxsuQKBgQDNWituJ2W4zMrYMPjS\nKouD0ic+gd2tIaXXVSoiO4mxxdnOr1gOKhXPEm4hfrBt5miV0etjkDy38ShrN/MV\nQhr6GYTK8G4Bw1cVYi7PymVgyj3EobLqfdFuNLpyEmawZ7Ewfs2zWTBVHTkPc78A\nMuJm+1JnXzSKyDoACzD8xWS8ZQKBgQDGgfvlUhqyANuacjde6/3sqgP2cuSxcanX\nRaK0NxDYgeQqgsIdVHoz8baThpBl9FEnjU74yKbKR53tV/2EVDU1dMaX8f/Ka5xm\nzvcg7OJNFii5PXdzByw2m2Wco+mIG+NwmkEQeqQQZzSEvxy5xlMtK+AabpNSGCps\njvYKv5nYEwKBgDWXFYRutaYvk7Qtu5GlVrl1C5bNb1tyT4RNjmxWm02Qc5HzwogX\nxY8/oQwOst5LZfnLSaG3D5F1VvX8KOzgTof8RuJrMlo1bzF+aPcDO8exn8MD69w0\nL4aSLiH82V2qAdzFCsuGOA3OTYjRzQOxQ9JaPhwKBX0+WZyPTx54KRzdAoGAAg26\nM2ckC49itjhURlEesWIY5GXP494PKcD4q/Cd5f+CAsaTh4YmNX9cqi4MNGHQrR4T\nIRPCVfljst7kKohMfJ8Wpt/EC64NUir194s71BxUk4YFRFVgqbf11ycC9XuEYNfX\nsHn0VI8cxfrMK0fX+HGpwdw+/exuE+1usjHFP60CgYBTNtWyt4qIXtolBnJSLyj5\nC/fm5kQiuOxWcNcUW0eK6ohtP2FUVaw+CDIulN/MiZci/3K50f494NF1MJFmn4EU\n+V11jO7vylx5LeW+MMaa0jQnsi0UtlGGNLZumS8yO0BlqX52HaGkSD8dzoVJUScg\nfvRHnPYx5KAoeq9pVAr1Yw==\n-----END PRIVATE KEY-----\n',
+};
+
+let accountsCache: { data: AccountConfig[]; ts: number } | null = null;
+const ACCOUNTS_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+
+export async function buildAccountsList(): Promise<AccountConfig[]> {
+  const sheetId = process.env.ACCOUNTS_SHEET_ID;
+  if (!sheetId) return [];
+
+  if (accountsCache && Date.now() - accountsCache.ts < ACCOUNTS_CACHE_TTL) {
+    return accountsCache.data;
+  }
+
+  try {
+    const auth = new google.auth.JWT({
+      email: ACCOUNTS_SHEET_CREDENTIALS.client_email,
+      key: ACCOUNTS_SHEET_CREDENTIALS.private_key,
+      scopes: ['https://www.googleapis.com/auth/spreadsheets.readonly'],
+    });
+    const sheets = google.sheets({ version: 'v4', auth });
+    const res = await sheets.spreadsheets.values.get({
+      spreadsheetId: sheetId,
+      range: 'Accounts!A:H',
+    });
+
+    const rows = (res.data.values ?? []).slice(1); // skip header row
+    const accounts: AccountConfig[] = rows
+      .filter(r => r[0]?.toString().trim() && r[1]?.toString().trim())
+      .map(r => ({
+        name: r[0].toString().trim(),
+        id: r[1].toString().trim(),
+        sheetId: r[2]?.toString().trim() || undefined,
+        partnershipsSheetId: r[3]?.toString().trim() || undefined,
+        keyDates: {
+          endDate:  r[4]?.toString().trim() || '',
+          period1:  r[5]?.toString().trim() || '',
+          period2:  r[6]?.toString().trim() || '',
+          period3:  r[7]?.toString().trim() || '',
+        },
+      }));
+
+    accountsCache = { data: accounts, ts: Date.now() };
+    return accounts;
+  } catch {
+    return [];
+  }
+}

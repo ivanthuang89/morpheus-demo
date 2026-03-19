@@ -1093,9 +1093,12 @@ function IssuerMatchView({
     abortRef.current = new AbortController();
     setLoading(true); setResults([]); setError(''); setStageMatchedCount(null);
     try {
+      // Restrict to 2024+ sends only — excludes dormant publishers from recommendations
+      const recentRows = rows.filter(r => parseInt(r.year) >= 2024);
+
       // Pre-compute stage-filtered stats per publisher (client-side, deterministic)
       const pubStageStats = new Map<string, { sends: number; spend: number; fundedDollars: number }>();
-      for (const r of rows) {
+      for (const r of recentRows) {
         if (!r.publisher || r.campaignStage !== campaignStage || r.spend === 0) continue;
         if (!pubStageStats.has(r.publisher)) pubStageStats.set(r.publisher, { sends: 0, spend: 0, fundedDollars: 0 });
         const p = pubStageStats.get(r.publisher)!;
@@ -1105,19 +1108,19 @@ function IssuerMatchView({
       // Console log: per-publisher stage breakdown
       console.log('[Issuer Match Stage Filter]', {
         issuer: issuerName, stage: campaignStage,
-        totalRows: rows.length,
+        totalRows: rows.length, recentRows: recentRows.length,
         publishersWithStageData: pubStageStats.size,
       });
       for (const [pub, s] of pubStageStats.entries()) {
-        const totalSends = rows.filter(r => r.publisher === pub).length;
+        const totalSends = recentRows.filter(r => r.publisher === pub).length;
         const stageRoas = s.spend > 0 ? Math.round((s.fundedDollars / s.spend) * 100) : 0;
         console.log(`  ${pub}: totalSends=${totalSends}, stageSends=${s.sends}, stageRoas=${stageRoas}%`);
       }
 
-      const context = buildMatchContext(rows, campaignStage);
+      const context = buildMatchContext(recentRows, campaignStage);
       const acc = await streamAnalyze(
         `You are a newsletter partnerships expert. You have historical performance data below. Return ONLY a valid JSON array. No markdown, no backticks, no explanation, no preamble. Start your response with [ and end with ].\n\n${context}`,
-        `Based on historical newsletter partnership data from 2021-2024, recommend the top 10 publishers for ${issuerName} in ${campaignStage} campaign stage. Only include publishers that have at least one historical send in the ${campaignStage} stage. Rank by predicted ROAS. Return ONLY a valid JSON array with these exact fields: publisher (string), predictedRoas (number, e.g. 350 means 350%), relevantSends (number), bestPlacement (string), reasoning (string). Example: [{"publisher":"Morning Brew","predictedRoas":185,"relevantSends":12,"bestPlacement":"Daily Primary","reasoning":"Strong performer for tech clients"}]`,
+        `Based on newsletter partnership data from 2024 onwards, recommend the top 10 publishers for ${issuerName} in ${campaignStage} campaign stage. Only include publishers that have at least one send in the ${campaignStage} stage since 2024. Rank by predicted ROAS. Return ONLY a valid JSON array with these exact fields: publisher (string), predictedRoas (number, e.g. 350 means 350%), relevantSends (number), bestPlacement (string), reasoning (string). Example: [{"publisher":"Morning Brew","predictedRoas":185,"relevantSends":12,"bestPlacement":"Daily Primary","reasoning":"Strong performer for tech clients"}]`,
         abortRef.current.signal,
         () => {},
       );
@@ -1255,6 +1258,7 @@ function IssuerMatchView({
                 </div>
               </div>
             ))}
+            <p className="text-[11px] text-zinc-600 px-1 pt-1">Recommendations based on 2024+ sends only. Use Publisher Intelligence for full historical data.</p>
           </div>
         )}
       </div>
@@ -1320,18 +1324,19 @@ function PublisherMatchView({
     abortRef.current = new AbortController();
     setLoading(true); setResults([]); setError(''); setDowMeta(null);
     try {
-      const pubRows = rows.filter(r => r.publisher === matchPublisher);
+      // Restrict to 2024+ sends only — excludes dormant client relationships from recommendations
+      const recentPubRows = rows.filter(r => r.publisher === matchPublisher && parseInt(r.year) >= 2024);
 
-      let contextRows = pubRows;
+      let contextRows = recentPubRows;
       let dowNote = '';
       let selectedDay = '';
       let usedDow = false;
 
       if (matchDate && dateLabel) {
         selectedDay = dateLabel.day;
-        const dowRows = pubRows.filter(r => r.dayOfWeek === selectedDay);
+        const dowRows = recentPubRows.filter(r => r.dayOfWeek === selectedDay);
 
-        const calcRoas = (rs: typeof pubRows) => {
+        const calcRoas = (rs: typeof recentPubRows) => {
           const spend = rs.filter(r => r.spend > 0).reduce((s, r) => s + r.spend, 0);
           const funded = rs.filter(r => r.spend > 0).reduce((s, r) => s + r.fundedDollars, 0);
           return spend > 0 ? Math.round((funded / spend) * 100) : 0;
@@ -1339,9 +1344,9 @@ function PublisherMatchView({
         console.log('[Publisher Match DOW]', {
           selectedDate: matchDate,
           extractedDay: selectedDay,
-          totalPublisherSends: pubRows.length,
+          recentPublisherSends: recentPubRows.length,
           dowMatchedSends: dowRows.length,
-          allSendsRoas: calcRoas(pubRows) + '%',
+          allSendsRoas: calcRoas(recentPubRows) + '%',
           dowFilteredRoas: calcRoas(dowRows) + '%',
           usingDowFilter: dowRows.length >= 3,
         });
@@ -1349,9 +1354,9 @@ function PublisherMatchView({
         if (dowRows.length >= 3) {
           contextRows = dowRows;
           usedDow = true;
-          dowNote = ` The send date is ${dateLabel.formatted} (a ${selectedDay}). Performance data is filtered to historical ${selectedDay} sends only — day of week is the best available proxy for future date performance.`;
+          dowNote = ` The send date is ${dateLabel.formatted} (a ${selectedDay}). Performance data is filtered to historical ${selectedDay} sends only (2024+) — day of week is the best available proxy for future date performance.`;
         } else {
-          dowNote = ` The send date is ${dateLabel.formatted} (a ${selectedDay}). Only ${dowRows.length} historical ${selectedDay} sends exist for this publisher — showing overall average (limited day-of-week data).`;
+          dowNote = ` The send date is ${dateLabel.formatted} (a ${selectedDay}). Only ${dowRows.length} ${selectedDay} sends exist for this publisher since 2024 — showing overall 2024+ average (limited day-of-week data).`;
         }
         setDowMeta({ selectedDay, usedDow, dowSends: dowRows.length });
       }
@@ -1359,7 +1364,7 @@ function PublisherMatchView({
       const context = buildPublisherContext(contextRows, matchPublisher);
       const acc = await streamAnalyze(
         `You are a newsletter partnerships expert. You have historical performance data below. Return ONLY a valid JSON array. No markdown, no backticks, no explanation, no preamble. Start your response with [ and end with ].\n\n${context}`,
-        `Based on historical newsletter partnership data from 2021-2024, which issuers/clients would be the best fit for ${matchPublisher}?${dowNote} Consider historical ROAS by client, campaign stage performance, and publisher audience fit. Return ONLY a valid JSON array (top 5) with these exact fields: client (string), predictedRoas (number, e.g. 350 means 350%), historicalSends (number), campaignStageNote (string, e.g. "typically in urgency period in Q1"), reasoning (string, one sentence). Example: [{"client":"Acme Inc","predictedRoas":200,"historicalSends":8,"campaignStageNote":"strong in Evergreen","reasoning":"Consistent performer"}]`,
+        `Based on newsletter partnership data from 2024 onwards, which issuers/clients would be the best fit for ${matchPublisher}?${dowNote} Consider ROAS by client, campaign stage performance, and publisher audience fit. Return ONLY a valid JSON array (top 5) with these exact fields: client (string), predictedRoas (number, e.g. 350 means 350%), historicalSends (number), campaignStageNote (string, e.g. "typically in urgency period in Q1"), reasoning (string, one sentence). Example: [{"client":"Acme Inc","predictedRoas":200,"historicalSends":8,"campaignStageNote":"strong in Evergreen","reasoning":"Consistent performer"}]`,
         abortRef.current.signal,
         () => {},
       );
@@ -1549,6 +1554,7 @@ function PublisherMatchView({
                 </div>
               </div>
             ))}
+            <p className="text-[11px] text-zinc-600 px-1 pt-1">Recommendations based on 2024+ sends only. Use Publisher Intelligence for full historical data.</p>
           </div>
         )}
       </div>

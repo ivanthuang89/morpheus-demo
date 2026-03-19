@@ -445,7 +445,7 @@ const ACCOUNTS_SHEET_CREDENTIALS = {
 };
 
 let accountsCache: { data: AccountConfig[]; ts: number } | null = null;
-const ACCOUNTS_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+const ACCOUNTS_CACHE_TTL = 30 * 1000; // 30 seconds
 
 export async function buildAccountsList(): Promise<AccountConfig[]> {
   const sheetId = process.env.ACCOUNTS_SHEET_ID;

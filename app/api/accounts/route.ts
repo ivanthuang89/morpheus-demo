@@ -9,7 +9,7 @@ export async function GET() {
     const accounts = await buildAccountsList();
     if (accounts.length > 0) {
       return NextResponse.json(accounts, {
-        headers: { 'Cache-Control': 'private, max-age=300' },
+        headers: { 'Cache-Control': 'private, max-age=30, must-revalidate' },
       });
     }
   } catch {

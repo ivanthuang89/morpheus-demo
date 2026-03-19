@@ -360,22 +360,24 @@ function buildMatchContext(rows: DisRow[], stage?: string): string {
 // ── JSON parser ───────────────────────────────────────────────────────────────
 
 function parseJSONArray<T>(raw: string): { data: T[] | null; error: string | null } {
-  // Strip markdown fences and trim
-  const clean = raw.replace(/```json/g, '').replace(/```/g, '').trim();
+  // Strip markdown fences (with optional newlines, case-insensitive) and trim
+  const clean = raw.replace(/```json\n?/gi, '').replace(/```\n?/gi, '').trim();
   // Try direct parse first
   try { const d = JSON.parse(clean); if (Array.isArray(d)) return { data: d as T[], error: null }; } catch { /* fall through */ }
-  // Extract [ ... ] substring
+  // Find array boundaries and extract
   const start = clean.indexOf('[');
   const end = clean.lastIndexOf(']');
-  if (start !== -1 && end !== -1 && end > start) {
-    try {
-      const d = JSON.parse(clean.substring(start, end + 1));
-      if (Array.isArray(d)) return { data: d as T[], error: null };
-    } catch (e) {
-      return { data: null, error: `JSON parse failed: ${(e as Error).message}\n\nRaw response:\n${raw.slice(0, 500)}` };
-    }
+  if (start === -1 || end === -1 || end <= start) {
+    console.error('[DIS] No JSON array found in response:', clean.substring(0, 200));
+    return { data: null, error: `No JSON array found in response:\n${raw.slice(0, 500)}` };
   }
-  return { data: null, error: `No JSON array found in response:\n${raw.slice(0, 500)}` };
+  try {
+    const d = JSON.parse(clean.substring(start, end + 1));
+    if (Array.isArray(d)) return { data: d as T[], error: null };
+    return { data: null, error: `Parsed value is not an array:\n${raw.slice(0, 500)}` };
+  } catch (e) {
+    return { data: null, error: `JSON parse failed: ${(e as Error).message}\n\nRaw response:\n${raw.slice(0, 500)}` };
+  }
 }
 
 // ── Stream helper ─────────────────────────────────────────────────────────────

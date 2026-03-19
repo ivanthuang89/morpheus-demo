@@ -245,21 +245,33 @@ function sortStats(stats: PublisherStat[], key: SortKey, dir: 'asc' | 'desc'): P
   });
 }
 
+// ── Recency weighting ─────────────────────────────────────────────────────────
+
+function getRecencyMultiplier(year: string): number {
+  const y = parseInt(year);
+  if (y >= 2024) return 1.0;
+  if (y === 2023) return 0.85;
+  if (y === 2022) return 0.70;
+  return 0.55; // 2021 or earlier
+}
+
 // ── Context builders for AI calls ─────────────────────────────────────────────
 
 function buildPublisherContext(rows: DisRow[], publisherName: string): string {
   if (rows.length === 0) return `Publisher: ${publisherName}\nNo historical data.`;
-  const totalSpend = rows.reduce((s, r) => s + r.spend, 0);
-  const totalFundedDollars = rows.reduce((s, r) => s + r.fundedDollars, 0);
+  // Recency-weighted totals for ROAS calculation; actual $ for display
+  const wSpend = rows.reduce((s, r) => s + r.spend * getRecencyMultiplier(r.year), 0);
+  const wFunded$ = rows.reduce((s, r) => s + r.fundedDollars * getRecencyMultiplier(r.year), 0);
   const totalFunded = rows.reduce((s, r) => s + r.funded, 0);
-  const overallRoas = totalSpend > 0 ? Math.round((totalFundedDollars / totalSpend) * 100) : 0;
+  const overallRoas = wSpend > 0 ? Math.round((wFunded$ / wSpend) * 100) : 0;
 
   const clientMap = new Map<string, { spend: number; fundedDollars: number; funded: number; sends: number }>();
   for (const r of rows) {
     if (!r.client) continue;
     if (!clientMap.has(r.client)) clientMap.set(r.client, { spend: 0, fundedDollars: 0, funded: 0, sends: 0 });
     const c = clientMap.get(r.client)!;
-    c.spend += r.spend; c.fundedDollars += r.fundedDollars; c.funded += r.funded; c.sends++;
+    const w = getRecencyMultiplier(r.year);
+    c.spend += r.spend * w; c.fundedDollars += r.fundedDollars * w; c.funded += r.funded; c.sends++;
   }
   const clients = Array.from(clientMap.entries())
     .map(([c, d]) => ({ name: c, roas: d.spend > 0 ? Math.round((d.fundedDollars / d.spend) * 100) : 0, sends: d.sends, funded: d.funded }))
@@ -311,7 +323,8 @@ function buildMatchContext(rows: DisRow[], stage?: string): string {
     const cm = pubClientMap.get(r.publisher)!;
     if (!cm.has(r.client)) cm.set(r.client, { spend: 0, fundedDollars: 0, sends: 0, funded: 0 });
     const c = cm.get(r.client)!;
-    c.spend += r.spend; c.fundedDollars += r.fundedDollars; c.sends++; c.funded += r.funded;
+    const w = getRecencyMultiplier(r.year);
+    c.spend += r.spend * w; c.fundedDollars += r.fundedDollars * w; c.sends++; c.funded += r.funded;
   }
   const pubStats = Array.from(pubClientMap.entries())
     .map(([pub, cm]) => {
@@ -807,33 +820,37 @@ function AgeBars({ distribution }: { distribution: Record<string, number> }) {
   );
 }
 
-// ── Ranking methodology info popover ─────────────────────────────────────────
+// ── Ranking methodology inline panel ─────────────────────────────────────────
 
-function MethodologyInfo() {
+function MethodologyPanel() {
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    function handle(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    }
-    if (open) document.addEventListener('mousedown', handle);
-    return () => document.removeEventListener('mousedown', handle);
-  }, [open]);
   return (
-    <div ref={ref} className="relative inline-flex">
+    <div>
       <button
-        onClick={e => { e.stopPropagation(); setOpen(v => !v); }}
-        className="w-4 h-4 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-500 hover:text-zinc-300 text-[10px] font-bold flex items-center justify-center transition-colors border border-zinc-700"
-        aria-label="How matches are ranked"
+        onClick={() => setOpen(v => !v)}
+        className="text-xs text-teal-400 hover:text-teal-300 transition-colors flex items-center gap-1 font-medium"
       >
-        i
+        How matches are ranked
+        <span className="text-[10px]">{open ? '↑' : '→'}</span>
       </button>
       {open && (
-        <div className="absolute top-6 left-1/2 -translate-x-1/2 z-50 w-72 bg-zinc-900 border border-zinc-600 rounded-xl p-4 shadow-2xl">
-          <p className="text-[11px] font-semibold text-zinc-200 mb-2">How matches are ranked</p>
-          <p className="text-[11px] text-zinc-400 leading-relaxed">
-            Publishers are ranked using a weighted score combining historical Funded ROAS (60%) and audience age affinity (40%). Volume confidence is applied — publishers with more sends carry more weight. Campaign stage filters ensure only relevant historical data is used.
-          </p>
+        <div className="mt-2.5 border-l-2 border-teal-600 bg-zinc-900 border border-zinc-700 rounded-r-xl p-4 space-y-3">
+          <div>
+            <p className="text-xs font-semibold text-zinc-200 mb-0.5">Weighted Score</p>
+            <p className="text-xs text-zinc-400 leading-relaxed">Historical Funded ROAS (60%) + Audience Age Affinity (40%)</p>
+          </div>
+          <div>
+            <p className="text-xs font-semibold text-zinc-200 mb-0.5">Volume Confidence</p>
+            <p className="text-xs text-zinc-400 leading-relaxed">Proven 11+ sends · Reliable 6–10 · Promising 3–5 · Emerging 1–2. Publishers with more sends carry more weight.</p>
+          </div>
+          <div>
+            <p className="text-xs font-semibold text-zinc-200 mb-0.5">Recency Weighting</p>
+            <p className="text-xs text-zinc-400 leading-relaxed">2024+ sends carry full weight. Earlier years are progressively discounted — 2023 at 85%, 2022 at 70%, 2021 and earlier at 55% — to account for market changes and cost inflation.</p>
+          </div>
+          <div>
+            <p className="text-xs font-semibold text-zinc-200 mb-0.5">Campaign Stage Filtering</p>
+            <p className="text-xs text-zinc-400 leading-relaxed">Only sends matching your selected campaign stage are included. This ensures recommendations reflect the specific urgency context.</p>
+          </div>
         </div>
       )}
     </div>
@@ -964,12 +981,13 @@ function IssuerMatchView({
         {error && <p className="text-xs text-red-400 mt-3">{error}</p>}
       </div>
 
+      <MethodologyPanel />
+
       {results.length > 0 && (
         <div className="space-y-2">
           <div className="flex items-center justify-between px-1 flex-wrap gap-1">
             <h4 className="text-xs text-zinc-500 font-medium flex items-center gap-1.5">
               Top publishers for <span className="text-zinc-300">{issuerName}</span> · {campaignStage}
-              <MethodologyInfo />
             </h4>
             {stageMatchedCount !== null && (
               <span className="text-[11px] text-zinc-600">
@@ -1154,6 +1172,8 @@ function PublisherMatchView({
         {error && <p className="text-xs text-red-400 mt-3">{error}</p>}
       </div>
 
+      <MethodologyPanel />
+
       {/* Day of week performance panel — shown when publisher selected */}
       {dowTable && matchPublisher && (
         <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-5">
@@ -1213,7 +1233,6 @@ function PublisherMatchView({
           <div className="flex items-center justify-between px-1">
             <h4 className="text-xs text-zinc-500 font-medium flex items-center gap-1.5">
               Best issuer fits for <span className="text-zinc-300">{matchPublisher}</span>
-              <MethodologyInfo />
             </h4>
             {dowMeta && (
               <span className="text-[11px] text-zinc-600">
@@ -1472,7 +1491,12 @@ export default function DISTab({
               <span className="w-2 h-2 bg-amber-400 rounded-full"></span>
               DIS — Dynamic Inventory System
             </h2>
-            <p className="text-sm text-zinc-500 mt-0.5">Publisher Intelligence Library · {data?.rows.length.toLocaleString('en-US')} sends · 2021–2024</p>
+            <p className="text-sm text-zinc-500 mt-0.5">Publisher Intelligence Library · {data?.rows.length.toLocaleString('en-US')} sends · {(() => {
+                if (!data?.rows.length) return '2021–2024';
+                const years = data.rows.map(r => parseInt(r.year)).filter(y => !isNaN(y));
+                if (!years.length) return '2021–2024';
+                return `${Math.min(...years)}–${Math.max(...years)}`;
+              })()}</p>
           </div>
           <span className="text-xs text-zinc-600 bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1.5">
             Historical data only · Airtable integration pending

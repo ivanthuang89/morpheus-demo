@@ -51,12 +51,13 @@ export async function fetchDISRows(): Promise<DisRow[]> {
   const sheets = google.sheets({ version: 'v4', auth: getAuth() });
   const res = await sheets.spreadsheets.values.get({
     spreadsheetId: DIS_SHEET_ID,
-    range: "'DB | Newsletter'!A1:AC2500",
+    range: "'DB | Newsletter'!A1:AC10000",
   });
 
   const rawRows = res.data.values || [];
   // Row 0 = group labels, Row 1 = real column headers, data from Row 2+
   const dataRows = rawRows.slice(2).filter(r => r[1] && r[2]); // must have date + publisher
+  console.log(`[DIS] raw rows from sheet: ${rawRows.length}, data rows after filter: ${dataRows.length}`);
 
   const rows: DisRow[] = dataRows.map(r => ({
     client:      (r[0]  ?? '').trim(),

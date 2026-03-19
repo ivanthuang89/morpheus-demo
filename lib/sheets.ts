@@ -469,7 +469,16 @@ export async function buildAccountsList(): Promise<AccountConfig[]> {
 
     const rows = (res.data.values ?? []).slice(1); // skip header row
     const accounts: AccountConfig[] = rows
-      .filter(r => r[0]?.toString().trim() && r[1]?.toString().trim())
+      .filter(r => {
+        const name = r[0]?.toString().trim() ?? '';
+        const id = r[1]?.toString().trim() ?? '';
+        const nameLower = name.toLowerCase();
+        if (!name || !id) { console.log('[accounts] skipping row (empty):', name); return false; }
+        if (nameLower === 'account name') { console.log('[accounts] skipping row:', name); return false; }
+        if (nameLower === 'account') { console.log('[accounts] skipping row:', name); return false; }
+        if (!id.startsWith('act_')) { console.log('[accounts] skipping row:', name); return false; }
+        return true;
+      })
       .map(r => ({
         name: r[0].toString().trim(),
         id: r[1].toString().trim(),

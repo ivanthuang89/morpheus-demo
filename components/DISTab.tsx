@@ -50,6 +50,12 @@ interface SavedIssuerState {
   results: ScoredIssuerResult[];
 }
 
+interface ChatMessage {
+  id: string;
+  role: 'user' | 'agent';
+  text: string;
+}
+
 interface AgeMatchData {
   dealProfiles: { issuer: string; ageDistribution: Record<string, number> }[];
   publisherProfiles: { publisher: string; ageDistribution: Record<string, number> }[];
@@ -389,6 +395,32 @@ async function streamAnalyze(
       systemPromptOverride: systemContext,
       messages: [{ role: 'user', content: userMessage }],
     }),
+  });
+  if (!res.ok) throw new Error(`API error ${res.status}`);
+  const reader = res.body?.getReader();
+  if (!reader) throw new Error('No body');
+  const dec = new TextDecoder();
+  let acc = '';
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    acc += dec.decode(value, { stream: true });
+    onChunk(acc);
+  }
+  return acc;
+}
+
+async function streamChatTurn(
+  systemContext: string,
+  messages: { role: 'user' | 'assistant'; content: string }[],
+  signal: AbortSignal,
+  onChunk: (acc: string) => void,
+): Promise<string> {
+  const res = await fetch('/api/analyze', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    signal,
+    body: JSON.stringify({ adSets: [], thresholds: {}, systemPromptOverride: systemContext, messages }),
   });
   if (!res.ok) throw new Error(`API error ${res.status}`);
   const reader = res.body?.getReader();
@@ -857,6 +889,171 @@ function MethodologyPanel() {
   );
 }
 
+// ── DIS Chat Panel ────────────────────────────────────────────────────────────
+
+const DIS_CHAT_SYSTEM = `You are a partnerships intelligence analyst for DealMaker Reach. You have access to historical newsletter partnership data from 2021-2026 covering 130+ publishers and 60+ issuers. Your job is to explain publisher-issuer match recommendations clearly and specifically.
+
+When explaining a recommendation always reference:
+- Number of historical sends between this publisher and issuer or similar issuers
+- Average Funded ROAS with recency context (recent years weighted more heavily)
+- Audience age affinity score and what it means in plain English
+- Campaign stage performance if relevant (evergreen vs final month vs final week vs final day)
+- Day of week performance if relevant
+- Any notable outliers or caveats in the data
+
+Be specific with numbers. Be concise — 3-5 sentences per response. No markdown, no asterisks, no bullet points. Write in plain confident prose like a senior analyst briefing a colleague.`;
+
+function DISChatPanel({
+  contextText, pendingQuestion, onPendingConsumed, suggestedQuestions,
+}: {
+  contextText: string;
+  pendingQuestion: string | null;
+  onPendingConsumed: () => void;
+  suggestedQuestions: string[];
+}) {
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [input, setInput] = useState('');
+  const [streaming, setStreaming] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+  }, [messages]);
+
+  const submitQuestion = async (q: string) => {
+    const trimmed = q.trim();
+    if (!trimmed || streaming) return;
+    const userMsg: ChatMessage = { id: crypto.randomUUID(), role: 'user', text: trimmed };
+    const agentId = crypto.randomUUID();
+    setMessages(prev => [...prev, userMsg, { id: agentId, role: 'agent', text: '' }]);
+    setInput('');
+    setStreaming(true);
+
+    if (abortRef.current) abortRef.current.abort();
+    abortRef.current = new AbortController();
+
+    // Build full message history for multi-turn
+    const history = messages
+      .map(m => ({ role: m.role === 'user' ? 'user' as const : 'assistant' as const, content: m.text }))
+      .filter(m => m.content);
+    const allMessages = [...history, { role: 'user' as const, content: trimmed }];
+
+    try {
+      await streamChatTurn(
+        DIS_CHAT_SYSTEM + '\n\n' + contextText,
+        allMessages,
+        abortRef.current.signal,
+        (acc) => setMessages(prev => prev.map(m => m.id === agentId ? { ...m, text: acc } : m)),
+      );
+    } catch (err) {
+      if ((err as Error).name !== 'AbortError') {
+        setMessages(prev => prev.map(m => m.id === agentId ? { ...m, text: 'Request failed. Try again.' } : m));
+      }
+    } finally {
+      setStreaming(false);
+    }
+  };
+
+  useEffect(() => {
+    if (pendingQuestion) {
+      onPendingConsumed();
+      submitQuestion(pendingQuestion);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingQuestion]);
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitQuestion(input); }
+  };
+
+  const lastAgentId = messages.filter(m => m.role === 'agent').at(-1)?.id;
+
+  return (
+    <div className="flex flex-col bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden" style={{ height: 'calc(100vh - 260px)', minHeight: 520 }}>
+      {/* Header */}
+      <div className="px-4 py-3 border-b border-zinc-700 shrink-0">
+        <h3 className="text-sm font-semibold text-white">Ask about these matches</h3>
+        <p className="text-[11px] text-zinc-500 mt-0.5 leading-snug">Ask why a publisher was recommended, compare two, or dig into historical performance</p>
+      </div>
+
+      {/* Messages */}
+      <div ref={scrollRef} className="flex-1 overflow-y-auto p-3 space-y-3">
+        {messages.length === 0 ? (
+          <div className="space-y-2 pt-1">
+            {suggestedQuestions.map((q, i) => (
+              <button
+                key={i}
+                onClick={() => submitQuestion(q)}
+                className="w-full text-left text-xs text-zinc-400 hover:text-zinc-200 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 hover:border-zinc-500 rounded-lg px-3 py-2.5 transition-colors leading-snug"
+              >
+                {q}
+              </button>
+            ))}
+          </div>
+        ) : (
+          messages.map(m => (
+            <div key={m.id} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+              {m.role === 'user' ? (
+                <div className="max-w-[85%] bg-cyan-700 text-white text-xs rounded-2xl rounded-tr-sm px-3 py-2 leading-relaxed">
+                  {m.text}
+                </div>
+              ) : (
+                <div className="max-w-[98%] bg-zinc-800 border border-zinc-700 rounded-2xl rounded-tl-sm px-3 py-2.5 group relative">
+                  {m.text ? (
+                    <>
+                      <p className="text-xs text-zinc-200 leading-relaxed pr-8">{m.text}</p>
+                      {m.id !== lastAgentId || !streaming ? (
+                        <button
+                          onClick={() => { navigator.clipboard.writeText(m.text); setCopiedId(m.id); setTimeout(() => setCopiedId(null), 1500); }}
+                          className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 text-[10px] text-zinc-500 hover:text-zinc-300 transition-all"
+                        >
+                          {copiedId === m.id ? 'copied' : 'copy'}
+                        </button>
+                      ) : (
+                        <span className="absolute top-2.5 right-2.5 inline-block w-1 h-3 bg-teal-400 animate-pulse rounded-sm" />
+                      )}
+                    </>
+                  ) : (
+                    <div className="flex items-center gap-1 py-0.5">
+                      <span className="w-1.5 h-1.5 bg-zinc-500 rounded-full animate-bounce [animation-delay:0ms]" />
+                      <span className="w-1.5 h-1.5 bg-zinc-500 rounded-full animate-bounce [animation-delay:150ms]" />
+                      <span className="w-1.5 h-1.5 bg-zinc-500 rounded-full animate-bounce [animation-delay:300ms]" />
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Input */}
+      <div className="px-3 py-3 border-t border-zinc-700 shrink-0">
+        <div className="flex gap-2">
+          <input
+            type="text"
+            value={input}
+            onChange={e => setInput(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder="Ask a question…"
+            disabled={streaming}
+            className="flex-1 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-cyan-500 disabled:opacity-50"
+          />
+          <button
+            onClick={() => submitQuestion(input)}
+            disabled={!input.trim() || streaming}
+            className="bg-cyan-700 hover:bg-cyan-600 disabled:bg-zinc-700 disabled:text-zinc-500 text-white text-xs px-3 py-2 rounded-lg transition-colors shrink-0 font-medium"
+          >
+            →
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── Issuer Match view ─────────────────────────────────────────────────────────
 
 function IssuerMatchView({
@@ -874,6 +1071,7 @@ function IssuerMatchView({
   const [error, setError] = useState('');
   const [stageMatchedCount, setStageMatchedCount] = useState<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const [chatPendingQ, setChatPendingQ] = useState<string | null>(null);
 
   // Filter to active clients only (at least one send >= Jan 2024)
   const activeClients = useMemo(() => {
@@ -939,86 +1137,135 @@ function IssuerMatchView({
     } finally { setLoading(false); }
   };
 
+  const chatContext = useMemo(() => {
+    const resultLines = results.map((r, i) =>
+      `${i + 1}. ${r.publisher}: weightedScore=${Math.round(r.weightedScore)}%, predictedRoas=${r.predictedRoas}%, sends=${r.relevantSends}, confidence=${r.confidence}, affinityScore=${r.affinityScore}%, reasoning="${r.reasoning}"`
+    ).join('\n');
+    const issuerRows = rows.filter(r => r.client === issuerName);
+    const pubStats = new Map<string, { sends: number; spend: number; fundedDollars: number }>();
+    for (const r of issuerRows) {
+      if (!r.publisher || r.spend === 0) continue;
+      if (!pubStats.has(r.publisher)) pubStats.set(r.publisher, { sends: 0, spend: 0, fundedDollars: 0 });
+      const p = pubStats.get(r.publisher)!;
+      p.sends++; p.spend += r.spend; p.fundedDollars += r.fundedDollars;
+    }
+    const histLines = Array.from(pubStats.entries())
+      .map(([pub, s]) => `  ${pub}: ${s.sends} sends, ${s.spend > 0 ? Math.round((s.fundedDollars / s.spend) * 100) : 0}% ROAS`)
+      .join('\n');
+    return `CURRENT CONTEXT:\nIssuer: ${issuerName || 'not selected'}\nCampaign Stage: ${campaignStage}\n\nRECOMMENDED PUBLISHERS:\n${resultLines || '  (none yet — run Find Best Publishers first)'}\n\nHISTORICAL SENDS FOR ${issuerName || 'this issuer'}:\n${histLines || '  No direct history found'}`;
+  }, [results, rows, issuerName, campaignStage]);
+
+  const suggestedQuestions = useMemo(() => {
+    const pub1 = results[0]?.publisher ?? 'Morning Brew';
+    const pub2 = results[1]?.publisher ?? '1440 Media';
+    return [
+      `Why was ${pub1} recommended for ${issuerName || 'this issuer'}?`,
+      `How has ${pub2} performed in ${campaignStage} campaigns historically?`,
+      `Compare ${pub1} vs ${pub2} for ${issuerName || 'this issuer'}`,
+    ];
+  }, [results, issuerName, campaignStage]);
+
   return (
-    <div className="space-y-4">
-      <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-5">
-        <h3 className="text-sm font-semibold text-white mb-1">Find Best Publishers for an Issuer</h3>
-        <p className="text-xs text-zinc-500 mb-4">
-          Select an issuer and campaign stage to get AI-ranked publisher recommendations. Scores are weighted by send volume confidence.
-          <span className="ml-1.5 text-zinc-600">({activeClients.length} active issuers since Jan 2024)</span>
-        </p>
-        <div className="flex gap-3 flex-wrap">
-          <SearchableSelect
-            options={activeClients}
-            value={issuerName}
-            onChange={setIssuerName}
-            placeholder="Search active issuers…"
-            className="flex-1 min-w-[200px]"
-          />
-          <select
-            value={campaignStage}
-            onChange={e => setCampaignStage(e.target.value as CampaignStage)}
-            className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-cyan-500 cursor-pointer"
-          >
-            {CAMPAIGN_STAGES.map(s => <option key={s}>{s}</option>)}
-          </select>
-          <button
-            onClick={handleFind}
-            disabled={!issuerName.trim() || loading}
-            className="bg-cyan-700 hover:bg-cyan-600 disabled:bg-zinc-700 disabled:text-zinc-500 text-white text-sm px-4 py-2 rounded-lg transition-colors font-medium"
-          >
-            {loading ? (
-              <span className="flex items-center gap-2">
-                <svg className="animate-spin w-3.5 h-3.5" fill="none" viewBox="0 0 24 24">
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                </svg>
-                Analyzing…
-              </span>
-            ) : 'Find Best Publishers'}
-          </button>
-        </div>
-        {error && <p className="text-xs text-red-400 mt-3">{error}</p>}
-      </div>
-
-      <MethodologyPanel />
-
-      {results.length > 0 && (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between px-1 flex-wrap gap-1">
-            <h4 className="text-xs text-zinc-500 font-medium flex items-center gap-1.5">
-              Top publishers for <span className="text-zinc-300">{issuerName}</span> · {campaignStage}
-            </h4>
-            {stageMatchedCount !== null && (
-              <span className="text-[11px] text-zinc-600">
-                {campaignStage} history only — {stageMatchedCount} publishers matched
-              </span>
-            )}
-          </div>
-          {results.map((r, i) => (
-            <div
-              key={i}
-              onClick={() => onViewPublisher(r.publisher, { issuerName, campaignStage, results })}
-              className="bg-zinc-900 border border-zinc-700 hover:border-zinc-500 hover:bg-zinc-800/70 rounded-xl p-4 flex gap-4 items-start cursor-pointer transition-colors"
+    <div className="flex gap-4 items-start">
+      {/* Left: form + results (60%) */}
+      <div className="flex-[3] min-w-0 space-y-4">
+        <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-5">
+          <h3 className="text-sm font-semibold text-white mb-1">Find Best Publishers for an Issuer</h3>
+          <p className="text-xs text-zinc-500 mb-4">
+            Select an issuer and campaign stage to get AI-ranked publisher recommendations. Scores are weighted by send volume confidence.
+            <span className="ml-1.5 text-zinc-600">({activeClients.length} active issuers since Jan 2024)</span>
+          </p>
+          <div className="flex gap-3 flex-wrap">
+            <SearchableSelect
+              options={activeClients}
+              value={issuerName}
+              onChange={setIssuerName}
+              placeholder="Search active issuers…"
+              className="flex-1 min-w-[200px]"
+            />
+            <select
+              value={campaignStage}
+              onChange={e => setCampaignStage(e.target.value as CampaignStage)}
+              className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-cyan-500 cursor-pointer"
             >
-              <div className="text-2xl font-bold text-zinc-600 w-8 shrink-0 text-right leading-none pt-0.5">{i + 1}</div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-start justify-between gap-4">
-                  <p className="text-sm font-semibold text-white">{r.publisher}</p>
-                  <div className="text-right shrink-0 w-24">
-                    <p className={`text-sm font-bold tabular-nums ${roasColor(r.weightedScore)}`}>{fmtRoas(r.weightedScore)}</p>
-                    <p className="text-[10px] text-zinc-600 tabular-nums">{r.relevantSends} sends</p>
+              {CAMPAIGN_STAGES.map(s => <option key={s}>{s}</option>)}
+            </select>
+            <button
+              onClick={handleFind}
+              disabled={!issuerName.trim() || loading}
+              className="bg-cyan-700 hover:bg-cyan-600 disabled:bg-zinc-700 disabled:text-zinc-500 text-white text-sm px-4 py-2 rounded-lg transition-colors font-medium"
+            >
+              {loading ? (
+                <span className="flex items-center gap-2">
+                  <svg className="animate-spin w-3.5 h-3.5" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                  </svg>
+                  Analyzing…
+                </span>
+              ) : 'Find Best Publishers'}
+            </button>
+          </div>
+          {error && <p className="text-xs text-red-400 mt-3">{error}</p>}
+        </div>
+
+        <MethodologyPanel />
+
+        {results.length > 0 && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between px-1 flex-wrap gap-1">
+              <h4 className="text-xs text-zinc-500 font-medium">
+                Top publishers for <span className="text-zinc-300">{issuerName}</span> · {campaignStage}
+              </h4>
+              {stageMatchedCount !== null && (
+                <span className="text-[11px] text-zinc-600">
+                  {campaignStage} history only — {stageMatchedCount} publishers matched
+                </span>
+              )}
+            </div>
+            {results.map((r, i) => (
+              <div
+                key={i}
+                onClick={() => onViewPublisher(r.publisher, { issuerName, campaignStage, results })}
+                className="bg-zinc-900 border border-zinc-700 hover:border-zinc-500 hover:bg-zinc-800/70 rounded-xl p-4 flex gap-4 items-start cursor-pointer transition-colors"
+              >
+                <div className="text-2xl font-bold text-zinc-600 w-8 shrink-0 text-right leading-none pt-0.5">{i + 1}</div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-start justify-between gap-4">
+                    <p className="text-sm font-semibold text-white">{r.publisher}</p>
+                    <div className="text-right shrink-0 w-24">
+                      <p className={`text-sm font-bold tabular-nums ${roasColor(r.weightedScore)}`}>{fmtRoas(r.weightedScore)}</p>
+                      <p className="text-[10px] text-zinc-600 tabular-nums">{r.relevantSends} sends</p>
+                    </div>
+                  </div>
+                  {r.bestPlacement && (
+                    <p className="text-xs text-zinc-500 mt-1">Best: {r.bestPlacement}</p>
+                  )}
+                  {r.reasoning && <p className="text-xs text-zinc-400 mt-2">{r.reasoning}</p>}
+                  <div className="flex justify-end mt-2">
+                    <button
+                      onClick={e => { e.stopPropagation(); setChatPendingQ(`Why was ${r.publisher} recommended for ${issuerName}?`); }}
+                      className="text-[11px] text-teal-500 hover:text-teal-300 transition-colors"
+                    >
+                      Ask why →
+                    </button>
                   </div>
                 </div>
-                {r.bestPlacement && (
-                  <p className="text-xs text-zinc-500 mt-1">Best: {r.bestPlacement}</p>
-                )}
-                {r.reasoning && <p className="text-xs text-zinc-400 mt-2">{r.reasoning}</p>}
               </div>
-            </div>
-          ))}
-        </div>
-      )}
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Right: chat panel (40%) */}
+      <div className="flex-[2] sticky top-4">
+        <DISChatPanel
+          contextText={chatContext}
+          pendingQuestion={chatPendingQ}
+          onPendingConsumed={() => setChatPendingQ(null)}
+          suggestedQuestions={suggestedQuestions}
+        />
+      </div>
     </div>
   );
 }
@@ -1046,6 +1293,7 @@ function PublisherMatchView({
   const [error, setError] = useState('');
   const [dowMeta, setDowMeta] = useState<{ selectedDay: string; usedDow: boolean; dowSends: number } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const [chatPendingQ, setChatPendingQ] = useState<string | null>(null);
 
   // DOW performance table for selected publisher
   const dowTable = useMemo(() => {
@@ -1124,144 +1372,194 @@ function PublisherMatchView({
 
   const dowMaxRoas = dowTable ? Math.max(...dowTable.map(d => d.roas), 1) : 1;
 
+  const chatContext = useMemo(() => {
+    const resultLines = results.map((r, i) =>
+      `${i + 1}. ${r.client}: weightedScore=${Math.round(r.weightedScore)}%, predictedRoas=${r.predictedRoas}%, sends=${r.historicalSends}, confidence=${r.confidence}, affinityScore=${r.affinityScore}%, reasoning="${r.reasoning}"`
+    ).join('\n');
+    const pubRows = rows.filter(r => r.publisher === matchPublisher && r.spend > 0);
+    const clientStats = new Map<string, { sends: number; spend: number; fundedDollars: number }>();
+    for (const r of pubRows) {
+      if (!r.client) continue;
+      if (!clientStats.has(r.client)) clientStats.set(r.client, { sends: 0, spend: 0, fundedDollars: 0 });
+      const p = clientStats.get(r.client)!;
+      p.sends++; p.spend += r.spend; p.fundedDollars += r.fundedDollars;
+    }
+    const histLines = Array.from(clientStats.entries())
+      .map(([c, s]) => `  ${c}: ${s.sends} sends, ${s.spend > 0 ? Math.round((s.fundedDollars / s.spend) * 100) : 0}% ROAS`)
+      .join('\n');
+    const dowLines = dowTable ? dowTable.filter(d => d.roas > 0)
+      .map(d => `  ${d.day}: ${Math.round(d.roas)}% ROAS (${d.sends} sends)`).join('\n') : '';
+    return `CURRENT CONTEXT:\nPublisher: ${matchPublisher || 'not selected'}\n${matchDate ? `Send Date: ${matchDate} (${dateLabel?.day ?? ''})` : ''}\n\nRECOMMENDED ISSUERS:\n${resultLines || '  (none yet — run Find Best Issuers first)'}\n\nHISTORICAL SENDS FOR ${matchPublisher || 'this publisher'} BY CLIENT:\n${histLines || '  No history found'}\n\nDAY OF WEEK PERFORMANCE:\n${dowLines || '  No data'}`;
+  }, [results, rows, matchPublisher, matchDate, dateLabel, dowTable]);
+
+  const suggestedQuestions = useMemo(() => {
+    const client1 = results[0]?.client ?? 'the top issuer';
+    return [
+      `Which issuer has the best historical ROAS with ${matchPublisher || 'this publisher'}?`,
+      `How does ${matchPublisher || 'this publisher'} perform in Final Week campaigns?`,
+      `Why was ${client1} recommended for ${matchPublisher || 'this publisher'}?`,
+    ];
+  }, [results, matchPublisher]);
+
   return (
-    <div className="space-y-4">
-      <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-5">
-        <h3 className="text-sm font-semibold text-white mb-1">Find Best Issuers for a Publisher</h3>
-        <p className="text-xs text-zinc-500 mb-4">
-          Select a publisher and optional send date to get AI-ranked issuer recommendations. When a date is provided, predictions are based on historical performance for that day of week.
-        </p>
-        <div className="flex gap-3 flex-wrap">
-          <SearchableSelect
-            options={publishers}
-            value={matchPublisher}
-            onChange={v => { setMatchPublisher(v); setResults([]); setDowMeta(null); }}
-            placeholder="Search publishers…"
-            className="flex-1 min-w-[200px]"
-          />
-          <div className="flex flex-col gap-1">
-            <input
-              type="date"
-              value={matchDate}
-              onChange={e => setMatchDate(e.target.value)}
-              className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-cyan-500 [color-scheme:dark]"
-              style={{ colorScheme: 'dark' }}
+    <div className="flex gap-4 items-start">
+      {/* Left: form + results (60%) */}
+      <div className="flex-[3] min-w-0 space-y-4">
+        <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-5">
+          <h3 className="text-sm font-semibold text-white mb-1">Find Best Issuers for a Publisher</h3>
+          <p className="text-xs text-zinc-500 mb-4">
+            Select a publisher and optional send date to get AI-ranked issuer recommendations. When a date is provided, predictions are based on historical performance for that day of week.
+          </p>
+          <div className="flex gap-3 flex-wrap">
+            <SearchableSelect
+              options={publishers}
+              value={matchPublisher}
+              onChange={v => { setMatchPublisher(v); setResults([]); setDowMeta(null); }}
+              placeholder="Search publishers…"
+              className="flex-1 min-w-[200px]"
             />
+            <div className="flex flex-col gap-1">
+              <input
+                type="date"
+                value={matchDate}
+                onChange={e => setMatchDate(e.target.value)}
+                className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-cyan-500 [color-scheme:dark]"
+                style={{ colorScheme: 'dark' }}
+              />
+              {dateLabel && (
+                <span className="text-[11px] text-cyan-400 font-medium px-1">
+                  Available: {dateLabel.day}, {dateLabel.formatted}
+                </span>
+              )}
+            </div>
+            <button
+              onClick={handleFind}
+              disabled={!matchPublisher.trim() || loading}
+              className="bg-cyan-700 hover:bg-cyan-600 disabled:bg-zinc-700 disabled:text-zinc-500 text-white text-sm px-4 py-2 rounded-lg transition-colors font-medium self-start"
+            >
+              {loading ? (
+                <span className="flex items-center gap-2">
+                  <svg className="animate-spin w-3.5 h-3.5" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                  </svg>
+                  Analyzing…
+                </span>
+              ) : 'Find Best Issuers'}
+            </button>
+          </div>
+          {error && <p className="text-xs text-red-400 mt-3">{error}</p>}
+        </div>
+
+        <MethodologyPanel />
+
+        {/* Day of week performance panel — shown when publisher selected */}
+        {dowTable && matchPublisher && (
+          <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-5">
+            <div className="flex items-center justify-between mb-3">
+              <h4 className="text-sm font-semibold text-white">Day of Week Performance — {matchPublisher}</h4>
+              <p className="text-[11px] text-zinc-600">Day of week is the best available proxy for future send performance</p>
+            </div>
+            <div className="flex items-end gap-2 h-20">
+              {dowTable.map(d => {
+                const h = d.roas > 0 ? Math.max(4, (d.roas / dowMaxRoas) * 64) : 0;
+                const isSelected = dateLabel?.day === d.day;
+                const isTop = d.roas > 0 && d.roas === Math.max(...dowTable.map(x => x.roas));
+                return (
+                  <div key={d.day} className="flex flex-col items-center gap-1 flex-1">
+                    <div className="relative flex items-end" style={{ height: 64 }}>
+                      <div
+                        className={`w-full rounded-sm ${
+                          isSelected ? 'bg-cyan-400 ring-1 ring-cyan-300' :
+                          isTop ? 'bg-cyan-600' : 'bg-zinc-700'
+                        }`}
+                        style={{ height: h || 2 }}
+                        title={`${d.day}: ${fmtRoas(d.roas)} avg ROAS (${d.sends} sends)`}
+                      />
+                    </div>
+                    <span className={`text-[9px] leading-none font-medium ${isSelected ? 'text-cyan-400' : 'text-zinc-500'}`}>{d.day.slice(0, 2)}</span>
+                    {d.roas > 0 && <span className={`text-[9px] leading-none ${isSelected ? 'text-cyan-300' : 'text-zinc-500'}`}>{Math.round(d.roas)}%</span>}
+                    {d.sends > 0 && <span className="text-[8px] text-zinc-700 leading-none">{d.sends}x</span>}
+                  </div>
+                );
+              })}
+            </div>
             {dateLabel && (
-              <span className="text-[11px] text-cyan-400 font-medium px-1">
-                Available: {dateLabel.day}, {dateLabel.formatted}
-              </span>
+              <p className="text-[11px] text-zinc-600 mt-2">
+                {dateLabel.day} highlighted — selected date falls on a {dateLabel.day}
+              </p>
             )}
           </div>
-          <button
-            onClick={handleFind}
-            disabled={!matchPublisher.trim() || loading}
-            className="bg-cyan-700 hover:bg-cyan-600 disabled:bg-zinc-700 disabled:text-zinc-500 text-white text-sm px-4 py-2 rounded-lg transition-colors font-medium self-start"
-          >
-            {loading ? (
-              <span className="flex items-center gap-2">
-                <svg className="animate-spin w-3.5 h-3.5" fill="none" viewBox="0 0 24 24">
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                </svg>
-                Analyzing…
-              </span>
-            ) : 'Find Best Issuers'}
-          </button>
-        </div>
-        {error && <p className="text-xs text-red-400 mt-3">{error}</p>}
+        )}
+
+        {/* Publisher audience profile */}
+        {matchPublisher && ageMatchData && (() => {
+          const profile = ageMatchData.publisherProfiles.find(
+            p => p.publisher.toLowerCase() === matchPublisher.toLowerCase(),
+          );
+          if (!profile) return null;
+          return (
+            <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-5">
+              <h4 className="text-sm font-semibold text-white mb-1">Publisher Audience — {matchPublisher}</h4>
+              <p className="text-xs text-zinc-500 mb-3">Age distribution of this publisher&apos;s audience</p>
+              <AgeBars distribution={profile.ageDistribution} />
+            </div>
+          );
+        })()}
+
+        {results.length > 0 && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between px-1">
+              <h4 className="text-xs text-zinc-500 font-medium">
+                Best issuer fits for <span className="text-zinc-300">{matchPublisher}</span>
+              </h4>
+              {dowMeta && (
+                <span className="text-[11px] text-zinc-600">
+                  {dowMeta.usedDow
+                    ? `Predicted ROAS based on historical ${dowMeta.selectedDay} performance (${dowMeta.dowSends} sends)`
+                    : `Limited ${dowMeta.selectedDay} data (${dowMeta.dowSends} sends) — showing overall average`}
+                </span>
+              )}
+            </div>
+            {results.map((r, i) => (
+              <div key={i} className="bg-zinc-900 border border-zinc-700 rounded-xl p-4 flex gap-4 items-start">
+                <div className="text-2xl font-bold text-zinc-600 w-8 shrink-0 text-right leading-none pt-0.5">{i + 1}</div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-start justify-between gap-4">
+                    <p className="text-sm font-semibold text-white">{r.client}</p>
+                    <div className="text-right shrink-0 w-24">
+                      <p className={`text-sm font-bold tabular-nums ${roasColor(r.weightedScore)}`}>{fmtRoas(r.weightedScore)}</p>
+                      <p className="text-[10px] text-zinc-600 tabular-nums">{r.historicalSends} sends</p>
+                    </div>
+                  </div>
+                  {r.campaignStageNote && (
+                    <p className="text-xs text-zinc-500 mt-1">{r.campaignStageNote}</p>
+                  )}
+                  {r.reasoning && <p className="text-xs text-zinc-400 mt-2">{r.reasoning}</p>}
+                  <div className="flex justify-end mt-2">
+                    <button
+                      onClick={() => setChatPendingQ(`Why was ${r.client} recommended for ${matchPublisher}?`)}
+                      className="text-[11px] text-teal-500 hover:text-teal-300 transition-colors"
+                    >
+                      Ask why →
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
-      <MethodologyPanel />
-
-      {/* Day of week performance panel — shown when publisher selected */}
-      {dowTable && matchPublisher && (
-        <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-5">
-          <div className="flex items-center justify-between mb-3">
-            <h4 className="text-sm font-semibold text-white">Day of Week Performance — {matchPublisher}</h4>
-            <p className="text-[11px] text-zinc-600">Day of week is the best available proxy for future send performance</p>
-          </div>
-          <div className="flex items-end gap-2 h-20">
-            {dowTable.map(d => {
-              const h = d.roas > 0 ? Math.max(4, (d.roas / dowMaxRoas) * 64) : 0;
-              const isSelected = dateLabel?.day === d.day;
-              const isTop = d.roas > 0 && d.roas === Math.max(...dowTable.map(x => x.roas));
-              return (
-                <div key={d.day} className="flex flex-col items-center gap-1 flex-1">
-                  <div className="relative flex items-end" style={{ height: 64 }}>
-                    <div
-                      className={`w-full rounded-sm ${
-                        isSelected ? 'bg-cyan-400 ring-1 ring-cyan-300' :
-                        isTop ? 'bg-cyan-600' : 'bg-zinc-700'
-                      }`}
-                      style={{ height: h || 2 }}
-                      title={`${d.day}: ${fmtRoas(d.roas)} avg ROAS (${d.sends} sends)`}
-                    />
-                  </div>
-                  <span className={`text-[9px] leading-none font-medium ${isSelected ? 'text-cyan-400' : 'text-zinc-500'}`}>{d.day.slice(0, 2)}</span>
-                  {d.roas > 0 && <span className={`text-[9px] leading-none ${isSelected ? 'text-cyan-300' : 'text-zinc-500'}`}>{Math.round(d.roas)}%</span>}
-                  {d.sends > 0 && <span className="text-[8px] text-zinc-700 leading-none">{d.sends}x</span>}
-                </div>
-              );
-            })}
-          </div>
-          {dateLabel && (
-            <p className="text-[11px] text-zinc-600 mt-2">
-              {dateLabel.day} highlighted — selected date falls on a {dateLabel.day}
-            </p>
-          )}
-        </div>
-      )}
-
-      {/* Publisher audience profile */}
-      {matchPublisher && ageMatchData && (() => {
-        const profile = ageMatchData.publisherProfiles.find(
-          p => p.publisher.toLowerCase() === matchPublisher.toLowerCase(),
-        );
-        if (!profile) return null;
-        return (
-          <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-5">
-            <h4 className="text-sm font-semibold text-white mb-1">Publisher Audience — {matchPublisher}</h4>
-            <p className="text-xs text-zinc-500 mb-3">Age distribution of this publisher&apos;s audience</p>
-            <AgeBars distribution={profile.ageDistribution} />
-          </div>
-        );
-      })()}
-
-      {results.length > 0 && (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between px-1">
-            <h4 className="text-xs text-zinc-500 font-medium flex items-center gap-1.5">
-              Best issuer fits for <span className="text-zinc-300">{matchPublisher}</span>
-            </h4>
-            {dowMeta && (
-              <span className="text-[11px] text-zinc-600">
-                {dowMeta.usedDow
-                  ? `Predicted ROAS based on historical ${dowMeta.selectedDay} performance (${dowMeta.dowSends} sends)`
-                  : `Limited ${dowMeta.selectedDay} data (${dowMeta.dowSends} sends) — showing overall average`}
-              </span>
-            )}
-          </div>
-          {results.map((r, i) => (
-            <div key={i} className="bg-zinc-900 border border-zinc-700 rounded-xl p-4 flex gap-4 items-start">
-              <div className="text-2xl font-bold text-zinc-600 w-8 shrink-0 text-right leading-none pt-0.5">{i + 1}</div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-start justify-between gap-4">
-                  <p className="text-sm font-semibold text-white">{r.client}</p>
-                  <div className="text-right shrink-0 w-24">
-                    <p className={`text-sm font-bold tabular-nums ${roasColor(r.weightedScore)}`}>{fmtRoas(r.weightedScore)}</p>
-                    <p className="text-[10px] text-zinc-600 tabular-nums">{r.historicalSends} sends</p>
-                  </div>
-                </div>
-                {r.campaignStageNote && (
-                  <p className="text-xs text-zinc-500 mt-1">{r.campaignStageNote}</p>
-                )}
-                {r.reasoning && <p className="text-xs text-zinc-400 mt-2">{r.reasoning}</p>}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+      {/* Right: chat panel (40%) */}
+      <div className="flex-[2] sticky top-4">
+        <DISChatPanel
+          contextText={chatContext}
+          pendingQuestion={chatPendingQ}
+          onPendingConsumed={() => setChatPendingQ(null)}
+          suggestedQuestions={suggestedQuestions}
+        />
+      </div>
     </div>
   );
 }

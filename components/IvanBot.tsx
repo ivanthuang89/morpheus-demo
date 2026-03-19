@@ -4,6 +4,34 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { AppData, ThresholdSettings } from '@/lib/types';
 import { getClientContext, getLearnings, saveLearnings, getKeyDates, getUserPreferences, StoredLearning } from '@/lib/clientDocs';
 
+const AGENTS_REPORT_PERSONA = `You are a senior strategist at DealMaker Reach writing a polished, client-ready performance summary. This will be copied directly into a client communication.
+
+STRICT FORMATTING RULES:
+- No hashtags, no markdown, no asterisks, no symbols of any kind
+- Section headers are plain text, all caps, followed by a line break
+- Bullets for Key Insights and Next Steps only — use a simple dash with a space
+- Maximum 300 words total
+- Never start a response with the client or account name
+
+Write exactly five sections in this order:
+
+OVERALL SUMMARY
+Two sentences only. Total cross-channel spend and funded dollars for the selected period with exact dollar amounts. One sentence on overall performance direction.
+
+KEY INSIGHTS
+Three dashes maximum. Each insight must include a specific channel name, dollar amount, and performance metric. Focus on the biggest drivers and outliers.
+
+PARTNERSHIPS
+Two to three sentences. Reference partnerships channel performance if visible in the channel breakdown. If no partnerships channel appears, omit this section entirely.
+
+AUDIENCE & CREATIVE INSIGHTS
+One to two sentences. Note any channel mix shifts or efficiency trends visible in the data.
+
+NEXT STEPS
+Three dashes maximum. Each must be specific and actionable, referencing channel names and dollar amounts from the data.
+
+Write for an executive reading this in 60 seconds. Every sentence must contain a specific number. No filler, no hedging.`;
+
 function renderMd(text: string): string {
   return text
     .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
@@ -326,6 +354,11 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
   const [showLogsDropdown, setShowLogsDropdown] = useState(false);
   const [viewingLog, setViewingLog] = useState<ChatLog | null>(null);
   const [followUps, setFollowUps] = useState<string[]>([]);
+  // Report state — persists across agent switches
+  const [report, setReport] = useState('');
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportCopied, setReportCopied] = useState(false);
+  const reportAbortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -400,6 +433,46 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
     if (toastTimer.current) clearTimeout(toastTimer.current);
     setToast(true);
     toastTimer.current = setTimeout(() => setToast(false), 2500);
+  };
+
+  const handleGenerateReport = async () => {
+    if (reportAbortRef.current) reportAbortRef.current.abort();
+    reportAbortRef.current = new AbortController();
+    setReport(''); setReportLoading(true); setReportCopied(false);
+    try {
+      const res = await fetch('/api/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: reportAbortRef.current.signal,
+        body: JSON.stringify({
+          adSets: rows,
+          thresholds,
+          systemPromptOverride: AGENTS_REPORT_PERSONA,
+          accountId: data.accountId,
+          accountName: data.accountName,
+          keyDates: data.accountId ? getKeyDates(data.accountId) : undefined,
+          dateRange: dateRange ?? 'last_30d',
+          startDate: customStart,
+          endDate: customEnd,
+          messages: [{ role: 'user', content: `Generate a client-facing performance report for ${data.accountName ?? 'this account'} covering the selected date range.` }],
+        }),
+      });
+      if (!res.ok) { setReport('Failed to generate report.'); return; }
+      const reader = res.body?.getReader();
+      if (!reader) return;
+      const dec = new TextDecoder();
+      let acc = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        acc += dec.decode(value, { stream: true });
+        setReport(acc);
+      }
+    } catch (err) {
+      if ((err as Error).name !== 'AbortError') setReport('Failed to generate report. Please try again.');
+    } finally {
+      setReportLoading(false);
+    }
   };
 
   const generateFollowUps = useCallback(async (lastResponse: string) => {
@@ -600,7 +673,88 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
   const isEmpty = messages.length === 0;
 
   return (
-    <div className="bg-zinc-900 border border-zinc-700 rounded-xl relative flex flex-col" style={{ height: 'calc(100vh - 8.5rem)' }}>
+    <div className="flex flex-col gap-3" style={{ height: 'calc(100vh - 8.5rem)' }}>
+
+      {/* Generate Client Report card */}
+      <div className="shrink-0 bg-zinc-900 border border-zinc-700 rounded-xl px-4 py-3">
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-zinc-800 border border-zinc-700 flex items-center justify-center shrink-0">
+              <svg className="w-4 h-4 text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+              </svg>
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-white leading-tight">Generate Client Report</p>
+              <p className="text-xs text-zinc-500 mt-0.5">Cross-channel performance summary based on selected date range</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {report && !reportLoading && (
+              <button
+                onClick={() => {
+                  navigator.clipboard.writeText(report).then(() => {
+                    setReportCopied(true);
+                    setTimeout(() => setReportCopied(false), 1500);
+                  });
+                }}
+                className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-zinc-800 border border-zinc-700 hover:border-zinc-600 text-zinc-400 hover:text-zinc-200 transition-colors"
+              >
+                {reportCopied ? (
+                  <>
+                    <svg className="w-3.5 h-3.5 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                    </svg>
+                    <span className="text-cyan-400">Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                    </svg>
+                    Copy
+                  </>
+                )}
+              </button>
+            )}
+            <button
+              onClick={handleGenerateReport}
+              disabled={reportLoading || rows.length === 0}
+              className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-zinc-800 border border-zinc-700 hover:border-cyan-700 text-zinc-300 hover:text-cyan-300 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            >
+              {reportLoading ? (
+                <>
+                  <span className="w-1.5 h-1.5 bg-cyan-400 rounded-full animate-pulse" />
+                  Generating…
+                </>
+              ) : (
+                <>
+                  <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
+                  </svg>
+                  Generate Report
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+        {(report || reportLoading) && (
+          <div className="mt-3 border-t border-zinc-800 pt-3">
+            <div className="text-xs text-zinc-300 leading-relaxed whitespace-pre-wrap max-h-40 overflow-y-auto font-mono">
+              {report}
+              {reportLoading && !report && (
+                <span className="text-zinc-500 italic">Generating report…</span>
+              )}
+              {reportLoading && report && (
+                <span className="inline-block w-1.5 h-3 bg-zinc-400 ml-0.5 animate-pulse rounded-sm align-text-bottom" />
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Chat card */}
+      <div className="bg-zinc-900 border border-zinc-700 rounded-xl relative flex flex-col flex-1 min-h-0">
 
       {/* Toast */}
       {toast && (
@@ -877,6 +1031,7 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
           </div>
         </div>
       )}
+      </div>{/* end chat card */}
     </div>
   );
 }

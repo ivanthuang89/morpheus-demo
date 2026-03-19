@@ -447,7 +447,7 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
         body: JSON.stringify({
           adSets: rows,
           thresholds,
-          systemPromptOverride: AGENTS_REPORT_PERSONA,
+          systemPrompt: AGENTS_REPORT_PERSONA,
           accountId: data.accountId,
           accountName: data.accountName,
           keyDates: data.accountId ? getKeyDates(data.accountId) : undefined,

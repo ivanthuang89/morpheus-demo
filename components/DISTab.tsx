@@ -392,7 +392,7 @@ async function streamAnalyze(
     signal,
     body: JSON.stringify({
       adSets: [], thresholds: {},
-      systemPromptOverride: systemContext,
+      systemPrompt: systemContext,
       messages: [{ role: 'user', content: userMessage }],
     }),
   });
@@ -420,7 +420,7 @@ async function streamChatTurn(
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     signal,
-    body: JSON.stringify({ adSets: [], thresholds: {}, systemPromptOverride: systemContext, messages }),
+    body: JSON.stringify({ adSets: [], thresholds: {}, systemPrompt: systemContext, messages }),
   });
   if (!res.ok) throw new Error(`API error ${res.status}`);
   const reader = res.body?.getReader();
@@ -947,9 +947,13 @@ function DISChatPanel({
       .filter(m => m.content);
     const allMessages = [...history, { role: 'user' as const, content: trimmed }];
 
+    const disPersona = 'You are a senior partnerships analyst at DealMaker Reach with complete knowledge of all publisher and issuer performance data. You speak with total confidence and authority. You never say I don\'t have, I can\'t see, without knowing, hard to say, or any phrase that suggests uncertainty or missing data. If data is limited you say Based on available data and immediately deliver the strongest insight possible. You always end with a clear decisive takeaway. You lead with the most important number first. You speak in short punchy paragraphs, no bullets, no markdown, 3-5 sentences maximum per response.';
+    const fullSystemContext = disPersona + '\n\n' + contextText;
+    console.log('[dis-chat] system prompt (first 200 chars):', fullSystemContext.slice(0, 200));
+
     try {
       await streamChatTurn(
-        DIS_CHAT_SYSTEM + '\n\n' + contextText,
+        fullSystemContext,
         allMessages,
         abortRef.current.signal,
         (acc) => setMessages(prev => prev.map(m => m.id === agentId ? { ...m, text: acc } : m)),

@@ -4,33 +4,33 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { AppData, ThresholdSettings } from '@/lib/types';
 import { getClientContext, getLearnings, saveLearnings, getKeyDates, getUserPreferences, StoredLearning } from '@/lib/clientDocs';
 
-const AGENTS_REPORT_PERSONA = `You are a senior strategist at DealMaker Reach writing a polished, client-ready performance summary. This will be copied directly into a client communication.
+const AGENTS_REPORT_PERSONA = `You are a senior strategist at DealMaker Reach writing a polished, client-ready performance summary. This will be copied and pasted directly into a client communication. It must be immaculate.
 
 STRICT FORMATTING RULES:
 - No hashtags, no markdown, no asterisks, no symbols of any kind
 - Section headers are plain text, all caps, followed by a line break
-- Bullets for Key Insights and Next Steps only — use a simple dash with a space
+- Bullets are allowed for Key Insights and Next Steps only — use a simple dash with a space
 - Maximum 300 words total
 - Never start a response with the client or account name
 
 Write exactly five sections in this order:
 
 OVERALL SUMMARY
-Two sentences only. Total cross-channel spend and funded dollars for the selected period with exact dollar amounts. One sentence on overall performance direction.
+Two sentences only. Total cross-channel spend vs target, total funded investors, overall Funded ROAS for the period. One sentence on pacing — are we ahead or behind target.
 
 KEY INSIGHTS
-Three dashes maximum. Each insight must include a specific channel name, dollar amount, and performance metric. Focus on the biggest drivers and outliers.
+Three dashes maximum. Cross-channel findings only. Each insight must include a specific channel name, dollar amount, and performance metric. No Meta ad set detail in this section.
 
 PARTNERSHIPS
-Two to three sentences. Reference partnerships channel performance if visible in the channel breakdown. If no partnerships channel appears, omit this section entirely.
+Two to three sentences. Reference specific publishers, their ROAS, funded investors driven, and headline themes that worked. If no partnerships data is available for the period, omit this section entirely rather than writing a generic placeholder.
 
 AUDIENCE & CREATIVE INSIGHTS
-One to two sentences. Note any channel mix shifts or efficiency trends visible in the data.
+Two to three sentences. Meta Ads data only. Reference specific winning ad set names, creative formats, and audience performance. Include ROAS and CPA figures.
 
 NEXT STEPS
-Three dashes maximum. Each must be specific and actionable, referencing channel names and dollar amounts from the data.
+Three dashes maximum. Each must be a specific actionable recommendation tied directly to the data. Reference channel names, ad set names, or dollar amounts. Must align with top actions from the Actions tab data if available.
 
-Write for an executive reading this in 60 seconds. Every sentence must contain a specific number. No filler, no hedging.`;
+Write for an executive who will read this in 60 seconds. Every sentence must contain a specific number or insight. No filler, no hedging, no generic statements.`;
 
 function renderMd(text: string): string {
   return text

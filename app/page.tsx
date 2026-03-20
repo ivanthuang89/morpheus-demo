@@ -17,12 +17,11 @@ import PartnershipsTab from '@/components/PartnershipsTab';
 import DISTab, { type DISView } from '@/components/DISTab';
 
 type NavMode = 'morpheus' | 'dis';
-type Tab = 'pacing' | 'snapshot' | 'partnerships' | 'ivanbot' | 'clienthub';
-type PacingSubView = 'cross-channel' | 'meta-ads-tracker';
+type Tab = 'pacing' | 'partnerships' | 'ivanbot' | 'clienthub';
+type PacingSubView = 'cross-channel' | 'meta-ads-tracker' | 'snapshot';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'pacing',       label: 'Pacing' },
-  { id: 'snapshot',     label: 'Snapshot' },
   { id: 'partnerships', label: 'Partnerships' },
   { id: 'ivanbot',      label: 'Agents' },
   { id: 'clienthub',    label: 'Settings' },
@@ -537,6 +536,16 @@ export default function Home() {
               >
                 Meta Ads Tracker
               </button>
+              <button
+                onClick={() => setPacingSubView('snapshot')}
+                className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+                  pacingSubView === 'snapshot'
+                    ? 'bg-zinc-700 text-white'
+                    : 'text-zinc-500 hover:text-zinc-300'
+                }`}
+              >
+                Snapshot
+              </button>
             </div>
             {pacingSubView === 'cross-channel' && (
               <PacingTab
@@ -560,10 +569,11 @@ export default function Home() {
                 fetchKey={fetchKey}
               />
             )}
+            {/* Snapshot always mounted so state is preserved across sub-view switches */}
+            <div className={pacingSubView === 'snapshot' ? '' : 'hidden'}>
+              <SnapshotTab sheetsData={sheetsData} stateRef={snapshotStateRef} />
+            </div>
           </>
-        )}
-        {navMode === 'morpheus' && activeTab === 'snapshot' && (
-          <SnapshotTab sheetsData={sheetsData} stateRef={snapshotStateRef} />
         )}
         {navMode === 'morpheus' && activeTab === 'partnerships' && (
           <PartnershipsTab

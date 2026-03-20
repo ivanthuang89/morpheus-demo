@@ -268,8 +268,7 @@ interface ContentRow {
   ctaFraming: string; tone: string; pdfUrl: string; placementText: string;
 }
 
-async function storeRows(rows: ContentRow[]): Promise<void> {
-  if (rows.length === 0) return;
+async function appendToSheet(values: unknown[][]): Promise<void> {
   const ctx = await getContentAnalysisSheets();
   if (!ctx) return;
   await ensureTabExists(ctx.sheets, ctx.sheetId);
@@ -277,13 +276,27 @@ async function storeRows(rows: ContentRow[]): Promise<void> {
     spreadsheetId: ctx.sheetId,
     range: 'Content Analysis!A:L',
     valueInputOption: 'RAW',
-    requestBody: {
-      values: rows.map(r => [
-        r.date, r.publisher, r.issuer, r.placement, r.roas,
-        r.converted, r.angle, r.proofPoints, r.ctaFraming, r.tone, r.pdfUrl, r.placementText,
-      ]),
-    },
+    requestBody: { values },
   });
+}
+
+async function storeRows(rows: ContentRow[]): Promise<void> {
+  if (rows.length === 0) return;
+  await appendToSheet(rows.map(r => [
+    r.date, r.publisher, r.issuer, r.placement, r.roas,
+    r.converted, r.angle, r.proofPoints, r.ctaFraming, r.tone, r.pdfUrl, r.placementText,
+  ]));
+}
+
+interface UnavailableRow { date: string; publisher: string; issuer: string; pdfUrl: string; reason: string; }
+
+async function storeUnavailable(rows: UnavailableRow[]): Promise<void> {
+  if (rows.length === 0) return;
+  // Write the PDF URL into col K so deduplication skips these rows on all future runs.
+  // angle col gets 'unavailable' as a marker; reason goes in placementText col.
+  await appendToSheet(rows.map(r => [
+    r.date, r.publisher, r.issuer, '', '', '', 'unavailable', '', '', '', r.pdfUrl, r.reason,
+  ]));
 }
 
 // ── GET: progress ─────────────────────────────────────────────────────────────
@@ -332,13 +345,16 @@ export async function POST(req: NextRequest) {
 
     const batch = pending.slice(0, 2); // 2 rows per call (~35s each, safely within Vercel's 60s timeout)
     const results: ContentRow[] = [];
+    const unavailable: UnavailableRow[] = [];
     const errors: string[] = [];
 
     for (const row of batch) {
       const fetched = await fetchContent(row.pdfUrl!);
       if (fetched.error != null) {
-        errors.push(`${row.publisher} ${row.date}: ${fetched.error}`);
-        console.log(`[pdf-analysis] skip ${row.publisher} ${row.date} url=${row.pdfUrl}: ${fetched.error}`);
+        const reason = fetched.error;
+        errors.push(`${row.publisher} ${row.date}: ${reason}`);
+        console.log(`[pdf-analysis] unavailable ${row.publisher} ${row.date} url=${row.pdfUrl}: ${reason}`);
+        unavailable.push({ date: row.date, publisher: row.publisher, issuer: row.client, pdfUrl: row.pdfUrl!, reason });
         continue;
       }
 
@@ -379,6 +395,7 @@ export async function POST(req: NextRequest) {
     }
 
     await storeRows(results);
+    await storeUnavailable(unavailable);
 
     const newRemaining = pending.length - batch.length;
     return NextResponse.json({

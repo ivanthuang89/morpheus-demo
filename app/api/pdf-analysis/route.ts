@@ -17,8 +17,12 @@ function parseDateYear(dateStr: string): number {
 }
 
 function extractDriveFileId(url: string): string | null {
-  const m = url.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
-  return m ? m[1] : null;
+  // https://drive.google.com/file/d/{fileId}/view
+  const m1 = url.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
+  if (m1) return m1[1];
+  // https://drive.google.com/open?id={fileId}
+  const m2 = url.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  return m2 ? m2[1] : null;
 }
 
 async function fetchPdfAsBase64(pdfUrl: string): Promise<{ data: string; error?: never } | { data?: never; error: string }> {
@@ -26,29 +30,29 @@ async function fetchPdfAsBase64(pdfUrl: string): Promise<{ data: string; error?:
   if (!fileId) return { error: 'Could not extract file ID from URL' };
 
   try {
-    // Try Drive API with service account (requires drive.readonly scope + file access)
-    const auth = getDisAuth(['https://www.googleapis.com/auth/drive.readonly']);
-    const tokenRes = await auth.getAccessToken();
-    const token = tokenRes.token;
-    if (!token) return { error: 'Could not obtain access token' };
-
-    const res = await fetch(
-      `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`,
-      { headers: { Authorization: `Bearer ${token}` } },
-    );
+    // Direct download — works for any file set to "anyone with the link can view"
+    const downloadUrl = `https://drive.google.com/uc?export=download&id=${fileId}`;
+    const res = await fetch(downloadUrl, {
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+      redirect: 'follow',
+    });
 
     if (!res.ok) {
-      return { error: `Drive API returned ${res.status} — file may not be shared with service account` };
+      return { error: `Download returned ${res.status}` };
     }
 
     const contentType = res.headers.get('content-type') ?? '';
     if (contentType.includes('text/html')) {
-      return { error: 'Got HTML response — file requires additional auth or is not accessible' };
+      // Large files (>25MB) get a virus-scan confirmation page instead of the file
+      return { error: 'Got HTML instead of PDF — file may be >25MB or require sign-in' };
     }
 
     const buf = await res.arrayBuffer();
     if (buf.byteLength > 20 * 1024 * 1024) {
       return { error: 'PDF exceeds 20MB limit — skipping' };
+    }
+    if (buf.byteLength < 1024) {
+      return { error: 'Response too small to be a valid PDF' };
     }
 
     return { data: Buffer.from(buf).toString('base64') };

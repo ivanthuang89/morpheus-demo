@@ -211,6 +211,44 @@ Return ONLY valid JSON, no markdown fences:
   }
 }
 
+async function extractPlacementTextOnly(
+  fetched: { type: 'pdf'; data: string } | { type: 'html'; content: string },
+  issuer: string,
+  publisher: string,
+  placement: string,
+): Promise<string | null> {
+  try {
+    const prompt = `This newsletter contains a sponsored placement for ${issuer} by ${publisher}. The placement is labeled: "${placement}".
+
+Find the sponsored placement and return ONLY the full verbatim text of that placement as it appears in the newsletter. No commentary, no JSON — just the raw placement text.`;
+
+    let messageContent: ContentBlockParam[];
+    if (fetched.type === 'pdf') {
+      const docBlock: ContentBlockParam = {
+        type: 'document',
+        source: { type: 'base64', media_type: 'application/pdf', data: fetched.data },
+      } as unknown as ContentBlockParam;
+      messageContent = [docBlock, { type: 'text', text: prompt }];
+    } else {
+      const truncated = fetched.content.length > 100_000
+        ? fetched.content.slice(0, 100_000) + '\n[content truncated]'
+        : fetched.content;
+      messageContent = [{ type: 'text', text: `PAGE CONTENT:\n${truncated}\n\n---\n\n${prompt}` }];
+    }
+
+    const msg = await anthropic.messages.create({
+      model: 'claude-sonnet-4-5',
+      max_tokens: 4096,
+      messages: [{ role: 'user', content: messageContent }],
+    });
+
+    const text = msg.content[0]?.type === 'text' ? msg.content[0].text.trim() : '';
+    return text.length > 0 ? text : null;
+  } catch {
+    return null;
+  }
+}
+
 // ── Content Analysis Sheet ────────────────────────────────────────────────────
 
 const HEADERS = ['Date', 'Publisher', 'Issuer', 'Placement', 'ROAS', 'Converted', 'Angle', 'Proof Points', 'CTA Framing', 'Tone', 'PDF URL', 'Placement Text'];
@@ -320,6 +358,89 @@ export async function GET() {
   }
 }
 
+// ── Fill missing placementText ────────────────────────────────────────────────
+
+async function fillMissingBatch(): Promise<{ processed: number; skipped: number; errors: string[]; isDone: boolean; remaining: number }> {
+  const ctx = await getContentAnalysisSheets();
+  if (!ctx) return { processed: 0, skipped: 0, errors: ['Sheet not configured'], isDone: false, remaining: 0 };
+
+  await ensureTabExists(ctx.sheets, ctx.sheetId);
+
+  const res = await ctx.sheets.spreadsheets.values.get({
+    spreadsheetId: ctx.sheetId,
+    range: 'Content Analysis!A:L',
+  });
+
+  const allRows = res.data.values ?? [];
+  // cols: A=0 Date, B=1 Publisher, C=2 Issuer, D=3 Placement, E=4 ROAS, F=5 Converted,
+  //       G=6 Angle, H=7 ProofPoints, I=8 CTA, J=9 Tone, K=10 PDF URL, L=11 Placement Text
+  type FillItem = { sheetRow: number; date: string; publisher: string; issuer: string; pdfUrl: string; placement: string };
+  const needsFill: FillItem[] = [];
+
+  for (let i = 1; i < allRows.length; i++) {
+    const row = allRows[i];
+    const angle = row[6]?.toString().trim() ?? '';
+    const pdfUrl = row[10]?.toString().trim() ?? '';
+    const placementText = row[11]?.toString().trim() ?? '';
+    if (angle && angle !== 'unavailable' && pdfUrl && !placementText) {
+      needsFill.push({
+        sheetRow: i + 1, // 1-indexed
+        date: row[0]?.toString() ?? '',
+        publisher: row[1]?.toString() ?? '',
+        issuer: row[2]?.toString() ?? '',
+        placement: row[3]?.toString() ?? '',
+        pdfUrl,
+      });
+    }
+  }
+
+  if (needsFill.length === 0) {
+    return { processed: 0, skipped: 0, errors: [], isDone: true, remaining: 0 };
+  }
+
+  const batch = needsFill.slice(0, 2);
+  const remaining = needsFill.length - batch.length;
+  let processed = 0;
+  let skipped = 0;
+  const errors: string[] = [];
+
+  for (const item of batch) {
+    const fetched = await fetchContent(item.pdfUrl);
+    if (fetched.error != null) {
+      errors.push(`${item.publisher} ${item.date}: ${fetched.error}`);
+      skipped++;
+      continue;
+    }
+
+    const rawText = await extractPlacementTextOnly(
+      fetched as { type: 'pdf'; data: string } | { type: 'html'; content: string },
+      item.issuer, item.publisher, item.placement,
+    );
+
+    if (!rawText) {
+      errors.push(`${item.publisher} ${item.date}: extraction failed`);
+      skipped++;
+      continue;
+    }
+
+    const truncated = rawText.length > MAX_PLACEMENT_TEXT
+      ? rawText.slice(0, MAX_PLACEMENT_TEXT) + '[truncated]'
+      : rawText;
+
+    await ctx.sheets.spreadsheets.values.update({
+      spreadsheetId: ctx.sheetId,
+      range: `Content Analysis!L${item.sheetRow}`,
+      valueInputOption: 'RAW',
+      requestBody: { values: [[truncated]] },
+    });
+
+    console.log(`[fill-missing] ✓ ${item.publisher} ${item.date} row=${item.sheetRow}`);
+    processed++;
+  }
+
+  return { processed, skipped, errors, isDone: remaining <= 0, remaining: Math.max(0, remaining) };
+}
+
 // ── POST: process next batch ──────────────────────────────────────────────────
 
 export async function POST(req: NextRequest) {
@@ -328,7 +449,12 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const { batchSize = 5, publisherName, issuerName } = await req.json().catch(() => ({}));
+    const { mode, publisherName, issuerName } = await req.json().catch(() => ({}));
+
+    if (mode === 'fill-missing') {
+      const result = await fillMissingBatch();
+      return NextResponse.json(result);
+    }
 
     const allRows = await fetchDISRows();
     let eligible = allRows.filter(r => r.pdfUrl && parseDateYear(r.date) >= 2025);

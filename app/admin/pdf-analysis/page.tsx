@@ -29,8 +29,10 @@ export default function PdfAnalysisAdmin() {
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
   const [autoRun, setAutoRun] = useState(false);
+  const [autoFill, setAutoFill] = useState(false);
   const [log, setLog] = useState<LogEntry[]>([]);
   const autoRunRef = useRef(false);
+  const autoFillRef = useRef(false);
   const logEndRef = useRef<HTMLDivElement>(null);
 
   const addLog = (message: string, type: LogEntry['type'] = 'info') => {
@@ -130,6 +132,56 @@ export default function PdfAnalysisAdmin() {
 
     autoRunRef.current = false;
     setAutoRun(false);
+    setRunning(false);
+  };
+
+  const processFillBatch = async (): Promise<BatchResult | null> => {
+    try {
+      const res = await fetch('/api/pdf-analysis', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'fill-missing' }),
+      });
+      return await res.json() as BatchResult;
+    } catch (e) {
+      return { processed: 0, skipped: 0, errors: [(e as Error).message], isDone: false, remaining: 0, error: 'Request failed' };
+    }
+  };
+
+  const handleAutoFill = async () => {
+    if (autoFillRef.current) {
+      autoFillRef.current = false;
+      setAutoFill(false);
+      addLog('Fill stopped', 'info');
+      return;
+    }
+    autoFillRef.current = true;
+    setAutoFill(true);
+    addLog('Filling missing placement text — 2 rows per batch…', 'info');
+
+    while (autoFillRef.current) {
+      setRunning(true);
+      const result = await processFillBatch();
+      if (!result || result.error) {
+        addLog(`Fill halted: ${result?.error ?? 'unknown error'}`, 'error');
+        break;
+      }
+
+      if (result.processed > 0) addLog(`✓ Filled ${result.processed} row${result.processed > 1 ? 's' : ''}`, 'success');
+      if (result.skipped > 0) addLog(`Skipped ${result.skipped} (fetch failed)`, 'warn');
+      for (const e of result.errors) addLog(`  ${e}`, 'error');
+      setRunning(false);
+
+      if (result.isDone) {
+        addLog('✓ All placement text filled!', 'success');
+        break;
+      }
+
+      await new Promise(r => setTimeout(r, 3000));
+    }
+
+    autoFillRef.current = false;
+    setAutoFill(false);
     setRunning(false);
   };
 
@@ -241,6 +293,29 @@ export default function PdfAnalysisAdmin() {
               </>
             )}
           </button>
+        </div>
+
+        {/* Fill missing placement text */}
+        <div className="flex items-center gap-3 pt-1 border-t border-zinc-800">
+          <button
+            onClick={handleAutoFill}
+            disabled={!progress?.hasSheet || (running && !autoFill)}
+            className={`flex items-center gap-2 px-4 py-2.5 border text-sm font-medium rounded-xl transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+              autoFill
+                ? 'bg-red-900/40 border-red-700 text-red-300 hover:bg-red-900/60'
+                : 'bg-zinc-800 border-zinc-700 text-zinc-300 hover:bg-zinc-700'
+            }`}
+          >
+            {autoFill ? (
+              <>
+                <span className="w-2 h-2 rounded-full bg-red-400 animate-pulse" />
+                Stop Fill
+              </>
+            ) : (
+              'Fill Missing Placement Text'
+            )}
+          </button>
+          <span className="text-[11px] text-zinc-600">Backfills column L for rows processed before this field was added.</span>
         </div>
 
         <p className="text-[11px] text-zinc-600">

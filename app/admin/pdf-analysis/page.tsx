@@ -1,0 +1,284 @@
+'use client';
+
+import { useState, useEffect, useRef } from 'react';
+
+interface Progress {
+  totalRows: number;
+  completedRows: number;
+  remaining: number;
+  hasSheet: boolean;
+}
+
+interface BatchResult {
+  processed: number;
+  skipped: number;
+  errors: string[];
+  isDone: boolean;
+  remaining: number;
+  error?: string;
+}
+
+interface LogEntry {
+  ts: string;
+  message: string;
+  type: 'info' | 'success' | 'error' | 'warn';
+}
+
+export default function PdfAnalysisAdmin() {
+  const [progress, setProgress] = useState<Progress | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [running, setRunning] = useState(false);
+  const [autoRun, setAutoRun] = useState(false);
+  const [log, setLog] = useState<LogEntry[]>([]);
+  const autoRunRef = useRef(false);
+  const logEndRef = useRef<HTMLDivElement>(null);
+
+  const addLog = (message: string, type: LogEntry['type'] = 'info') => {
+    const ts = new Date().toLocaleTimeString();
+    setLog(prev => [...prev.slice(-199), { ts, message, type }]);
+  };
+
+  useEffect(() => {
+    logEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [log]);
+
+  const fetchProgress = async () => {
+    try {
+      const res = await fetch('/api/pdf-analysis');
+      if (res.ok) {
+        const data = await res.json();
+        setProgress(data);
+        return data as Progress;
+      }
+    } catch {
+      addLog('Failed to fetch progress', 'error');
+    }
+    return null;
+  };
+
+  useEffect(() => {
+    fetchProgress().finally(() => setLoading(false));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const runBatch = async (): Promise<BatchResult | null> => {
+    try {
+      const res = await fetch('/api/pdf-analysis', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ batchSize: 5 }),
+      });
+      return await res.json() as BatchResult;
+    } catch (e) {
+      return { processed: 0, skipped: 0, errors: [(e as Error).message], isDone: false, remaining: 0, error: 'Request failed' };
+    }
+  };
+
+  const handleRunBatch = async () => {
+    if (running) return;
+    setRunning(true);
+    addLog('Starting batch…', 'info');
+
+    const result = await runBatch();
+    if (!result) { setRunning(false); return; }
+
+    if (result.error) {
+      addLog(`Error: ${result.error}`, 'error');
+    } else {
+      if (result.processed > 0) addLog(`✓ Processed ${result.processed} rows`, 'success');
+      if (result.skipped > 0) addLog(`Skipped ${result.skipped} rows (no PDF access)`, 'warn');
+      for (const e of result.errors) addLog(`  ${e}`, 'error');
+      if (result.isDone) addLog('All rows processed — pipeline complete!', 'success');
+    }
+
+    await fetchProgress();
+    setRunning(false);
+  };
+
+  const handleAutoRun = async () => {
+    if (autoRunRef.current) {
+      autoRunRef.current = false;
+      setAutoRun(false);
+      addLog('Auto-run stopped', 'info');
+      return;
+    }
+    autoRunRef.current = true;
+    setAutoRun(true);
+    addLog('Auto-run started — processing until complete or stopped', 'info');
+
+    while (autoRunRef.current) {
+      setRunning(true);
+      const result = await runBatch();
+      if (!result || result.error) {
+        addLog(`Auto-run halted: ${result?.error ?? 'unknown error'}`, 'error');
+        break;
+      }
+
+      if (result.processed > 0) addLog(`✓ Processed ${result.processed} rows`, 'success');
+      if (result.skipped > 0) addLog(`Skipped ${result.skipped} (no PDF access)`, 'warn');
+
+      const prog = await fetchProgress();
+      setRunning(false);
+
+      if (result.isDone || (prog && prog.remaining === 0)) {
+        addLog('✓ All rows complete!', 'success');
+        break;
+      }
+
+      // Brief pause between batches to avoid rate limits
+      await new Promise(r => setTimeout(r, 2000));
+    }
+
+    autoRunRef.current = false;
+    setAutoRun(false);
+    setRunning(false);
+  };
+
+  const pct = progress ? Math.round((progress.completedRows / Math.max(progress.totalRows, 1)) * 100) : 0;
+
+  return (
+    <div className="min-h-screen bg-zinc-950 text-zinc-100 p-6">
+      <div className="max-w-3xl mx-auto space-y-6">
+
+        {/* Header */}
+        <div>
+          <h1 className="text-xl font-semibold text-white">PDF Content Analysis Pipeline</h1>
+          <p className="text-zinc-500 text-sm mt-1">
+            Analyzes newsletter PDFs from the DB | Newsletter sheet and extracts content patterns using Claude.
+          </p>
+        </div>
+
+        {/* Setup warning */}
+        {progress && !progress.hasSheet && (
+          <div className="bg-amber-950/40 border border-amber-700 rounded-xl px-4 py-3 text-amber-300 text-sm">
+            <strong>Setup required:</strong> Set the <code className="bg-amber-900/40 px-1 rounded">CONTENT_ANALYSIS_SHEET_ID</code> environment variable to a Google Sheet ID. The service account will auto-create a "Content Analysis" tab with the required headers.
+          </div>
+        )}
+
+        {/* Progress card */}
+        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-medium text-zinc-300">Progress</span>
+            <button
+              onClick={() => fetchProgress()}
+              className="text-xs text-zinc-500 hover:text-zinc-300 transition-colors"
+            >
+              Refresh
+            </button>
+          </div>
+
+          {loading ? (
+            <div className="text-zinc-500 text-sm">Loading…</div>
+          ) : progress ? (
+            <>
+              <div className="flex items-end gap-3">
+                <span className="text-3xl font-semibold text-white tabular-nums">{progress.completedRows.toLocaleString()}</span>
+                <span className="text-zinc-500 text-sm pb-1">of {progress.totalRows.toLocaleString()} rows complete ({pct}%)</span>
+              </div>
+
+              <div className="w-full h-2 bg-zinc-800 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-cyan-500 rounded-full transition-all duration-500"
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-3 text-center">
+                <div className="bg-zinc-800/60 rounded-lg p-3">
+                  <div className="text-lg font-semibold text-white tabular-nums">{progress.totalRows.toLocaleString()}</div>
+                  <div className="text-[11px] text-zinc-500 mt-0.5">Total eligible</div>
+                </div>
+                <div className="bg-zinc-800/60 rounded-lg p-3">
+                  <div className="text-lg font-semibold text-cyan-400 tabular-nums">{progress.completedRows.toLocaleString()}</div>
+                  <div className="text-[11px] text-zinc-500 mt-0.5">Completed</div>
+                </div>
+                <div className="bg-zinc-800/60 rounded-lg p-3">
+                  <div className="text-lg font-semibold text-amber-400 tabular-nums">{progress.remaining.toLocaleString()}</div>
+                  <div className="text-[11px] text-zinc-500 mt-0.5">Remaining</div>
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="text-red-400 text-sm">Failed to load progress</div>
+          )}
+        </div>
+
+        {/* Controls */}
+        <div className="flex gap-3">
+          <button
+            onClick={handleRunBatch}
+            disabled={running || !progress?.hasSheet || progress?.remaining === 0}
+            className="flex items-center gap-2 px-4 py-2.5 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 hover:border-zinc-600 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-medium rounded-xl transition-colors"
+          >
+            {running && !autoRun ? (
+              <>
+                <svg className="w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                </svg>
+                Processing…
+              </>
+            ) : 'Run Batch (5 rows)'}
+          </button>
+
+          <button
+            onClick={handleAutoRun}
+            disabled={!progress?.hasSheet || (!autoRun && progress?.remaining === 0)}
+            className={`flex items-center gap-2 px-4 py-2.5 border text-sm font-medium rounded-xl transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+              autoRun
+                ? 'bg-red-900/40 border-red-700 text-red-300 hover:bg-red-900/60'
+                : 'bg-cyan-900/20 border-cyan-700 text-cyan-300 hover:bg-cyan-900/40'
+            }`}
+          >
+            {autoRun ? (
+              <>
+                <span className="w-2 h-2 rounded-full bg-red-400 animate-pulse" />
+                Stop Auto-Run
+              </>
+            ) : (
+              <>
+                <span className="w-2 h-2 rounded-full bg-cyan-400" />
+                Auto-Run Until Complete
+              </>
+            )}
+          </button>
+        </div>
+
+        <p className="text-[11px] text-zinc-600">
+          Each batch processes 5 rows. Auto-run loops with 2s pauses between batches.
+          Rows without Drive access are skipped and will show errors below.
+          Safe to stop and resume at any time — completed rows are never reprocessed.
+        </p>
+
+        {/* Log */}
+        {log.length > 0 && (
+          <div className="bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden">
+            <div className="px-4 py-2.5 border-b border-zinc-800 flex items-center justify-between">
+              <span className="text-xs font-medium text-zinc-400">Log</span>
+              <button onClick={() => setLog([])} className="text-[11px] text-zinc-600 hover:text-zinc-400 transition-colors">Clear</button>
+            </div>
+            <div className="p-3 space-y-1 max-h-64 overflow-y-auto font-mono text-xs">
+              {log.map((entry, i) => (
+                <div key={i} className={`flex gap-2 ${
+                  entry.type === 'success' ? 'text-cyan-400' :
+                  entry.type === 'error' ? 'text-red-400' :
+                  entry.type === 'warn' ? 'text-amber-400' :
+                  'text-zinc-400'
+                }`}>
+                  <span className="text-zinc-600 shrink-0">{entry.ts}</span>
+                  <span>{entry.message}</span>
+                </div>
+              ))}
+              <div ref={logEndRef} />
+            </div>
+          </div>
+        )}
+
+        {/* Notes */}
+        <div className="bg-zinc-900/50 border border-zinc-800 rounded-xl px-4 py-3 text-xs text-zinc-500 space-y-1">
+          <p><strong className="text-zinc-400">Drive access:</strong> PDFs must be shared with the service account (<code className="text-zinc-400">morpheus-sheets@morpheus-490203.iam.gserviceaccount.com</code>) or accessible via the Drive API. If rows are being skipped, share the Drive folder with this email.</p>
+          <p><strong className="text-zinc-400">Results:</strong> Written to the "Content Analysis" tab in the sheet set by <code className="text-zinc-400">CONTENT_ANALYSIS_SHEET_ID</code>. Tab is auto-created if missing.</p>
+        </div>
+      </div>
+    </div>
+  );
+}

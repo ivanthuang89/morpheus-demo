@@ -5,6 +5,7 @@ export interface DisRow {
   date: string;
   publisher: string;
   placement: string;
+  pdfUrl?: string;         // hyperlink from col D — Google Drive PDF link, if present
   spend: number;
   starts: number;
   tofuCount: number;
@@ -37,48 +38,65 @@ function parseNum(v: string | undefined): number {
   return parseFloat(v.replace(/[$,%]/g, '').replace(/,/g, '')) || 0;
 }
 
-function getAuth() {
+export function getDisAuth(extraScopes: string[] = []) {
   return new google.auth.JWT({
     email: 'morpheus-sheets@morpheus-490203.iam.gserviceaccount.com',
     key: '-----BEGIN PRIVATE KEY-----\nMIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQCfPAIWcRStNZJt\nutORbVaRXFWezrVkw5/l3ltSIu0j27pVFsBkznaFUi92djjwvdD6yP+P3eXn7EjS\nidgEgNHLnaOmZ/EY3nErJSUemGcDDpZondbRxcGUyNtucILsRc4k05wzLXB6hi3r\nhTvnvvFXs2YdZr7XPUDMvW3uvepTndz1NpMWgNIW/O6V/akyt8ZNsK/i81xsmrEN\n0X+NMVlCL8rD5ll5TVejayHwi9tHKzVYu9LWEGG2bPg1SCauaNFGwraMMfM8J/hg\nXcXZZsxpIOjO39tlj6ON7mm6wm7JK/oRBsuxn6jZ1RAL+TSNjCqw/UO7rHlaD++A\ndQWYzDN/AgMBAAECggEACj26yKS3NrimVUZZyxWkJq8wlokm43ctdoRJjUvPwqmk\nH0raTuF0f/icMttBqEIdCbQZs7AK1FK/EENrUEbUt2rJFq/Cst3Dm4nFDGWy4mBy\nzgGwykcUvzP34O99jCKlMnslpaj7ffXZSDeGdc4zCXfxTlzIU2GOJFzekCdIxd3c\nWa9AYSGggvf7+s66Nd3JCTOzh1RBT1NisfEPyzT91N+zIdRm9KRup9vIr41gydm2\nZKat7zkOmq83v1OVMIKNDCcoi1ehR1kjz4mgvJQRy6tpq0cZ9HKPVrfJ5MxPr0Qf\npbsfDmW/S+Pe9ETQGHBFOFGBDYLRiYW9YoCLocxsuQKBgQDNWituJ2W4zMrYMPjS\nKouD0ic+gd2tIaXXVSoiO4mxxdnOr1gOKhXPEm4hfrBt5miV0etjkDy38ShrN/MV\nQhr6GYTK8G4Bw1cVYi7PymVgyj3EobLqfdFuNLpyEmawZ7Ewfs2zWTBVHTkPc78A\nMuJm+1JnXzSKyDoACzD8xWS8ZQKBgQDGgfvlUhqyANuacjde6/3sqgP2cuSxcanX\nRaK0NxDYgeQqgsIdVHoz8baThpBl9FEnjU74yKbKR53tV/2EVDU1dMaX8f/Ka5xm\nzvcg7OJNFii5PXdzByw2m2Wco+mIG+NwmkEQeqQQZzSEvxy5xlMtK+AabpNSGCps\njvYKv5nYEwKBgDWXFYRutaYvk7Qtu5GlVrl1C5bNb1tyT4RNjmxWm02Qc5HzwogX\nxY8/oQwOst5LZfnLSaG3D5F1VvX8KOzgTof8RuJrMlo1bzF+aPcDO8exn8MD69w0\nL4aSLiH82V2qAdzFCsuGOA3OTYjRzQOxQ9JaPhwKBX0+WZyPTx54KRzdAoGAAg26\nM2ckC49itjhURlEesWIY5GXP494PKcD4q/Cd5f+CAsaTh4YmNX9cqi4MNGHQrR4T\nIRPCVfljst7kKohMfJ8Wpt/EC64NUir194s71BxUk4YFRFVgqbf11ycC9XuEYNfX\nsHn0VI8cxfrMK0fX+HGpwdw+/exuE+1usjHFP60CgYBTNtWyt4qIXtolBnJSLyj5\nC/fm5kQiuOxWcNcUW0eK6ohtP2FUVaw+CDIulN/MiZci/3K50f494NF1MJFmn4EU\n+V11jO7vylx5LeW+MMaa0jQnsi0UtlGGNLZumS8yO0BlqX52HaGkSD8dzoVJUScg\nfvRHnPYx5KAoeq9pVAr1Yw==\n-----END PRIVATE KEY-----\n',
-    scopes: ['https://www.googleapis.com/auth/spreadsheets.readonly'],
+    scopes: [
+      'https://www.googleapis.com/auth/spreadsheets.readonly',
+      ...extraScopes,
+    ],
   });
 }
 
 export async function fetchDISRows(): Promise<DisRow[]> {
   if (disCache && Date.now() - disCache.ts < CACHE_TTL) return disCache.data;
 
-  const sheets = google.sheets({ version: 'v4', auth: getAuth() });
-  const res = await sheets.spreadsheets.values.get({
+  const sheets = google.sheets({ version: 'v4', auth: getDisAuth() });
+
+  // Use spreadsheets.get with includeGridData to capture hyperlinks from col D
+  const res = await sheets.spreadsheets.get({
     spreadsheetId: DIS_SHEET_ID,
-    range: "'DB | Newsletter'!A1:AC10000",
+    ranges: ["'DB | Newsletter'!A1:AC10000"],
+    includeGridData: true,
   });
 
-  const rawRows = res.data.values || [];
+  const gridData = res.data.sheets?.[0]?.data?.[0]?.rowData ?? [];
   // Row 0 = group labels, Row 1 = real column headers, data from Row 2+
-  const dataRows = rawRows.slice(2).filter(r => r[1] && r[2]); // must have date + publisher
-  console.log(`[DIS] raw rows from sheet: ${rawRows.length}, data rows after filter: ${dataRows.length}`);
+  const rows: DisRow[] = [];
 
-  const rows: DisRow[] = dataRows.map(r => ({
-    client:      (r[0]  ?? '').trim(),
-    date:        (r[1]  ?? '').trim(),
-    publisher:   (r[2]  ?? '').trim(),
-    placement:   (r[3]  ?? '').trim(),
-    spend:       parseNum(r[4]),
-    starts:      parseNum(r[6]),
-    tofuCount:   parseNum(r[7]),
-    tofuDollars: parseNum(r[8]),
-    funded:      parseNum(r[9]),
-    fundedDollars: parseNum(r[10]),
-    cpFunded:    parseNum(r[14]),
-    tofuRoas:    parseNum(r[19]),
-    fundedRoas:  parseNum(r[20]),
-    dayOfWeek:     (r[22] ?? '').trim(),
-    month:         (r[23] ?? '').trim(),
-    year:          (r[24] ?? '').trim(),
-    campaignStage: parseCampaignStage(r[28]),
-  }));
+  for (let i = 2; i < gridData.length; i++) {
+    const cols = gridData[i]?.values ?? [];
+    const getVal = (idx: number) => cols[idx]?.formattedValue?.trim() ?? '';
 
+    const dateRaw   = getVal(1);
+    const publisher = getVal(2);
+    if (!dateRaw || !publisher) continue;
+
+    rows.push({
+      client:        getVal(0),
+      date:          dateRaw,
+      publisher,
+      placement:     getVal(3),
+      pdfUrl:        cols[3]?.hyperlink || undefined,
+      spend:         parseNum(getVal(4)),
+      starts:        parseNum(getVal(6)),
+      tofuCount:     parseNum(getVal(7)),
+      tofuDollars:   parseNum(getVal(8)),
+      funded:        parseNum(getVal(9)),
+      fundedDollars: parseNum(getVal(10)),
+      cpFunded:      parseNum(getVal(14)),
+      tofuRoas:      parseNum(getVal(19)),
+      fundedRoas:    parseNum(getVal(20)),
+      dayOfWeek:     getVal(22),
+      month:         getVal(23),
+      year:          getVal(24),
+      campaignStage: parseCampaignStage(getVal(28)),
+    });
+  }
+
+  const withPdf = rows.filter(r => r.pdfUrl).length;
+  console.log(`[DIS] fetched ${rows.length} rows (includeGridData), ${withPdf} with PDF URL`);
   disCache = { data: rows, ts: Date.now() };
   return rows;
 }

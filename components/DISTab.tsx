@@ -1872,8 +1872,15 @@ export default function DISTab({
                   value={publisherSearch}
                   onChange={e => { setPublisherSearch(e.target.value); setSelectedPublisher(null); }}
                   placeholder="Search publishers…"
-                  className="w-full bg-zinc-800 border border-zinc-700 rounded-lg pl-8 pr-3 py-2 text-sm text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-cyan-500"
+                  className="w-full bg-zinc-800 border border-zinc-700 rounded-lg pl-8 pr-7 py-2 text-sm text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-cyan-500"
                 />
+                {publisherSearch && (
+                  <button
+                    onClick={() => { setPublisherSearch(''); setSelectedPublisher(null); }}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 transition-colors"
+                    aria-label="Clear search"
+                  >×</button>
+                )}
               </div>
               <select
                 value={selectedClient}
@@ -1930,7 +1937,11 @@ export default function DISTab({
             <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
               <div className="px-4 py-3 border-b border-zinc-800 flex items-center justify-between">
                 <h3 className="text-sm font-semibold text-white">Publisher Performance</h3>
-                <span className="text-xs text-zinc-600">{displayedStats.length} publishers</span>
+                <span className="text-xs text-zinc-600">
+                  {publisherSearch.trim() || selectedClient
+                    ? `Showing ${displayedStats.length} of ${publisherStats.length} publishers`
+                    : `${displayedStats.length} publishers`}
+                </span>
               </div>
               <div className="overflow-auto">
                 <table className="w-full">

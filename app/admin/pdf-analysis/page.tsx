@@ -60,12 +60,13 @@ export default function PdfAnalysisAdmin() {
     fetchProgress().finally(() => setLoading(false));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const runBatch = async (): Promise<BatchResult | null> => {
+  // One API call = one row (server processes 1 at a time to fit within Vercel's 60s limit)
+  const processOne = async (): Promise<BatchResult | null> => {
     try {
       const res = await fetch('/api/pdf-analysis', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ batchSize: 5 }),
+        body: JSON.stringify({}),
       });
       return await res.json() as BatchResult;
     } catch (e) {
@@ -73,19 +74,18 @@ export default function PdfAnalysisAdmin() {
     }
   };
 
-  const handleRunBatch = async () => {
+  const handleRunOne = async () => {
     if (running) return;
     setRunning(true);
-    addLog('Starting batch…', 'info');
 
-    const result = await runBatch();
+    const result = await processOne();
     if (!result) { setRunning(false); return; }
 
     if (result.error) {
       addLog(`Error: ${result.error}`, 'error');
     } else {
-      if (result.processed > 0) addLog(`✓ Processed ${result.processed} rows`, 'success');
-      if (result.skipped > 0) addLog(`Skipped ${result.skipped} rows (no PDF access)`, 'warn');
+      if (result.processed > 0) addLog(`✓ Analyzed 1 row`, 'success');
+      if (result.skipped > 0) addLog(`Skipped (no PDF access)`, 'warn');
       for (const e of result.errors) addLog(`  ${e}`, 'error');
       if (result.isDone) addLog('All rows processed — pipeline complete!', 'success');
     }
@@ -103,18 +103,18 @@ export default function PdfAnalysisAdmin() {
     }
     autoRunRef.current = true;
     setAutoRun(true);
-    addLog('Auto-run started — processing until complete or stopped', 'info');
+    addLog('Auto-run started — processing 1 row per call until complete or stopped', 'info');
 
     while (autoRunRef.current) {
       setRunning(true);
-      const result = await runBatch();
+      const result = await processOne();
       if (!result || result.error) {
         addLog(`Auto-run halted: ${result?.error ?? 'unknown error'}`, 'error');
         break;
       }
 
-      if (result.processed > 0) addLog(`✓ Processed ${result.processed} rows`, 'success');
-      if (result.skipped > 0) addLog(`Skipped ${result.skipped} (no PDF access)`, 'warn');
+      if (result.processed > 0) addLog(`✓ Analyzed 1 row`, 'success');
+      if (result.skipped > 0) addLog(`Skipped (no PDF access)`, 'warn');
 
       const prog = await fetchProgress();
       setRunning(false);
@@ -124,8 +124,8 @@ export default function PdfAnalysisAdmin() {
         break;
       }
 
-      // Brief pause between batches to avoid rate limits
-      await new Promise(r => setTimeout(r, 2000));
+      // 1s pause between rows to respect Anthropic rate limits
+      await new Promise(r => setTimeout(r, 1000));
     }
 
     autoRunRef.current = false;
@@ -205,7 +205,7 @@ export default function PdfAnalysisAdmin() {
         {/* Controls */}
         <div className="flex gap-3">
           <button
-            onClick={handleRunBatch}
+            onClick={handleRunOne}
             disabled={running || !progress?.hasSheet || progress?.remaining === 0}
             className="flex items-center gap-2 px-4 py-2.5 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 hover:border-zinc-600 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-medium rounded-xl transition-colors"
           >
@@ -217,7 +217,7 @@ export default function PdfAnalysisAdmin() {
                 </svg>
                 Processing…
               </>
-            ) : 'Run Batch (5 rows)'}
+            ) : 'Analyze Next Row'}
           </button>
 
           <button
@@ -244,7 +244,7 @@ export default function PdfAnalysisAdmin() {
         </div>
 
         <p className="text-[11px] text-zinc-600">
-          Each batch processes 5 rows. Auto-run loops with 2s pauses between batches.
+          Each API call processes 1 row. Auto-run loops client-side with 1s pauses between rows.
           Rows without Drive access are skipped and will show errors below.
           Safe to stop and resume at any time — completed rows are never reprocessed.
         </p>

@@ -238,7 +238,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ processed: 0, skipped: 0, errors: [], isDone: true, remaining: 0 });
     }
 
-    const batch = pending.slice(0, Math.min(batchSize, 5)); // cap at 5 per batch for Vercel timeout safety
+    const batch = pending.slice(0, 1); // one row per call to stay within Vercel's 60s timeout
     const results: ContentRow[] = [];
     const errors: string[] = [];
 

@@ -25,10 +25,21 @@ function extractDriveFileId(url: string): string | null {
   return m2 ? m2[1] : null;
 }
 
+function validateBuffer(buf: ArrayBuffer): string | null {
+  if (!buf || buf.byteLength === 0) return 'Empty response';
+  if (buf.byteLength > 20 * 1024 * 1024) return 'PDF exceeds 20MB limit — skipping';
+  if (buf.byteLength < 1024) return 'Response too small to be a valid PDF';
+  return null;
+}
+
 async function fetchPdfAsBase64(pdfUrl: string): Promise<{ data: string; error?: never } | { data?: never; error: string }> {
   const fileId = extractDriveFileId(pdfUrl);
-  if (!fileId) return { error: 'Could not extract file ID from URL' };
+  if (!fileId) {
+    console.error(`[pdf-fetch] could not extract fileId from URL: ${pdfUrl}`);
+    return { error: `Could not extract file ID from URL: ${pdfUrl}` };
+  }
 
+  // Step 1 — authenticated Drive API
   try {
     const auth = getDisAuth([
       'https://www.googleapis.com/auth/drive.readonly',
@@ -36,28 +47,58 @@ async function fetchPdfAsBase64(pdfUrl: string): Promise<{ data: string; error?:
     ]);
     const drive = google.drive({ version: 'v3', auth });
 
-    console.log(`[pdf-fetch] requesting fileId=${fileId}`);
-
+    console.log(`[pdf-fetch] step1 Drive API fileId=${fileId}`);
     const res = await drive.files.get(
       { fileId, alt: 'media', acknowledgeAbuse: true },
       { responseType: 'arraybuffer' },
     );
 
-    console.log(`[pdf-fetch] fileId=${fileId} status=${res.status} bytes=${(res.data as ArrayBuffer)?.byteLength ?? 'unknown'}`);
-
     const buf = res.data as ArrayBuffer;
-    if (!buf || buf.byteLength === 0) return { error: 'Empty response from Drive API' };
-    if (buf.byteLength > 20 * 1024 * 1024) return { error: 'PDF exceeds 20MB limit — skipping' };
-    if (buf.byteLength < 1024) return { error: 'Response too small to be a valid PDF' };
+    const bufErr = validateBuffer(buf);
+    if (bufErr) return { error: bufErr };
 
+    console.log(`[pdf-fetch] step1 OK fileId=${fileId} bytes=${buf.byteLength}`);
     return { data: Buffer.from(buf).toString('base64') };
   } catch (e) {
     const err = e as { code?: number; status?: number; message?: string; errors?: unknown[] };
     const status = err.code ?? err.status ?? 'unknown';
     const msg = err.message ?? String(e);
-    const details = err.errors ? JSON.stringify(err.errors) : '';
-    console.error(`[pdf-fetch] FAILED fileId=${fileId} status=${status} message="${msg}" details=${details}`);
-    return { error: `Drive API ${status}: ${msg}` };
+    console.warn(`[pdf-fetch] step1 FAILED fileId=${fileId} status=${status} msg="${msg}" — falling back to public URL`);
+    if (status !== 403 && status !== 404) {
+      return { error: `Drive API ${status}: ${msg}` };
+    }
+  }
+
+  // Step 2 — public export URL (confirm=t bypasses virus-scan warning page)
+  try {
+    const publicUrl = `https://drive.google.com/uc?export=download&id=${fileId}&confirm=t`;
+    console.log(`[pdf-fetch] step2 public URL fileId=${fileId}`);
+    const res = await fetch(publicUrl, {
+      headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': 'application/pdf,*/*' },
+      redirect: 'follow',
+    });
+
+    if (!res.ok) {
+      console.error(`[pdf-fetch] step2 FAILED fileId=${fileId} status=${res.status}`);
+      return { error: `Public fetch ${res.status} for fileId=${fileId}` };
+    }
+
+    const contentType = res.headers.get('content-type') ?? '';
+    if (contentType.includes('text/html')) {
+      console.error(`[pdf-fetch] step2 got HTML for fileId=${fileId} — requires sign-in or file is too large`);
+      return { error: 'Public fetch returned HTML — file requires sign-in or is >25MB' };
+    }
+
+    const buf = await res.arrayBuffer();
+    const bufErr = validateBuffer(buf);
+    if (bufErr) return { error: bufErr };
+
+    console.log(`[pdf-fetch] step2 OK fileId=${fileId} bytes=${buf.byteLength}`);
+    return { data: Buffer.from(buf).toString('base64') };
+  } catch (e) {
+    const msg = (e as Error).message ?? String(e);
+    console.error(`[pdf-fetch] step2 exception fileId=${fileId} msg="${msg}"`);
+    return { error: `Public fetch failed: ${msg}` };
   }
 }
 

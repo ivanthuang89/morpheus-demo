@@ -67,6 +67,7 @@ interface ClaudeAnalysis {
   ctaFraming: string;
   tone: string;
   converted: boolean;
+  placementText: string;
 }
 
 async function analyzeWithClaude(
@@ -95,13 +96,14 @@ Find the sponsored placement and extract:
 3. ctaFraming: How the call to action is framed — what action and why now (max 10 words)
 4. tone: Exactly one of: urgency | educational | social-proof | FOMO | curiosity
 5. converted: ${converted} (pre-determined from ROAS data — do not change)
+6. placementText: The full verbatim text of the sponsored placement as it appears in the newsletter
 
 Return ONLY valid JSON, no markdown fences:
-{"angle":"...","proofPoints":"...","ctaFraming":"...","tone":"...","converted":${converted}}`;
+{"angle":"...","proofPoints":"...","ctaFraming":"...","tone":"...","converted":${converted},"placementText":"..."}`;
 
     const msg = await anthropic.messages.create({
       model: 'claude-sonnet-4-5',
-      max_tokens: 512,
+      max_tokens: 4096,
       messages: [
         {
           role: 'user',
@@ -123,7 +125,7 @@ Return ONLY valid JSON, no markdown fences:
 
 // ── Content Analysis Sheet ────────────────────────────────────────────────────
 
-const HEADERS = ['Date', 'Publisher', 'Issuer', 'Placement', 'ROAS', 'Converted', 'Angle', 'Proof Points', 'CTA Framing', 'Tone', 'PDF URL'];
+const HEADERS = ['Date', 'Publisher', 'Issuer', 'Placement', 'ROAS', 'Converted', 'Angle', 'Proof Points', 'CTA Framing', 'Tone', 'PDF URL', 'Placement Text'];
 
 async function getContentAnalysisSheets() {
   const sheetId = process.env.CONTENT_ANALYSIS_SHEET_ID;
@@ -143,7 +145,7 @@ async function ensureTabExists(sheets: ReturnType<typeof google.sheets>, sheetId
       });
       await sheets.spreadsheets.values.update({
         spreadsheetId: sheetId,
-        range: 'Content Analysis!A1:K1',
+        range: 'Content Analysis!A1:L1',
         valueInputOption: 'RAW',
         requestBody: { values: [HEADERS] },
       });
@@ -170,10 +172,12 @@ async function getCompletedPdfUrls(): Promise<Set<string>> {
   }
 }
 
+const MAX_PLACEMENT_TEXT = 50_000;
+
 interface ContentRow {
   date: string; publisher: string; issuer: string; placement: string;
   roas: number; converted: string; angle: string; proofPoints: string;
-  ctaFraming: string; tone: string; pdfUrl: string;
+  ctaFraming: string; tone: string; pdfUrl: string; placementText: string;
 }
 
 async function storeRows(rows: ContentRow[]): Promise<void> {
@@ -183,12 +187,12 @@ async function storeRows(rows: ContentRow[]): Promise<void> {
   await ensureTabExists(ctx.sheets, ctx.sheetId);
   await ctx.sheets.spreadsheets.values.append({
     spreadsheetId: ctx.sheetId,
-    range: 'Content Analysis!A:K',
+    range: 'Content Analysis!A:L',
     valueInputOption: 'RAW',
     requestBody: {
       values: rows.map(r => [
         r.date, r.publisher, r.issuer, r.placement, r.roas,
-        r.converted, r.angle, r.proofPoints, r.ctaFraming, r.tone, r.pdfUrl,
+        r.converted, r.angle, r.proofPoints, r.ctaFraming, r.tone, r.pdfUrl, r.placementText,
       ]),
     },
   });
@@ -263,6 +267,11 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
+      const rawText = analysis.placementText ?? '';
+      const placementText = rawText.length > MAX_PLACEMENT_TEXT
+        ? rawText.slice(0, MAX_PLACEMENT_TEXT) + '[truncated]'
+        : rawText;
+
       results.push({
         date: row.date,
         publisher: row.publisher,
@@ -275,6 +284,7 @@ export async function POST(req: NextRequest) {
         ctaFraming: analysis.ctaFraming,
         tone: analysis.tone,
         pdfUrl: row.pdfUrl!,
+        placementText,
       });
 
       console.log(`[pdf-analysis] ✓ ${row.publisher} / ${row.client} / ${row.date}`);

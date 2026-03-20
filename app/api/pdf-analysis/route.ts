@@ -36,10 +36,14 @@ async function fetchPdfAsBase64(pdfUrl: string): Promise<{ data: string; error?:
     ]);
     const drive = google.drive({ version: 'v3', auth });
 
+    console.log(`[pdf-fetch] requesting fileId=${fileId}`);
+
     const res = await drive.files.get(
       { fileId, alt: 'media', acknowledgeAbuse: true },
       { responseType: 'arraybuffer' },
     );
+
+    console.log(`[pdf-fetch] fileId=${fileId} status=${res.status} bytes=${(res.data as ArrayBuffer)?.byteLength ?? 'unknown'}`);
 
     const buf = res.data as ArrayBuffer;
     if (!buf || buf.byteLength === 0) return { error: 'Empty response from Drive API' };
@@ -48,8 +52,12 @@ async function fetchPdfAsBase64(pdfUrl: string): Promise<{ data: string; error?:
 
     return { data: Buffer.from(buf).toString('base64') };
   } catch (e) {
-    const msg = (e as Error).message ?? String(e);
-    return { error: `Drive API fetch failed: ${msg}` };
+    const err = e as { code?: number; status?: number; message?: string; errors?: unknown[] };
+    const status = err.code ?? err.status ?? 'unknown';
+    const msg = err.message ?? String(e);
+    const details = err.errors ? JSON.stringify(err.errors) : '';
+    console.error(`[pdf-fetch] FAILED fileId=${fileId} status=${status} message="${msg}" details=${details}`);
+    return { error: `Drive API ${status}: ${msg}` };
   }
 }
 

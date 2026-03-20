@@ -25,6 +25,15 @@ function extractDriveFileId(url: string): string | null {
   return m2 ? m2[1] : null;
 }
 
+type FetchResult =
+  | { type: 'pdf'; data: string; error?: never }
+  | { type: 'html'; content: string; error?: never }
+  | { type?: never; data?: never; content?: never; error: string };
+
+function isDriveUrl(url: string): boolean {
+  return url.includes('drive.google.com') || url.includes('docs.google.com');
+}
+
 function validateBuffer(buf: ArrayBuffer): string | null {
   if (!buf || buf.byteLength === 0) return 'Empty response';
   if (buf.byteLength > 20 * 1024 * 1024) return 'PDF exceeds 20MB limit — skipping';
@@ -32,14 +41,33 @@ function validateBuffer(buf: ArrayBuffer): string | null {
   return null;
 }
 
-async function fetchPdfAsBase64(pdfUrl: string): Promise<{ data: string; error?: never } | { data?: never; error: string }> {
-  const fileId = extractDriveFileId(pdfUrl);
+async function fetchContent(url: string): Promise<FetchResult> {
+  // Non-Drive URL — fetch page directly as HTML
+  if (!isDriveUrl(url)) {
+    console.log(`[pdf-fetch] non-Drive URL, fetching as HTML: ${url}`);
+    try {
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': 'text/html,*/*' },
+        redirect: 'follow',
+      });
+      if (!res.ok) return { error: `Web fetch ${res.status} for URL: ${url}` };
+      const content = await res.text();
+      if (content.length < 100) return { error: `Web page response too short (${content.length} chars): ${url}` };
+      console.log(`[pdf-fetch] web OK url=${url} chars=${content.length}`);
+      return { type: 'html', content };
+    } catch (e) {
+      return { error: `Web fetch failed: ${(e as Error).message} — URL: ${url}` };
+    }
+  }
+
+  const fileId = extractDriveFileId(url);
   if (!fileId) {
-    console.error(`[pdf-fetch] could not extract fileId from URL: ${pdfUrl}`);
-    return { error: `Could not extract file ID from URL: ${pdfUrl}` };
+    console.error(`[pdf-fetch] could not extract fileId from Drive URL: ${url}`);
+    return { error: `Could not extract file ID from URL: ${url}` };
   }
 
   // Step 1 — authenticated Drive API
+  let driveStatus: number | string = 'unknown';
   try {
     const auth = getDisAuth([
       'https://www.googleapis.com/auth/drive.readonly',
@@ -52,54 +80,71 @@ async function fetchPdfAsBase64(pdfUrl: string): Promise<{ data: string; error?:
       { fileId, alt: 'media', acknowledgeAbuse: true },
       { responseType: 'arraybuffer' },
     );
-
     const buf = res.data as ArrayBuffer;
     const bufErr = validateBuffer(buf);
     if (bufErr) return { error: bufErr };
-
     console.log(`[pdf-fetch] step1 OK fileId=${fileId} bytes=${buf.byteLength}`);
-    return { data: Buffer.from(buf).toString('base64') };
+    return { type: 'pdf', data: Buffer.from(buf).toString('base64') };
   } catch (e) {
-    const err = e as { code?: number; status?: number; message?: string; errors?: unknown[] };
-    const status = err.code ?? err.status ?? 'unknown';
+    const err = e as { code?: number; status?: number; message?: string };
+    driveStatus = err.code ?? err.status ?? 'unknown';
     const msg = err.message ?? String(e);
-    console.warn(`[pdf-fetch] step1 FAILED fileId=${fileId} status=${status} msg="${msg}" — falling back to public URL`);
-    if (status !== 403 && status !== 404) {
-      return { error: `Drive API ${status}: ${msg}` };
+    console.warn(`[pdf-fetch] step1 FAILED fileId=${fileId} status=${driveStatus} msg="${msg}"`);
+    if (driveStatus !== 403 && driveStatus !== 404) {
+      return { error: `Drive API ${driveStatus}: ${msg}` };
     }
   }
 
   // Step 2 — public export URL (confirm=t bypasses virus-scan warning page)
   try {
     const publicUrl = `https://drive.google.com/uc?export=download&id=${fileId}&confirm=t`;
-    console.log(`[pdf-fetch] step2 public URL fileId=${fileId}`);
+    console.log(`[pdf-fetch] step2 public export fileId=${fileId}`);
     const res = await fetch(publicUrl, {
       headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': 'application/pdf,*/*' },
       redirect: 'follow',
     });
-
-    if (!res.ok) {
+    if (res.status === 500) {
+      console.error(`[pdf-fetch] step2 500 fileId=${fileId} — file unavailable (deleted or restricted)`);
+      // fall through to step 3
+    } else if (!res.ok) {
       console.error(`[pdf-fetch] step2 FAILED fileId=${fileId} status=${res.status}`);
-      return { error: `Public fetch ${res.status} for fileId=${fileId}` };
+      // fall through to step 3
+    } else {
+      const contentType = res.headers.get('content-type') ?? '';
+      if (!contentType.includes('text/html')) {
+        const buf = await res.arrayBuffer();
+        const bufErr = validateBuffer(buf);
+        if (bufErr) return { error: bufErr };
+        console.log(`[pdf-fetch] step2 OK fileId=${fileId} bytes=${buf.byteLength}`);
+        return { type: 'pdf', data: Buffer.from(buf).toString('base64') };
+      }
+      console.warn(`[pdf-fetch] step2 got HTML for fileId=${fileId} — falling back to view page`);
     }
-
-    const contentType = res.headers.get('content-type') ?? '';
-    if (contentType.includes('text/html')) {
-      console.error(`[pdf-fetch] step2 got HTML for fileId=${fileId} — requires sign-in or file is too large`);
-      return { error: 'Public fetch returned HTML — file requires sign-in or is >25MB' };
-    }
-
-    const buf = await res.arrayBuffer();
-    const bufErr = validateBuffer(buf);
-    if (bufErr) return { error: bufErr };
-
-    console.log(`[pdf-fetch] step2 OK fileId=${fileId} bytes=${buf.byteLength}`);
-    return { data: Buffer.from(buf).toString('base64') };
   } catch (e) {
-    const msg = (e as Error).message ?? String(e);
-    console.error(`[pdf-fetch] step2 exception fileId=${fileId} msg="${msg}"`);
-    return { error: `Public fetch failed: ${msg}` };
+    console.error(`[pdf-fetch] step2 exception fileId=${fileId} msg="${(e as Error).message}"`);
   }
+
+  // Step 3 — Drive view page HTML (works for some files even without download access)
+  try {
+    const viewUrl = `https://drive.google.com/file/d/${fileId}/view`;
+    console.log(`[pdf-fetch] step3 Drive view page fileId=${fileId}`);
+    const res = await fetch(viewUrl, {
+      headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': 'text/html,*/*' },
+      redirect: 'follow',
+    });
+    if (res.ok) {
+      const html = await res.text();
+      if (html.length > 1000) {
+        console.log(`[pdf-fetch] step3 OK fileId=${fileId} chars=${html.length}`);
+        return { type: 'html', content: html };
+      }
+    }
+    console.error(`[pdf-fetch] step3 FAILED fileId=${fileId} status=${res.status} — all methods exhausted. Original URL: ${url}`);
+  } catch (e) {
+    console.error(`[pdf-fetch] step3 exception fileId=${fileId} msg="${(e as Error).message}" — Original URL: ${url}`);
+  }
+
+  return { error: `All fetch methods failed for fileId=${fileId} (Drive API ${driveStatus}, public export failed, view page failed) — URL: ${url}` };
 }
 
 interface ClaudeAnalysis {
@@ -112,7 +157,7 @@ interface ClaudeAnalysis {
 }
 
 async function analyzeWithClaude(
-  pdfBase64: string,
+  fetched: { type: 'pdf'; data: string } | { type: 'html'; content: string },
   issuer: string,
   publisher: string,
   placement: string,
@@ -120,14 +165,6 @@ async function analyzeWithClaude(
 ): Promise<ClaudeAnalysis | null> {
   try {
     const converted = roas >= 100;
-    const docBlock: ContentBlockParam = {
-      type: 'document',
-      source: {
-        type: 'base64',
-        media_type: 'application/pdf',
-        data: pdfBase64,
-      },
-    } as unknown as ContentBlockParam;
 
     const prompt = `This newsletter contains a sponsored placement for ${issuer} by ${publisher}. The placement is labeled: "${placement}". Funded ROAS was ${roas.toFixed(0)}%.
 
@@ -142,15 +179,25 @@ Find the sponsored placement and extract:
 Return ONLY valid JSON, no markdown fences:
 {"angle":"...","proofPoints":"...","ctaFraming":"...","tone":"...","converted":${converted},"placementText":"..."}`;
 
+    let messageContent: ContentBlockParam[];
+    if (fetched.type === 'pdf') {
+      const docBlock: ContentBlockParam = {
+        type: 'document',
+        source: { type: 'base64', media_type: 'application/pdf', data: fetched.data },
+      } as unknown as ContentBlockParam;
+      messageContent = [docBlock, { type: 'text', text: prompt }];
+    } else {
+      // HTML/web content — truncate to avoid token limits then pass as text
+      const truncated = fetched.content.length > 100_000
+        ? fetched.content.slice(0, 100_000) + '\n[content truncated]'
+        : fetched.content;
+      messageContent = [{ type: 'text', text: `PAGE CONTENT:\n${truncated}\n\n---\n\n${prompt}` }];
+    }
+
     const msg = await anthropic.messages.create({
       model: 'claude-sonnet-4-5',
       max_tokens: 4096,
-      messages: [
-        {
-          role: 'user',
-          content: [docBlock, { type: 'text', text: prompt }],
-        },
-      ],
+      messages: [{ role: 'user', content: messageContent }],
     });
 
     const text = msg.content[0]?.type === 'text' ? msg.content[0].text.trim() : '';
@@ -288,15 +335,15 @@ export async function POST(req: NextRequest) {
     const errors: string[] = [];
 
     for (const row of batch) {
-      const pdfResult = await fetchPdfAsBase64(row.pdfUrl!);
-      if (pdfResult.error) {
-        errors.push(`${row.publisher} ${row.date}: ${pdfResult.error}`);
-        console.log(`[pdf-analysis] skip ${row.publisher} ${row.date}: ${pdfResult.error}`);
+      const fetched = await fetchContent(row.pdfUrl!);
+      if (fetched.error != null) {
+        errors.push(`${row.publisher} ${row.date}: ${fetched.error}`);
+        console.log(`[pdf-analysis] skip ${row.publisher} ${row.date} url=${row.pdfUrl}: ${fetched.error}`);
         continue;
       }
 
       const analysis = await analyzeWithClaude(
-        pdfResult.data!,
+        fetched as { type: 'pdf'; data: string } | { type: 'html'; content: string },
         row.client || 'Unknown Issuer',
         row.publisher,
         row.placement,

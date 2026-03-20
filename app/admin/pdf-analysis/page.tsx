@@ -84,8 +84,8 @@ export default function PdfAnalysisAdmin() {
     if (result.error) {
       addLog(`Error: ${result.error}`, 'error');
     } else {
-      if (result.processed > 0) addLog(`✓ Analyzed 1 row`, 'success');
-      if (result.skipped > 0) addLog(`Skipped (no PDF access)`, 'warn');
+      if (result.processed > 0) addLog(`✓ Analyzed ${result.processed} row${result.processed > 1 ? 's' : ''}`, 'success');
+      if (result.skipped > 0) addLog(`Skipped ${result.skipped} (no PDF access)`, 'warn');
       for (const e of result.errors) addLog(`  ${e}`, 'error');
       if (result.isDone) addLog('All rows processed — pipeline complete!', 'success');
     }
@@ -113,8 +113,8 @@ export default function PdfAnalysisAdmin() {
         break;
       }
 
-      if (result.processed > 0) addLog(`✓ Analyzed 1 row`, 'success');
-      if (result.skipped > 0) addLog(`Skipped (no PDF access)`, 'warn');
+      if (result.processed > 0) addLog(`✓ Analyzed ${result.processed} row${result.processed > 1 ? 's' : ''}`, 'success');
+      if (result.skipped > 0) addLog(`Skipped ${result.skipped} (no PDF access)`, 'warn');
 
       const prog = await fetchProgress();
       setRunning(false);
@@ -124,8 +124,8 @@ export default function PdfAnalysisAdmin() {
         break;
       }
 
-      // 1s pause between rows to respect Anthropic rate limits
-      await new Promise(r => setTimeout(r, 1000));
+      // 3s pause between batches to respect Anthropic rate limits
+      await new Promise(r => setTimeout(r, 3000));
     }
 
     autoRunRef.current = false;
@@ -244,7 +244,7 @@ export default function PdfAnalysisAdmin() {
         </div>
 
         <p className="text-[11px] text-zinc-600">
-          Each API call processes 1 row. Auto-run loops client-side with 1s pauses between rows.
+          Each API call processes 2 rows. Auto-run loops client-side with 3s pauses between batches.
           Rows without Drive access are skipped and will show errors below.
           Safe to stop and resume at any time — completed rows are never reprocessed.
         </p>

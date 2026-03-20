@@ -17,10 +17,10 @@ function parseDateYear(dateStr: string): number {
 }
 
 function extractDriveFileId(url: string): string | null {
-  // https://drive.google.com/file/d/{fileId}/view
-  const m1 = url.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
+  // Any URL with /d/{fileId}/ — covers drive.google.com/file/d/, docs.google.com/document/d/, etc.
+  const m1 = url.match(/\/d\/([a-zA-Z0-9_-]+)/);
   if (m1) return m1[1];
-  // https://drive.google.com/open?id={fileId}
+  // https://drive.google.com/open?id={fileId} or ?id= / &id= forms
   const m2 = url.match(/[?&]id=([a-zA-Z0-9_-]+)/);
   return m2 ? m2[1] : null;
 }
@@ -30,34 +30,26 @@ async function fetchPdfAsBase64(pdfUrl: string): Promise<{ data: string; error?:
   if (!fileId) return { error: 'Could not extract file ID from URL' };
 
   try {
-    // Direct download — works for any file set to "anyone with the link can view"
-    const downloadUrl = `https://drive.google.com/uc?export=download&id=${fileId}`;
-    const res = await fetch(downloadUrl, {
-      headers: { 'User-Agent': 'Mozilla/5.0' },
-      redirect: 'follow',
-    });
+    const auth = getDisAuth([
+      'https://www.googleapis.com/auth/drive.readonly',
+      'https://www.googleapis.com/auth/spreadsheets',
+    ]);
+    const drive = google.drive({ version: 'v3', auth });
 
-    if (!res.ok) {
-      return { error: `Download returned ${res.status}` };
-    }
+    const res = await drive.files.get(
+      { fileId, alt: 'media', acknowledgeAbuse: true },
+      { responseType: 'arraybuffer' },
+    );
 
-    const contentType = res.headers.get('content-type') ?? '';
-    if (contentType.includes('text/html')) {
-      // Large files (>25MB) get a virus-scan confirmation page instead of the file
-      return { error: 'Got HTML instead of PDF — file may be >25MB or require sign-in' };
-    }
-
-    const buf = await res.arrayBuffer();
-    if (buf.byteLength > 20 * 1024 * 1024) {
-      return { error: 'PDF exceeds 20MB limit — skipping' };
-    }
-    if (buf.byteLength < 1024) {
-      return { error: 'Response too small to be a valid PDF' };
-    }
+    const buf = res.data as ArrayBuffer;
+    if (!buf || buf.byteLength === 0) return { error: 'Empty response from Drive API' };
+    if (buf.byteLength > 20 * 1024 * 1024) return { error: 'PDF exceeds 20MB limit — skipping' };
+    if (buf.byteLength < 1024) return { error: 'Response too small to be a valid PDF' };
 
     return { data: Buffer.from(buf).toString('base64') };
   } catch (e) {
-    return { error: `Fetch failed: ${(e as Error).message}` };
+    const msg = (e as Error).message ?? String(e);
+    return { error: `Drive API fetch failed: ${msg}` };
   }
 }
 

@@ -3,34 +3,6 @@
 import { useState, useCallback, useRef, useMemo } from 'react';
 import { SheetRow } from '@/lib/sheets';
 
-const SNAPSHOT_REPORT_PERSONA = `You are a senior strategist at DealMaker Reach writing a polished, client-ready performance summary comparing two periods. This will be copied directly into a client communication.
-
-STRICT FORMATTING RULES:
-- No hashtags, no markdown, no asterisks, no symbols of any kind
-- Section headers are plain text, all caps, followed by a line break
-- Bullets for Key Insights and Next Steps only — use a simple dash with a space
-- Maximum 300 words total
-- Never start a response with the client or account name
-
-Write exactly four sections in this order:
-
-OVERALL SUMMARY
-Two sentences only. Total cross-channel spend and funded dollars for Period A vs Period B with percentage changes. One sentence on the trend direction.
-
-KEY INSIGHTS
-Three dashes maximum. Each insight must include a specific channel name, dollar amount, and performance metric. Reference the biggest movers between the two periods.
-
-PARTNERSHIPS
-Two to three sentences. Reference partnerships channel performance if visible in the channel breakdown, comparing both periods. If no partnerships channel appears, omit this section entirely.
-
-AUDIENCE & CREATIVE INSIGHTS
-One to two sentences. Note any channel mix shifts or efficiency trends visible in the comparison.
-
-NEXT STEPS
-Three dashes maximum. Each must be specific and actionable, referencing channel names and dollar amounts from the data.
-
-Write for an executive reading this in 60 seconds. Every sentence must contain a specific number. No filler, no hedging.`;
-
 type SnapshotMode = 'wow' | 'mom' | 'custom';
 type ChSortKey = 'spendA' | 'spendB' | 'spendDelta' | 'fundedA' | 'fundedB' | 'fundedDelta' | 'roasA' | 'roasB' | 'roasDelta';
 type ChannelGroup = 'all' | 'facebook' | 'google' | 'youtube' | 'bing' | 'email' | 'other';
@@ -220,12 +192,6 @@ export default function SnapshotTab({ sheetsData, stateRef }: SnapshotTabProps) 
   const [chSort, setChSort] = useState<{ key: ChSortKey; dir: 'desc' | 'asc' } | null>(null);
   // Channel group filter
   const [channelGroup, setChannelGroup] = useState<ChannelGroup>('all');
-  // Report
-  const [report, setReport] = useState('');
-  const [reportLoading, setReportLoading] = useState(false);
-  const [reportCopied, setReportCopied] = useState(false);
-  const reportAbortRef = useRef<AbortController | null>(null);
-
   const aEndRef = useRef<HTMLInputElement>(null);
   const bEndRef = useRef<HTMLInputElement>(null);
 
@@ -245,65 +211,6 @@ export default function SnapshotTab({ sheetsData, stateRef }: SnapshotTabProps) 
     setMA(metA); setMB(metB);
     stateRef.current = { mode, aStart, aEnd, bStart, bEnd, mA: metA, mB: metB };
   }, [sheetsData, mode, aStart, aEnd, bStart, bEnd, stateRef]);
-
-  const handleGenerateReport = useCallback(async () => {
-    if (!mA || !mB) return;
-    if (reportAbortRef.current) reportAbortRef.current.abort();
-    reportAbortRef.current = new AbortController();
-    setReport(''); setReportLoading(true); setReportCopied(false);
-
-    const periodALabel = fmtFullLabel(aStart, aEnd);
-    const periodBLabel = fmtFullLabel(bStart, bEnd);
-
-    const allCh = Array.from(new Set([...mA.channels.map(c => c.name), ...mB.channels.map(c => c.name)])).sort();
-    const channelLines = allCh.map(ch => {
-      const cA = mA.channels.find(c => c.name === ch) ?? { spend: 0, fundedDollars: 0, roas: 0, funded: 0 };
-      const cB = mB.channels.find(c => c.name === ch) ?? { spend: 0, fundedDollars: 0, roas: 0, funded: 0 };
-      const spendDelta  = cB.spend > 0 ? ((cA.spend - cB.spend) / cB.spend * 100).toFixed(1) + '%' : 'N/A';
-      const fundedDelta = cB.fundedDollars > 0 ? ((cA.fundedDollars - cB.fundedDollars) / cB.fundedDollars * 100).toFixed(1) + '%' : 'N/A';
-      return `  ${ch}: Spend ${fmtC(cA.spend)} vs ${fmtC(cB.spend)} (${spendDelta}) | Funded $ ${fmtC(cA.fundedDollars)} vs ${fmtC(cB.fundedDollars)} (${fundedDelta}) | ROAS ${fmtP(cA.roas)} vs ${fmtP(cB.roas)}`;
-    }).join('\n');
-
-    const comparisonContext = `SNAPSHOT COMPARISON DATA:
-
-Period A (${periodALabel}):
-Total Spend: ${fmtC(mA.totalSpend)} | Funded $: ${fmtC(mA.totalFundedDollars)} | ROAS: ${fmtP(mA.totalRoas)} | Funded Investors: ${fmtN(mA.totalFunded)} | Cost per Funded: ${mA.cpFunded > 0 ? fmtC(mA.cpFunded) : '—'}
-
-Period B (${periodBLabel}):
-Total Spend: ${fmtC(mB.totalSpend)} | Funded $: ${fmtC(mB.totalFundedDollars)} | ROAS: ${fmtP(mB.totalRoas)} | Funded Investors: ${fmtN(mB.totalFunded)} | Cost per Funded: ${mB.cpFunded > 0 ? fmtC(mB.cpFunded) : '—'}
-
-Channel breakdown (Period A vs Period B):
-${channelLines}`;
-
-    try {
-      const res = await fetch('/api/analyze', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: reportAbortRef.current.signal,
-        body: JSON.stringify({
-          adSets: [],
-          thresholds: {},
-          systemPromptOverride: `${SNAPSHOT_REPORT_PERSONA}\n\n${comparisonContext}`,
-          messages: [{ role: 'user', content: `Generate a client-facing performance report comparing ${periodALabel} (Period A) to ${periodBLabel} (Period B).` }],
-        }),
-      });
-      if (!res.ok) throw new Error(`API error ${res.status}`);
-      const reader = res.body?.getReader();
-      if (!reader) throw new Error('No response body');
-      const dec = new TextDecoder();
-      let acc = '';
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        acc += dec.decode(value, { stream: true });
-        setReport(acc);
-      }
-    } catch (err) {
-      if ((err as Error).name !== 'AbortError') setReport('Failed to generate report. Please try again.');
-    } finally {
-      setReportLoading(false);
-    }
-  }, [mA, mB, aStart, aEnd, bStart, bEnd]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Sort click: first click = desc, second = asc, third = reset
   const handleChSort = (key: ChSortKey) => {
@@ -429,7 +336,7 @@ ${channelLines}`;
           </div>
         )}
 
-        {/* Compare + Generate Report buttons */}
+        {/* Compare button */}
         <div className="flex items-center gap-3 flex-wrap">
           <button
             onClick={handleCompare}
@@ -438,28 +345,6 @@ ${channelLines}`;
           >
             Compare
           </button>
-          <div className="relative group/rpt">
-            <button
-              onClick={handleGenerateReport}
-              disabled={!mA || !mB || reportLoading}
-              className="px-4 py-1.5 bg-zinc-700 hover:bg-zinc-600 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-medium rounded-lg transition-colors flex items-center gap-2"
-            >
-              {reportLoading ? (
-                <>
-                  <svg className="animate-spin w-3.5 h-3.5" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                  </svg>
-                  Generating…
-                </>
-              ) : 'Generate Report'}
-            </button>
-            {!mA && !mB && (
-              <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-50 invisible group-hover/rpt:visible opacity-0 group-hover/rpt:opacity-100 transition-opacity duration-150 pointer-events-none whitespace-nowrap bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-[11px] text-zinc-300 shadow-xl">
-                Run a comparison first
-              </span>
-            )}
-          </div>
           {!sheetsData && <span className="text-xs text-zinc-500">Loading data…</span>}
         </div>
       </div>
@@ -614,43 +499,6 @@ ${channelLines}`;
         </>
       )}
 
-      {/* ── Generated Report panel ── */}
-      {(report || reportLoading) && (
-        <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
-          <div className="px-4 py-3 border-b border-zinc-800 flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-              <span className="w-1.5 h-1.5 bg-cyan-400 rounded-full" />
-              Client Report
-            </h3>
-            {!reportLoading && report && (
-              <button
-                onClick={() => { navigator.clipboard.writeText(report); setReportCopied(true); setTimeout(() => setReportCopied(false), 2000); }}
-                className="text-xs text-zinc-400 hover:text-white bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 px-3 py-1 rounded-lg transition-colors"
-              >
-                {reportCopied ? 'Copied!' : 'Copy'}
-              </button>
-            )}
-          </div>
-          <div className="p-5">
-            {reportLoading && !report && (
-              <div className="flex items-center gap-2">
-                <div className="flex gap-1">
-                  <span className="w-1.5 h-1.5 bg-cyan-400 rounded-full animate-bounce [animation-delay:0ms]" />
-                  <span className="w-1.5 h-1.5 bg-cyan-400 rounded-full animate-bounce [animation-delay:150ms]" />
-                  <span className="w-1.5 h-1.5 bg-cyan-400 rounded-full animate-bounce [animation-delay:300ms]" />
-                </div>
-                <span className="text-xs text-zinc-500">Generating report…</span>
-              </div>
-            )}
-            {report && (
-              <pre className="text-sm text-zinc-200 whitespace-pre-wrap font-sans leading-relaxed">
-                {report}
-                {reportLoading && <span className="inline-block w-0.5 h-4 bg-cyan-400 ml-0.5 animate-pulse align-text-bottom" />}
-              </pre>
-            )}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

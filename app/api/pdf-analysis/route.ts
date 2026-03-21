@@ -64,6 +64,21 @@ async function extractTextFromPdf(base64Data: string): Promise<string | null> {
   }
 }
 
+async function fetchContentWithTimeout(url: string, timeoutMs: number): Promise<FetchResult> {
+  let timeoutId: ReturnType<typeof setTimeout>;
+  const timeoutPromise = new Promise<FetchResult>(resolve => {
+    timeoutId = setTimeout(() => {
+      console.error(`[pdf-fetch] timeout after ${timeoutMs / 1000}s for URL: ${url}`);
+      resolve({ error: `Fetch timed out after ${timeoutMs / 1000}s — URL: ${url}` });
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([fetchContent(url), timeoutPromise]);
+  } finally {
+    clearTimeout(timeoutId!);
+  }
+}
+
 async function fetchContent(url: string): Promise<FetchResult> {
   // Non-Drive URL — fetch page directly as HTML
   if (!isDriveUrl(url)) {
@@ -505,7 +520,7 @@ async function fillMissingBatch(): Promise<{ processed: number; skipped: number;
   const errors: string[] = [];
 
   for (const item of batch) {
-    const fetched = await fetchContent(item.pdfUrl);
+    const fetched = await fetchContentWithTimeout(item.pdfUrl, 45_000);
     if (fetched.error != null) {
       errors.push(`${item.publisher} ${item.date}: ${fetched.error}`);
       skipped++;
@@ -576,7 +591,7 @@ export async function POST(req: NextRequest) {
     const errors: string[] = [];
 
     for (const row of batch) {
-      const fetched = await fetchContent(row.pdfUrl!);
+      const fetched = await fetchContentWithTimeout(row.pdfUrl!, 45_000);
       if (fetched.error != null) {
         const reason = fetched.error;
         errors.push(`${row.publisher} ${row.date}: ${reason}`);

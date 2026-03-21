@@ -24,6 +24,8 @@ interface LogEntry {
   type: 'info' | 'success' | 'error' | 'warn';
 }
 
+const LS_KEY = 'pdf-auto-run';
+
 export default function PdfAnalysisAdmin() {
   const [progress, setProgress] = useState<Progress | null>(null);
   const [loading, setLoading] = useState(true);
@@ -34,6 +36,8 @@ export default function PdfAnalysisAdmin() {
   const autoRunRef = useRef(false);
   const autoFillRef = useRef(false);
   const logEndRef = useRef<HTMLDivElement>(null);
+  // Holds latest handleAutoRun so the auto-resume effect always calls the current version
+  const handleAutoRunRef = useRef<() => void>(() => {});
 
   const addLog = (message: string, type: LogEntry['type'] = 'info') => {
     const ts = new Date().toLocaleTimeString();
@@ -58,11 +62,18 @@ export default function PdfAnalysisAdmin() {
     return null;
   };
 
+  // Initial load + auto-resume from localStorage
   useEffect(() => {
     fetchProgress().finally(() => setLoading(false));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // One API call = one row (server processes 1 at a time to fit within Vercel's 60s limit)
+  // Auto-resume once loading completes
+  useEffect(() => {
+    if (!loading && typeof window !== 'undefined' && localStorage.getItem(LS_KEY) === 'true') {
+      handleAutoRunRef.current();
+    }
+  }, [loading]);
+
   const processOne = async (): Promise<BatchResult | null> => {
     try {
       const res = await fetch('/api/pdf-analysis', {
@@ -100,19 +111,40 @@ export default function PdfAnalysisAdmin() {
     if (autoRunRef.current) {
       autoRunRef.current = false;
       setAutoRun(false);
+      localStorage.removeItem(LS_KEY);
       addLog('Auto-run stopped', 'info');
       return;
     }
+
     autoRunRef.current = true;
     setAutoRun(true);
-    addLog('Auto-run started — processing 1 row per call until complete or stopped', 'info');
+    localStorage.setItem(LS_KEY, 'true');
+    addLog('Auto-run started — processing rows until complete or stopped', 'info');
 
     while (autoRunRef.current) {
       setRunning(true);
-      const result = await processOne();
+
+      // First attempt
+      let result = await processOne();
+
+      // Retry once on failure (5s delay)
       if (!result || result.error) {
-        addLog(`Auto-run halted: ${result?.error ?? 'unknown error'}`, 'error');
-        break;
+        addLog(`Request failed — retrying in 5s… (${result?.error ?? 'unknown'})`, 'warn');
+        await new Promise(r => setTimeout(r, 5_000));
+        if (!autoRunRef.current) break;
+        result = await processOne();
+      }
+
+      // Still failed after retry — auto-restart in 10s
+      if (!result || result.error) {
+        addLog(`Restarting in 10s… (${result?.error ?? 'unknown'})`, 'warn');
+        setRunning(false);
+        for (let i = 10; i > 0; i--) {
+          if (!autoRunRef.current) break;
+          await new Promise(r => setTimeout(r, 1_000));
+        }
+        if (!autoRunRef.current) break;
+        continue;
       }
 
       if (result.processed > 0) addLog(`✓ Analyzed ${result.processed} row${result.processed > 1 ? 's' : ''}`, 'success');
@@ -123,17 +155,21 @@ export default function PdfAnalysisAdmin() {
 
       if (result.isDone || (prog && prog.remaining === 0)) {
         addLog('✓ All rows complete!', 'success');
+        localStorage.removeItem(LS_KEY);
         break;
       }
 
-      // 3s pause between batches to respect Anthropic rate limits
-      await new Promise(r => setTimeout(r, 3000));
+      // 3s pause between batches
+      await new Promise(r => setTimeout(r, 3_000));
     }
 
     autoRunRef.current = false;
     setAutoRun(false);
     setRunning(false);
   };
+
+  // Keep ref current so auto-resume effect can call the latest version
+  handleAutoRunRef.current = handleAutoRun;
 
   const processFillBatch = async (): Promise<BatchResult | null> => {
     try {
@@ -177,7 +213,7 @@ export default function PdfAnalysisAdmin() {
         break;
       }
 
-      await new Promise(r => setTimeout(r, 3000));
+      await new Promise(r => setTimeout(r, 3_000));
     }
 
     autoFillRef.current = false;
@@ -209,7 +245,15 @@ export default function PdfAnalysisAdmin() {
         {/* Progress card */}
         <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 space-y-4">
           <div className="flex items-center justify-between">
-            <span className="text-sm font-medium text-zinc-300">Progress</span>
+            <div className="flex items-center gap-3">
+              <span className="text-sm font-medium text-zinc-300">Progress</span>
+              {autoRun && (
+                <div className="flex items-center gap-1.5 text-xs text-green-400">
+                  <span className="w-2 h-2 rounded-full bg-green-400 animate-pulse" />
+                  Auto-run active
+                </div>
+              )}
+            </div>
             <button
               onClick={() => fetchProgress()}
               className="text-xs text-zinc-500 hover:text-zinc-300 transition-colors"
@@ -319,9 +363,9 @@ export default function PdfAnalysisAdmin() {
         </div>
 
         <p className="text-[11px] text-zinc-600">
-          Each API call processes 2 rows. Auto-run loops client-side with 3s pauses between batches.
-          Rows without Drive access are skipped and will show errors below.
-          Safe to stop and resume at any time — completed rows are never reprocessed.
+          Each API call processes 2 rows. Auto-run loops client-side with 3s pauses, retries once on failure, and auto-restarts
+          after 10s if a request fails. Refresh-safe — auto-run resumes automatically after page reload.
+          Safe to stop at any time — completed rows are never reprocessed.
         </p>
 
         {/* Log */}
@@ -352,6 +396,7 @@ export default function PdfAnalysisAdmin() {
         <div className="bg-zinc-900/50 border border-zinc-800 rounded-xl px-4 py-3 text-xs text-zinc-500 space-y-1">
           <p><strong className="text-zinc-400">Drive access:</strong> PDFs must be shared with the service account (<code className="text-zinc-400">morpheus-sheets@morpheus-490203.iam.gserviceaccount.com</code>) or accessible via the Drive API. If rows are being skipped, share the Drive folder with this email.</p>
           <p><strong className="text-zinc-400">Results:</strong> Written to the "Content Analysis" tab in the sheet set by <code className="text-zinc-400">CONTENT_ANALYSIS_SHEET_ID</code>. Tab is auto-created if missing.</p>
+          <p><strong className="text-zinc-400">Timeouts:</strong> Fetches abort after 45s to stay within Vercel's 60s limit. Timed-out rows are marked unavailable and skipped on future runs.</p>
         </div>
       </div>
     </div>

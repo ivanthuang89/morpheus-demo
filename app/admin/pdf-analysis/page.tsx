@@ -7,6 +7,7 @@ interface Progress {
   completedRows: number;
   remaining: number;
   hasSheet: boolean;
+  creditFailed: number;
 }
 
 interface BatchResult {
@@ -32,9 +33,11 @@ export default function PdfAnalysisAdmin() {
   const [running, setRunning] = useState(false);
   const [autoRun, setAutoRun] = useState(false);
   const [autoFill, setAutoFill] = useState(false);
+  const [autoReprocess, setAutoReprocess] = useState(false);
   const [log, setLog] = useState<LogEntry[]>([]);
   const autoRunRef = useRef(false);
   const autoFillRef = useRef(false);
+  const autoReprocessRef = useRef(false);
   const logEndRef = useRef<HTMLDivElement>(null);
   // Holds latest handleAutoRun so the auto-resume effect always calls the current version
   const handleAutoRunRef = useRef<() => void>(() => {});
@@ -196,6 +199,57 @@ export default function PdfAnalysisAdmin() {
     autoRunRef.current = false;
     setAutoRun(false);
     setRunning(false);
+  };
+
+  const processReprocessBatch = async (): Promise<BatchResult | null> => {
+    try {
+      const res = await fetch('/api/pdf-analysis', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'reprocess-failed' }),
+      });
+      return await res.json() as BatchResult;
+    } catch (e) {
+      return { processed: 0, skipped: 0, errors: [(e as Error).message], isDone: false, remaining: 0, error: 'Request failed' };
+    }
+  };
+
+  const handleAutoReprocess = async () => {
+    if (autoReprocessRef.current) {
+      autoReprocessRef.current = false;
+      setAutoReprocess(false);
+      addLog('Reprocess stopped', 'info');
+      return;
+    }
+    autoReprocessRef.current = true;
+    setAutoReprocess(true);
+    addLog('Reprocessing credit-failed rows — 2 rows per batch…', 'info');
+
+    while (autoReprocessRef.current) {
+      setRunning(true);
+      const result = await processReprocessBatch();
+      if (!result || result.error) {
+        addLog(`Reprocess halted: ${result?.error ?? 'unknown error'}`, 'error');
+        break;
+      }
+
+      if (result.processed > 0) addLog(`✓ Reprocessed ${result.processed} row${result.processed > 1 ? 's' : ''}`, 'success');
+      if (result.skipped > 0) addLog(`Skipped ${result.skipped} (still failing)`, 'warn');
+      for (const e of result.errors) addLog(`  ${e}`, 'error');
+      setRunning(false);
+
+      if (result.isDone) {
+        addLog('✓ All credit-failed rows reprocessed!', 'success');
+        break;
+      }
+
+      await new Promise(r => setTimeout(r, 3_000));
+    }
+
+    autoReprocessRef.current = false;
+    setAutoReprocess(false);
+    setRunning(false);
+    await fetchProgress();
   };
 
   // Keep ref current so auto-resume effect can call the latest version
@@ -368,6 +422,33 @@ export default function PdfAnalysisAdmin() {
             )}
           </button>
         </div>
+
+        {/* Reprocess credit-failed rows */}
+        {progress && progress.creditFailed > 0 && (
+          <div className="flex items-center gap-3 pt-1 border-t border-zinc-800">
+            <button
+              onClick={handleAutoReprocess}
+              disabled={!progress?.hasSheet || (running && !autoReprocess)}
+              className={`flex items-center gap-2 px-4 py-2.5 border text-sm font-medium rounded-xl transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                autoReprocess
+                  ? 'bg-red-900/40 border-red-700 text-red-300 hover:bg-red-900/60'
+                  : 'bg-amber-900/20 border-amber-700 text-amber-300 hover:bg-amber-900/40'
+              }`}
+            >
+              {autoReprocess ? (
+                <>
+                  <span className="w-2 h-2 rounded-full bg-red-400 animate-pulse" />
+                  Stop Reprocess
+                </>
+              ) : (
+                `Reprocess ${progress.creditFailed} Credit-Failed Row${progress.creditFailed !== 1 ? 's' : ''}`
+              )}
+            </button>
+            <span className="text-[11px] text-zinc-600">
+              {progress.creditFailed} row{progress.creditFailed !== 1 ? 's' : ''} failed due to insufficient credits — re-runs analysis with Claude.
+            </span>
+          </div>
+        )}
 
         {/* Fill missing placement text */}
         <div className="flex items-center gap-3 pt-1 border-t border-zinc-800">

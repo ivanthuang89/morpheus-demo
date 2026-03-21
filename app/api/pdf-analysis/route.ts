@@ -454,9 +454,31 @@ async function storeAnalysisFailed(rows: AnalysisFailedRow[]): Promise<void> {
 
 // ── GET: progress ─────────────────────────────────────────────────────────────
 
+async function getCreditFailedCount(): Promise<number> {
+  const ctx = await getContentAnalysisSheets();
+  if (!ctx) return 0;
+  try {
+    const res = await ctx.sheets.spreadsheets.values.get({
+      spreadsheetId: ctx.sheetId,
+      range: 'Content Analysis!G:J', // angle (G) and tone/reason (J)
+    });
+    const rows = (res.data.values ?? []).slice(1);
+    return rows.filter(r => {
+      const angle = r[0]?.toString().trim() ?? '';
+      const reason = r[3]?.toString().trim().toLowerCase() ?? '';
+      return angle === 'analysis_failed' && (reason.includes('credit') || reason.includes('too low'));
+    }).length;
+  } catch {
+    return 0;
+  }
+}
+
 export async function GET() {
   try {
-    const allRows = await fetchDISRows();
+    const [allRows, creditFailed] = await Promise.all([
+      fetchDISRows(),
+      getCreditFailedCount(),
+    ]);
     const eligible = allRows.filter(r => r.pdfUrl && parseDateYear(r.date) >= 2025);
     const completed = await getCompletedPdfUrls();
     const completedCount = eligible.filter(r => completed.has(r.pdfUrl!)).length;
@@ -467,10 +489,109 @@ export async function GET() {
       completedRows: completedCount,
       remaining: eligible.length - completedCount,
       hasSheet,
+      creditFailed,
     });
   } catch (e) {
     return NextResponse.json({ error: String(e) }, { status: 500 });
   }
+}
+
+// ── Reprocess credit-failed rows ──────────────────────────────────────────────
+
+async function reprocessFailedBatch(): Promise<{ processed: number; skipped: number; errors: string[]; isDone: boolean; remaining: number }> {
+  const ctx = await getContentAnalysisSheets();
+  if (!ctx) return { processed: 0, skipped: 0, errors: ['Sheet not configured'], isDone: false, remaining: 0 };
+
+  const res = await ctx.sheets.spreadsheets.values.get({
+    spreadsheetId: ctx.sheetId,
+    range: 'Content Analysis!A:L',
+  });
+
+  const allRows = res.data.values ?? [];
+  // cols: A=0 Date, B=1 Publisher, C=2 Issuer, D=3 Placement, E=4 ROAS, F=5 Converted,
+  //       G=6 Angle, H=7 ProofPoints, I=8 CTA, J=9 Tone/Reason, K=10 PDF URL, L=11 Placement Text
+  type FailedItem = {
+    sheetRow: number; date: string; publisher: string; issuer: string;
+    placement: string; roas: number; pdfUrl: string;
+  };
+
+  const failed: FailedItem[] = [];
+  for (let i = 1; i < allRows.length; i++) {
+    const row = allRows[i];
+    const angle = row[6]?.toString().trim() ?? '';
+    const reason = row[9]?.toString().trim().toLowerCase() ?? '';
+    const pdfUrl = row[10]?.toString().trim() ?? '';
+    if (angle === 'analysis_failed' && (reason.includes('credit') || reason.includes('too low')) && pdfUrl) {
+      failed.push({
+        sheetRow: i + 1, // 1-indexed
+        date: row[0]?.toString() ?? '',
+        publisher: row[1]?.toString() ?? '',
+        issuer: row[2]?.toString() ?? '',
+        placement: row[3]?.toString() ?? '',
+        roas: parseFloat(row[4]?.toString() ?? '0') || 0,
+        pdfUrl,
+      });
+    }
+  }
+
+  if (failed.length === 0) return { processed: 0, skipped: 0, errors: [], isDone: true, remaining: 0 };
+
+  const batch = failed.slice(0, 2);
+  const remaining = failed.length - batch.length;
+  let processed = 0;
+  let skipped = 0;
+  const errors: string[] = [];
+
+  for (const item of batch) {
+    const fetched = await fetchContentWithTimeout(item.pdfUrl, 45_000);
+    if (fetched.error) {
+      errors.push(`${item.publisher} ${item.date}: fetch failed — ${fetched.error}`);
+      skipped++;
+      continue;
+    }
+
+    const analysisResult = await analyzeWithClaude(
+      fetched as { type: 'pdf'; data: string } | { type: 'html'; content: string },
+      item.issuer || 'Unknown Issuer',
+      item.publisher,
+      item.placement,
+      item.roas,
+    );
+
+    if (analysisResult.error) {
+      const reason = analysisResult.error;
+      errors.push(`${item.publisher} ${item.date}: analysis failed — ${reason}`);
+      // Update reason in place so we know it's a different error now
+      await ctx.sheets.spreadsheets.values.update({
+        spreadsheetId: ctx.sheetId,
+        range: `Content Analysis!G${item.sheetRow}:J${item.sheetRow}`,
+        valueInputOption: 'RAW',
+        requestBody: { values: [['analysis_failed', '', '', reason.slice(0, 200)]] },
+      });
+      skipped++;
+      continue;
+    }
+
+    const analysis = analysisResult.data!;
+    const rawText = analysis.placementText ?? '';
+    const placementText = rawText.length > MAX_PLACEMENT_TEXT
+      ? rawText.slice(0, MAX_PLACEMENT_TEXT) + '[truncated]'
+      : rawText;
+    const converted = item.roas >= 100 ? 'Y' : 'N';
+
+    // Update cols F–L in place (converted, angle, proofPoints, ctaFraming, tone, pdfUrl, placementText)
+    await ctx.sheets.spreadsheets.values.update({
+      spreadsheetId: ctx.sheetId,
+      range: `Content Analysis!F${item.sheetRow}:L${item.sheetRow}`,
+      valueInputOption: 'RAW',
+      requestBody: { values: [[converted, analysis.angle, analysis.proofPoints, analysis.ctaFraming, analysis.tone, item.pdfUrl, placementText]] },
+    });
+
+    console.log(`[reprocess] ✓ ${item.publisher} / ${item.issuer} / ${item.date}`);
+    processed++;
+  }
+
+  return { processed, skipped, errors, isDone: remaining <= 0, remaining: Math.max(0, remaining) };
 }
 
 // ── Fill missing placementText ────────────────────────────────────────────────
@@ -568,6 +689,11 @@ export async function POST(req: NextRequest) {
 
     if (mode === 'fill-missing') {
       const result = await fillMissingBatch();
+      return NextResponse.json(result);
+    }
+
+    if (mode === 'reprocess-failed') {
+      const result = await reprocessFailedBatch();
       return NextResponse.json(result);
     }
 

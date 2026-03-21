@@ -585,9 +585,7 @@ export async function POST(req: NextRequest) {
     }
 
     const batch = pending.slice(0, 2); // 2 rows per call (~35s each, safely within Vercel's 60s timeout)
-    const results: ContentRow[] = [];
-    const unavailable: UnavailableRow[] = [];
-    const analysisFailed: AnalysisFailedRow[] = [];
+    let processed = 0;
     const errors: string[] = [];
 
     for (const row of batch) {
@@ -596,7 +594,9 @@ export async function POST(req: NextRequest) {
         const reason = fetched.error;
         errors.push(`${row.publisher} ${row.date}: ${reason}`);
         console.log(`[pdf-analysis] unavailable ${row.publisher} ${row.date} url=${row.pdfUrl}: ${reason}`);
-        unavailable.push({ date: row.date, publisher: row.publisher, issuer: row.client, pdfUrl: row.pdfUrl!, reason });
+        // Write immediately — don't batch. If Vercel kills the function on the next row,
+        // this row is already marked and won't be retried on the next run.
+        await storeUnavailable([{ date: row.date, publisher: row.publisher, issuer: row.client, pdfUrl: row.pdfUrl!, reason }]);
         continue;
       }
 
@@ -612,7 +612,7 @@ export async function POST(req: NextRequest) {
         const reason = analysisResult.error;
         errors.push(`${row.publisher} ${row.date}: analysis failed — ${reason}`);
         console.error(`[pdf-analysis] analysis_failed ${row.publisher} ${row.date}: ${reason}`);
-        analysisFailed.push({ date: row.date, publisher: row.publisher, issuer: row.client, pdfUrl: row.pdfUrl!, reason });
+        await storeAnalysisFailed([{ date: row.date, publisher: row.publisher, issuer: row.client, pdfUrl: row.pdfUrl!, reason }]);
         continue;
       }
 
@@ -623,7 +623,7 @@ export async function POST(req: NextRequest) {
         ? rawText.slice(0, MAX_PLACEMENT_TEXT) + '[truncated]'
         : rawText;
 
-      results.push({
+      await storeRows([{
         date: row.date,
         publisher: row.publisher,
         issuer: row.client,
@@ -636,18 +636,15 @@ export async function POST(req: NextRequest) {
         tone: analysis.tone,
         pdfUrl: row.pdfUrl!,
         placementText,
-      });
+      }]);
+      processed++;
 
       console.log(`[pdf-analysis] ✓ ${row.publisher} / ${row.client} / ${row.date}`);
     }
 
-    await storeRows(results);
-    await storeUnavailable(unavailable);
-    await storeAnalysisFailed(analysisFailed);
-
     const newRemaining = pending.length - batch.length;
     return NextResponse.json({
-      processed: results.length,
+      processed,
       skipped: errors.length,
       errors,
       isDone: newRemaining <= 0,

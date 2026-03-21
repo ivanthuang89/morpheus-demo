@@ -676,17 +676,23 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
     <div className="flex flex-col gap-3" style={{ height: 'calc(100vh - 8.5rem)' }}>
 
       {/* Generate Client Report card */}
-      <div className="shrink-0 bg-zinc-900 border border-zinc-700 rounded-xl px-4 py-3">
+      <div className="shrink-0 rounded-xl px-5 py-4 border-l-[6px] border-amber-500 hover:shadow-[0_0_0_1px_rgba(245,158,11,0.3)] transition-shadow"
+        style={{ background: 'rgba(245,158,11,0.05)', border: '1px solid rgba(245,158,11,0.2)', borderLeft: '6px solid #F59E0B' }}>
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-zinc-800 border border-zinc-700 flex items-center justify-center shrink-0">
-              <svg className="w-4 h-4 text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            {/* Document icon in gold */}
+            <div className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0" style={{ background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.25)' }}>
+              <svg className="w-4.5 h-4.5" style={{ color: '#F59E0B' }} fill="none" stroke="currentColor" viewBox="0 0 24 24" width="18" height="18">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
               </svg>
             </div>
             <div className="min-w-0">
-              <p className="text-sm font-semibold text-white leading-tight">Generate Client Report</p>
-              <p className="text-xs text-zinc-500 mt-0.5">Cross-channel performance summary based on selected date range</p>
+              <p className="text-sm font-bold leading-tight" style={{ color: '#F59E0B' }}>Generate Client Report</p>
+              <p className="text-xs text-zinc-500 mt-0.5">
+                Cross-channel performance summary
+                {data.accountName ? ` · ${data.accountName}` : ''}
+                {dateRange ? ` · ${dateRange === 'last_7d' ? 'Last 7 days' : dateRange === 'last_14d' ? 'Last 14 days' : dateRange === 'last_30d' ? 'Last 30 days' : dateRange === 'mtd' ? 'Month to date' : dateRange === 'ytd' ? 'Year to date' : dateRange}` : ''}
+              </p>
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -702,10 +708,10 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
               >
                 {reportCopied ? (
                   <>
-                    <svg className="w-3.5 h-3.5 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <svg className="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                     </svg>
-                    <span className="text-cyan-400">Copied</span>
+                    <span className="text-amber-400">Copied</span>
                   </>
                 ) : (
                   <>
@@ -720,11 +726,14 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
             <button
               onClick={handleGenerateReport}
               disabled={reportLoading || rows.length === 0}
-              className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-zinc-800 border border-zinc-700 hover:border-cyan-700 text-zinc-300 hover:text-cyan-300 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg font-semibold disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              style={{ background: 'rgba(245,158,11,0.15)', border: '1px solid rgba(245,158,11,0.35)', color: '#F59E0B' }}
+              onMouseEnter={e => { if (!reportLoading && rows.length > 0) (e.currentTarget as HTMLButtonElement).style.background = 'rgba(245,158,11,0.25)'; }}
+              onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = 'rgba(245,158,11,0.15)'; }}
             >
               {reportLoading ? (
                 <>
-                  <span className="w-1.5 h-1.5 bg-cyan-400 rounded-full animate-pulse" />
+                  <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: '#F59E0B' }} />
                   Generating…
                 </>
               ) : (
@@ -739,14 +748,14 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
           </div>
         </div>
         {(report || reportLoading) && (
-          <div className="mt-3 border-t border-zinc-800 pt-3">
+          <div className="mt-3 pt-3" style={{ borderTop: '1px solid rgba(245,158,11,0.15)' }}>
             <div className="text-xs text-zinc-300 leading-relaxed whitespace-pre-wrap max-h-40 overflow-y-auto font-mono">
               {report}
               {reportLoading && !report && (
                 <span className="text-zinc-500 italic">Generating report…</span>
               )}
               {reportLoading && report && (
-                <span className="inline-block w-1.5 h-3 bg-zinc-400 ml-0.5 animate-pulse rounded-sm align-text-bottom" />
+                <span className="inline-block w-1.5 h-3 ml-0.5 animate-pulse rounded-sm align-text-bottom" style={{ background: '#F59E0B' }} />
               )}
             </div>
           </div>

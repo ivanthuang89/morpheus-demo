@@ -298,7 +298,7 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
     return <span className="text-cyan-400 ml-0.5">{logSort.dir === 'desc' ? '↓' : '↑'}</span>;
   };
 
-  // Headline Patterns — uses filtered rows, cache key includes date range
+  // Content Intelligence — uses filtered rows + content analysis data when available
   const generateInsights = useCallback(async (force = false) => {
     if (filtered.length === 0) return;
     const cacheKey = `${dateRange}|${customStart}|${customEnd}|${filtered.map(r => r.headline).join('|').slice(0, 200)}`;
@@ -309,9 +309,44 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
     setInsLoading(true);
     setInsights('');
 
-    const dataStr = filtered.map(r =>
-      `Publisher: ${r.publisher} | Headline: "${r.headline}" | ROAS: ${r.roas.toFixed(0)}% | Spend: $${Math.round(r.spend).toLocaleString('en-US')} | Funded $: $${Math.round(r.fundedDollars).toLocaleString('en-US')}`
-    ).join('\n');
+    // Check how many filtered rows have content analysis data with placement text
+    const enrichedRows = filtered.filter(r => {
+      const ca = contentMap.get(`${r.date}|${r.publisher}`);
+      return ca?.placementText && ca.placementText.trim().length > 0;
+    });
+    const useRichPrompt = enrichedRows.length >= 10;
+
+    let dataStr: string;
+    let systemPrompt: string;
+
+    if (useRichPrompt) {
+      dataStr = filtered.map(r => {
+        const ca = contentMap.get(`${r.date}|${r.publisher}`);
+        const base = `Publisher: ${r.publisher} | Headline: "${r.headline}" | ROAS: ${r.roas.toFixed(0)}% | Spend: $${Math.round(r.spend).toLocaleString('en-US')} | Funded $: $${Math.round(r.fundedDollars).toLocaleString('en-US')}`;
+        if (!ca) return base;
+        return `${base} | Angle: ${ca.angle} | Tone: ${ca.tone} | Placement Text: ${ca.placementText.slice(0, 300)}`;
+      }).join('\n\n');
+      systemPrompt = `Analyze these newsletter partnership results including full placement text, content angles, tones, and ROAS data. Identify 3 distinct content intelligence insights that would help a partnerships team brief future placements. For each insight cover: the pattern observed, why it works or doesn't, and a specific actionable recommendation. Reference actual angles, tones, and ROAS figures. No markdown, no hashtags, no preamble.
+
+Return exactly 3 insights in this format for each:
+Pattern: [one sentence describing the content pattern observed]
+Why: [one sentence on why this approach works or doesn't based on the data]
+Recommendation: [one specific actionable recommendation for future placements]
+
+Rules: No markdown. No hashtags. No preamble. Each insight must be different. Reference specific ROAS numbers, tones, or angle types from the data.`;
+    } else {
+      dataStr = filtered.map(r =>
+        `Publisher: ${r.publisher} | Headline: "${r.headline}" | ROAS: ${r.roas.toFixed(0)}% | Spend: $${Math.round(r.spend).toLocaleString('en-US')} | Funded $: $${Math.round(r.fundedDollars).toLocaleString('en-US')}`
+      ).join('\n');
+      systemPrompt = `Analyze these newsletter partnership results and identify 3 distinct headline patterns that explain performance differences. Each pattern must be different — do not repeat the same theme, publisher, or angle across cards. Focus on what makes headlines work or fail: specificity, urgency, curiosity, celebrity/authority, dollar figures, future vs present framing, question vs statement format.
+
+Return exactly 3 patterns in this format for each:
+Pattern: [one sentence describing the pattern]
+Why: [one sentence on why it works or doesn't]
+Recommendation: [one specific actionable recommendation]
+
+Rules: No markdown. No hashtags. No preamble. Each pattern must reference a different headline. Patterns must be actionable — a media buyer should be able to use them to brief a future placement.`;
+    }
 
     try {
       const res = await fetch('/api/analyze', {
@@ -321,16 +356,9 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
         body: JSON.stringify({
           adSets: [],
           thresholds: {},
-          systemPromptOverride: `Analyze these newsletter partnership results and identify 3 distinct headline patterns that explain performance differences. Each pattern must be different — do not repeat the same theme, publisher, or angle across cards. Focus on what makes headlines work or fail: specificity, urgency, curiosity, celebrity/authority, dollar figures, future vs present framing, question vs statement format.
-
-Return exactly 3 patterns in this format for each:
-Pattern: [one sentence describing the pattern]
-What it means: [one sentence on why it works or doesn't]
-Example: [one actual headline from the data]
-ROAS: [the ROAS of that example]
-
-Rules: No markdown. No hashtags. No preamble. Each pattern must reference a different headline. Patterns must be actionable — a media buyer should be able to use them to brief a future placement.`,
+          systemPromptOverride: systemPrompt,
           messages: [{ role: 'user', content: dataStr }],
+          _useRichPrompt: useRichPrompt, // carried through for cache key awareness
         }),
       });
       const reader = res.body?.getReader();
@@ -347,7 +375,7 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
     } catch (err) {
       if ((err as Error).name !== 'AbortError') setInsights('Unable to generate insights.');
     } finally { setInsLoading(false); }
-  }, [filtered, dateRange, customStart, customEnd]);
+  }, [filtered, dateRange, customStart, customEnd, contentMap]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-generate insights when data is ready and insights are empty
   useEffect(() => {
@@ -361,13 +389,15 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
     const blocks = insights.split(/\n\s*\n/).filter(b => b.trim().length > 0);
     return blocks.slice(0, 3).map(block => {
       const lines = block.trim().split('\n').map(l => l.trim()).filter(Boolean);
-      const pattern = lines.find(l => /^pattern:/i.test(l))?.replace(/^pattern:\s*/i, '') ?? lines[0] ?? '';
-      const meaning = lines.find(l => /^what it means:/i.test(l))?.replace(/^what it means:\s*/i, '')
-                   ?? lines.find(l => /^finding:/i.test(l))?.replace(/^finding:\s*/i, '')
-                   ?? lines[1] ?? '';
-      const example = lines.find(l => /^example:/i.test(l))?.replace(/^example:\s*/i, '') ?? lines[2] ?? '';
-      const roas    = lines.find(l => /^roas:/i.test(l))?.replace(/^roas:\s*/i, '') ?? '';
-      return { pattern, meaning, example, roas };
+      const pattern        = lines.find(l => /^pattern:/i.test(l))?.replace(/^pattern:\s*/i, '') ?? lines[0] ?? '';
+      const why            = lines.find(l => /^why:/i.test(l))?.replace(/^why:\s*/i, '')
+                          ?? lines.find(l => /^what it means:/i.test(l))?.replace(/^what it means:\s*/i, '')
+                          ?? lines.find(l => /^finding:/i.test(l))?.replace(/^finding:\s*/i, '')
+                          ?? lines[1] ?? '';
+      const recommendation = lines.find(l => /^recommendation:/i.test(l))?.replace(/^recommendation:\s*/i, '')
+                          ?? lines.find(l => /^example:/i.test(l))?.replace(/^example:\s*/i, '')
+                          ?? lines[2] ?? '';
+      return { pattern, why, recommendation };
     }).filter(c => c.pattern);
   }, [insights]);
 
@@ -467,22 +497,30 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
         </div>
       )}
 
-      {/* Headline Patterns */}
+      {/* Content Intelligence */}
       <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-5">
         <div className="flex items-center justify-between mb-4">
           <div>
             <h3 className="text-sm font-semibold text-white flex items-center gap-2">
               <span className="w-2 h-2 bg-violet-400 rounded-full" />
-              Headline Patterns
+              Content Intelligence
             </h3>
-            <p className="text-xs text-zinc-500 mt-0.5">AI pattern recognition across sends in selected period</p>
+            <p className="text-xs text-zinc-500 mt-0.5">
+              {(() => {
+                const enriched = filtered.filter(r => contentMap.get(`${r.date}|${r.publisher}`)?.placementText).length;
+                if (enriched >= 10) return `AI analysis across ${enriched} sends with full placement data`;
+                return enriched > 0
+                  ? `Full content analysis coming soon — showing headline patterns for now (${enriched} of ${filtered.length} sends analyzed)`
+                  : 'AI pattern recognition across sends in selected period';
+              })()}
+            </p>
           </div>
           <button
             onClick={() => generateInsights(true)}
             disabled={insLoading || filtered.length === 0}
             className="text-xs px-3 py-1.5 bg-zinc-700 hover:bg-zinc-600 disabled:opacity-50 text-zinc-300 rounded-lg transition-colors"
           >
-            {insLoading ? 'Generating…' : 'Refresh Insights'}
+            {insLoading ? 'Generating…' : 'Refresh Content Intelligence'}
           </button>
         </div>
 
@@ -499,14 +537,16 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
         ) : insightCards.length > 0 ? (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             {insightCards.map((card, i) => (
-              <div key={i} className="bg-zinc-800/60 border border-zinc-700 rounded-xl p-4 space-y-2">
+              <div key={i} className="bg-zinc-800/60 border border-zinc-700 rounded-xl p-4 space-y-2.5">
                 <div className="text-xs font-semibold text-violet-300">{card.pattern}</div>
-                {card.meaning && <p className="text-xs text-zinc-300 leading-relaxed">{card.meaning}</p>}
-                {card.example && (
-                  <p className="text-xs text-zinc-500 italic border-l-2 border-zinc-600 pl-2 leading-relaxed">&quot;{card.example}&quot;</p>
+                {card.why && (
+                  <p className="text-xs text-zinc-300 leading-relaxed">{card.why}</p>
                 )}
-                {card.roas && (
-                  <div className="text-[11px] font-medium text-cyan-400">{card.roas} ROAS</div>
+                {card.recommendation && (
+                  <div className="flex gap-1.5 pt-0.5">
+                    <span className="text-[11px] text-cyan-500 font-medium shrink-0 mt-px">→</span>
+                    <p className="text-[11px] text-cyan-400 leading-relaxed">{card.recommendation}</p>
+                  </div>
                 )}
               </div>
             ))}

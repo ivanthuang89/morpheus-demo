@@ -1840,26 +1840,6 @@ export default function DISTab({
       {/* Library view */}
       {view === 'library' && (
         <>
-          {/* Library insight */}
-          {(libraryInsight || libraryInsightLoading) && (
-            <div className="bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-3 flex items-start gap-3">
-              <span className="text-xs font-semibold text-amber-400 shrink-0 mt-0.5">Top insight</span>
-              <p className="text-xs text-zinc-300 flex-1 leading-relaxed">
-                {libraryInsight || (libraryInsightLoading && (
-                  <span className="flex items-center gap-1.5 text-zinc-500">
-                    <span className="w-1.5 h-1.5 bg-amber-400 rounded-full animate-bounce [animation-delay:0ms]" />
-                    <span className="w-1.5 h-1.5 bg-amber-400 rounded-full animate-bounce [animation-delay:150ms]" />
-                    <span className="w-1.5 h-1.5 bg-amber-400 rounded-full animate-bounce [animation-delay:300ms]" />
-                  </span>
-                ))}
-                {libraryInsightLoading && libraryInsight && (
-                  <span className="inline-block w-1 h-3 bg-amber-400 ml-0.5 animate-pulse rounded-sm align-text-bottom" />
-                )}
-              </p>
-              <button onClick={handleRefreshLibraryInsight} disabled={libraryInsightLoading} className="text-[11px] text-zinc-600 hover:text-zinc-400 transition-colors shrink-0 disabled:opacity-30">↻</button>
-            </div>
-          )}
-
           {/* Filters */}
           <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-5 py-4">
             <div className="flex gap-3 flex-wrap">

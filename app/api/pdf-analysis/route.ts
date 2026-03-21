@@ -37,8 +37,31 @@ function isDriveUrl(url: string): boolean {
 function validateBuffer(buf: ArrayBuffer): string | null {
   if (!buf || buf.byteLength === 0) return 'Empty response';
   if (buf.byteLength > 20 * 1024 * 1024) return 'PDF exceeds 20MB limit — skipping';
-  if (buf.byteLength < 1024) return 'Response too small to be a valid PDF';
+  if (buf.byteLength < 5 * 1024) return `File too small (${buf.byteLength} bytes) — likely not a valid PDF`;
   return null;
+}
+
+// Extract plain text from a PDF buffer using pdfjs-dist (server-side)
+async function extractTextFromPdf(base64Data: string): Promise<string | null> {
+  try {
+    const pdfjsLib = await import('pdfjs-dist');
+    pdfjsLib.GlobalWorkerOptions.workerSrc = '';
+    const data = new Uint8Array(Buffer.from(base64Data, 'base64'));
+    const pdf = await pdfjsLib.getDocument({ data, useWorkerFetch: false, isEvalSupported: false }).promise;
+    const parts: string[] = [];
+    const maxPages = Math.min(pdf.numPages, 50);
+    for (let i = 1; i <= maxPages; i++) {
+      const page = await pdf.getPage(i);
+      const content = await page.getTextContent();
+      parts.push(content.items.map((it: unknown) => (it as { str?: string }).str ?? '').join(' '));
+    }
+    const text = parts.join('\n').trim();
+    console.log(`[pdf-text] extracted ${text.length} chars from ${pdf.numPages} pages`);
+    return text.length > 50 ? text : null;
+  } catch (e) {
+    console.warn(`[pdf-text] extraction failed: ${(e as Error).message}`);
+    return null;
+  }
 }
 
 async function fetchContent(url: string): Promise<FetchResult> {
@@ -156,17 +179,33 @@ interface ClaudeAnalysis {
   placementText: string;
 }
 
+type AnalysisResult =
+  | { data: ClaudeAnalysis; error?: never }
+  | { data?: never; error: string };
+
+async function callClaudeWithContent(messageContent: ContentBlockParam[], prompt: string): Promise<ClaudeAnalysis> {
+  const msg = await anthropic.messages.create({
+    model: 'claude-sonnet-4-5',
+    max_tokens: 4096,
+    messages: [{ role: 'user', content: messageContent }],
+  });
+  const text = msg.content[0]?.type === 'text' ? msg.content[0].text.trim() : '';
+  const clean = text.replace(/```json\n?/gi, '').replace(/```\n?/gi, '').trim();
+  const start = clean.indexOf('{');
+  const end = clean.lastIndexOf('}');
+  if (start === -1 || end === -1) throw new Error(`No JSON in response: ${text.slice(0, 100)}`);
+  return JSON.parse(clean.substring(start, end + 1)) as ClaudeAnalysis;
+}
+
 async function analyzeWithClaude(
   fetched: { type: 'pdf'; data: string } | { type: 'html'; content: string },
   issuer: string,
   publisher: string,
   placement: string,
   roas: number,
-): Promise<ClaudeAnalysis | null> {
-  try {
-    const converted = roas >= 100;
-
-    const prompt = `This newsletter contains a sponsored placement for ${issuer} by ${publisher}. The placement is labeled: "${placement}". Funded ROAS was ${roas.toFixed(0)}%.
+): Promise<AnalysisResult> {
+  const converted = roas >= 100;
+  const prompt = `This newsletter contains a sponsored placement for ${issuer} by ${publisher}. The placement is labeled: "${placement}". Funded ROAS was ${roas.toFixed(0)}%.
 
 Find the sponsored placement and extract:
 1. angle: The core content angle — what problem or opportunity does it lead with? (1 sentence)
@@ -179,35 +218,55 @@ Find the sponsored placement and extract:
 Return ONLY valid JSON, no markdown fences:
 {"angle":"...","proofPoints":"...","ctaFraming":"...","tone":"...","converted":${converted},"placementText":"..."}`;
 
-    let messageContent: ContentBlockParam[];
-    if (fetched.type === 'pdf') {
-      const docBlock: ContentBlockParam = {
-        type: 'document',
-        source: { type: 'base64', media_type: 'application/pdf', data: fetched.data },
-      } as unknown as ContentBlockParam;
-      messageContent = [docBlock, { type: 'text', text: prompt }];
-    } else {
-      // HTML/web content — truncate to avoid token limits then pass as text
-      const truncated = fetched.content.length > 100_000
-        ? fetched.content.slice(0, 100_000) + '\n[content truncated]'
-        : fetched.content;
-      messageContent = [{ type: 'text', text: `PAGE CONTENT:\n${truncated}\n\n---\n\n${prompt}` }];
+  if (fetched.type === 'html') {
+    const truncated = fetched.content.length > 100_000
+      ? fetched.content.slice(0, 100_000) + '\n[content truncated]'
+      : fetched.content;
+    try {
+      const data = await callClaudeWithContent(
+        [{ type: 'text', text: `PAGE CONTENT:\n${truncated}\n\n---\n\n${prompt}` }],
+        prompt,
+      );
+      return { data };
+    } catch (e) {
+      return { error: `HTML analysis failed: ${(e as Error).message}` };
+    }
+  }
+
+  // PDF: try 1 — document block
+  const pdfBytes = Buffer.from(fetched.data, 'base64').byteLength;
+  console.log(`[claude] analyzing PDF via document block (${pdfBytes} bytes)`);
+  try {
+    const docBlock: ContentBlockParam = {
+      type: 'document',
+      source: { type: 'base64', media_type: 'application/pdf', data: fetched.data },
+    } as unknown as ContentBlockParam;
+    const data = await callClaudeWithContent([docBlock, { type: 'text', text: prompt }], prompt);
+    console.log(`[claude] ✓ PDF document block succeeded (${pdfBytes} bytes)`);
+    return { data };
+  } catch (e) {
+    const pdfErr = (e as Error).message ?? String(e);
+    console.warn(`[claude] PDF document block failed (${pdfBytes} bytes): ${pdfErr} — trying text extraction`);
+
+    // PDF: try 2 — extract text and pass as plain text
+    const pdfText = await extractTextFromPdf(fetched.data);
+    if (pdfText) {
+      try {
+        const truncatedText = pdfText.length > 100_000 ? pdfText.slice(0, 100_000) + '\n[truncated]' : pdfText;
+        const data = await callClaudeWithContent(
+          [{ type: 'text', text: `PDF TEXT CONTENT:\n${truncatedText}\n\n---\n\n${prompt}` }],
+          prompt,
+        );
+        console.log(`[claude] ✓ text extraction fallback succeeded (${pdfText.length} chars)`);
+        return { data };
+      } catch (e2) {
+        const textErr = (e2 as Error).message ?? String(e2);
+        console.error(`[claude] text extraction analysis also failed: ${textErr}`);
+        return { error: `PDF block: ${pdfErr.slice(0, 120)} | Text fallback: ${textErr.slice(0, 120)}` };
+      }
     }
 
-    const msg = await anthropic.messages.create({
-      model: 'claude-sonnet-4-5',
-      max_tokens: 4096,
-      messages: [{ role: 'user', content: messageContent }],
-    });
-
-    const text = msg.content[0]?.type === 'text' ? msg.content[0].text.trim() : '';
-    const clean = text.replace(/```json\n?/gi, '').replace(/```\n?/gi, '').trim();
-    const start = clean.indexOf('{');
-    const end = clean.lastIndexOf('}');
-    if (start === -1 || end === -1) return null;
-    return JSON.parse(clean.substring(start, end + 1)) as ClaudeAnalysis;
-  } catch {
-    return null;
+    return { error: `PDF block failed: ${pdfErr.slice(0, 200)} | Text extraction returned no content` };
   }
 }
 
@@ -334,6 +393,16 @@ async function storeUnavailable(rows: UnavailableRow[]): Promise<void> {
   // angle col gets 'unavailable' as a marker; reason goes in placementText col.
   await appendToSheet(rows.map(r => [
     r.date, r.publisher, r.issuer, '', '', '', 'unavailable', '', '', '', r.pdfUrl, r.reason,
+  ]));
+}
+
+interface AnalysisFailedRow { date: string; publisher: string; issuer: string; pdfUrl: string; reason: string; }
+
+async function storeAnalysisFailed(rows: AnalysisFailedRow[]): Promise<void> {
+  if (rows.length === 0) return;
+  // angle = 'analysis_failed'; tone = truncated reason for diagnosis; URL in col K for dedup
+  await appendToSheet(rows.map(r => [
+    r.date, r.publisher, r.issuer, '', '', '', 'analysis_failed', '', '', r.reason.slice(0, 200), r.pdfUrl, '',
   ]));
 }
 
@@ -472,6 +541,7 @@ export async function POST(req: NextRequest) {
     const batch = pending.slice(0, 2); // 2 rows per call (~35s each, safely within Vercel's 60s timeout)
     const results: ContentRow[] = [];
     const unavailable: UnavailableRow[] = [];
+    const analysisFailed: AnalysisFailedRow[] = [];
     const errors: string[] = [];
 
     for (const row of batch) {
@@ -484,7 +554,7 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
-      const analysis = await analyzeWithClaude(
+      const analysisResult = await analyzeWithClaude(
         fetched as { type: 'pdf'; data: string } | { type: 'html'; content: string },
         row.client || 'Unknown Issuer',
         row.publisher,
@@ -492,10 +562,15 @@ export async function POST(req: NextRequest) {
         row.fundedRoas,
       );
 
-      if (!analysis) {
-        errors.push(`${row.publisher} ${row.date}: Claude analysis failed`);
+      if (analysisResult.error) {
+        const reason = analysisResult.error;
+        errors.push(`${row.publisher} ${row.date}: analysis failed — ${reason}`);
+        console.error(`[pdf-analysis] analysis_failed ${row.publisher} ${row.date}: ${reason}`);
+        analysisFailed.push({ date: row.date, publisher: row.publisher, issuer: row.client, pdfUrl: row.pdfUrl!, reason });
         continue;
       }
+
+      const analysis = analysisResult.data;
 
       const rawText = analysis.placementText ?? '';
       const placementText = rawText.length > MAX_PLACEMENT_TEXT
@@ -522,6 +597,7 @@ export async function POST(req: NextRequest) {
 
     await storeRows(results);
     await storeUnavailable(unavailable);
+    await storeAnalysisFailed(analysisFailed);
 
     const newRemaining = pending.length - batch.length;
     return NextResponse.json({

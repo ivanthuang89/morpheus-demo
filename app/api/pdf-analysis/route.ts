@@ -234,7 +234,8 @@ Return ONLY valid JSON, no markdown fences:
   }
 
   // PDF: try 1 — document block
-  const pdfBytes = Buffer.from(fetched.data, 'base64').byteLength;
+  const pdfBuf = Buffer.from(fetched.data, 'base64');
+  const pdfBytes = pdfBuf.byteLength;
   console.log(`[claude] analyzing PDF via document block (${pdfBytes} bytes)`);
   try {
     const docBlock: ContentBlockParam = {
@@ -246,27 +247,57 @@ Return ONLY valid JSON, no markdown fences:
     return { data };
   } catch (e) {
     const pdfErr = (e as Error).message ?? String(e);
-    console.warn(`[claude] PDF document block failed (${pdfBytes} bytes): ${pdfErr} — trying text extraction`);
+    console.warn(`[claude] PDF document block failed (${pdfBytes} bytes): ${pdfErr} — trying text fallbacks`);
 
-    // PDF: try 2 — extract text and pass as plain text
-    const pdfText = await extractTextFromPdf(fetched.data);
-    if (pdfText) {
+    const isRealPdf = pdfBuf.length >= 4 && pdfBuf.slice(0, 4).toString('ascii') === '%PDF';
+    console.log(`[claude] buffer magic check: isRealPdf=${isRealPdf}`);
+
+    // Helper: attempt to analyze a text string with Claude
+    const tryPlainText = async (text: string, source: string): Promise<AnalysisResult | null> => {
+      const printable = (text.match(/[\x20-\x7E\n\r\t]/g) ?? []).length;
+      if (printable < 100) {
+        console.warn(`[claude] ${source}: only ${printable} printable chars — skipping`);
+        return null;
+      }
+      const truncated = text.length > 100_000 ? text.slice(0, 100_000) + '\n[truncated]' : text;
       try {
-        const truncatedText = pdfText.length > 100_000 ? pdfText.slice(0, 100_000) + '\n[truncated]' : pdfText;
         const data = await callClaudeWithContent(
-          [{ type: 'text', text: `PDF TEXT CONTENT:\n${truncatedText}\n\n---\n\n${prompt}` }],
+          [{ type: 'text', text: `DOCUMENT CONTENT:\n${truncated}\n\n---\n\n${prompt}` }],
           prompt,
         );
-        console.log(`[claude] ✓ text extraction fallback succeeded (${pdfText.length} chars)`);
+        console.log(`[claude] ✓ ${source} fallback succeeded (${printable} printable chars)`);
         return { data };
-      } catch (e2) {
-        const textErr = (e2 as Error).message ?? String(e2);
-        console.error(`[claude] text extraction analysis also failed: ${textErr}`);
-        return { error: `PDF block: ${pdfErr.slice(0, 120)} | Text fallback: ${textErr.slice(0, 120)}` };
+      } catch (ex) {
+        console.warn(`[claude] ${source} analysis failed: ${(ex as Error).message}`);
+        return null;
+      }
+    };
+
+    if (isRealPdf) {
+      // Try 2: pdfjs text extraction (proper text layer)
+      const pdfText = await extractTextFromPdf(fetched.data);
+      if (pdfText) {
+        const r = await tryPlainText(pdfText, 'pdfjs-text');
+        if (r) return r;
+      } else {
+        console.warn(`[claude] pdfjs extraction returned no text`);
+      }
+      // Try 3: raw buffer as UTF-8 (some PDFs embed readable text)
+      const r = await tryPlainText(pdfBuf.toString('utf-8'), 'raw-utf8');
+      if (r) return r;
+    } else {
+      // Not a real PDF (Google Doc export, HTML page, etc.) — treat as plain text first
+      const r = await tryPlainText(pdfBuf.toString('utf-8'), 'plain-text');
+      if (r) return r;
+      // Last resort: try pdfjs anyway
+      const pdfText = await extractTextFromPdf(fetched.data);
+      if (pdfText) {
+        const r2 = await tryPlainText(pdfText, 'pdfjs-text');
+        if (r2) return r2;
       }
     }
 
-    return { error: `PDF block failed: ${pdfErr.slice(0, 200)} | Text extraction returned no content` };
+    return { error: `PDF block: ${pdfErr.slice(0, 180)} | All text fallbacks failed (isRealPdf=${isRealPdf})` };
   }
 }
 

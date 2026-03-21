@@ -121,6 +121,8 @@ export default function PdfAnalysisAdmin() {
     localStorage.setItem(LS_KEY, 'true');
     addLog('Auto-run started — processing rows until complete or stopped', 'info');
 
+    let consecutiveFailures = 0;
+
     while (autoRunRef.current) {
       setRunning(true);
 
@@ -135,17 +137,45 @@ export default function PdfAnalysisAdmin() {
         result = await processOne();
       }
 
-      // Still failed after retry — auto-restart in 10s
+      // Still failed after both attempts
       if (!result || result.error) {
-        addLog(`Restarting in 10s… (${result?.error ?? 'unknown'})`, 'warn');
+        consecutiveFailures++;
         setRunning(false);
-        for (let i = 10; i > 0; i--) {
-          if (!autoRunRef.current) break;
-          await new Promise(r => setTimeout(r, 1_000));
+
+        if (consecutiveFailures >= 2) {
+          // Same row(s) have failed twice — skip them via the skip endpoint so
+          // they're marked unavailable in the sheet and won't be retried again
+          addLog(`Row stuck after ${consecutiveFailures} consecutive failures — skipping…`, 'warn');
+          try {
+            const skipRes = await fetch('/api/pdf-analysis/skip?count=2');
+            const skipData = await skipRes.json();
+            if (skipData.skippedRows?.length) {
+              addLog(`Skipped: ${skipData.skippedRows.join(', ')}`, 'warn');
+            }
+            if (skipData.isDone) {
+              addLog('✓ All rows complete!', 'success');
+              localStorage.removeItem(LS_KEY);
+              break;
+            }
+          } catch (skipErr) {
+            addLog(`Skip failed: ${(skipErr as Error).message}`, 'error');
+          }
+          consecutiveFailures = 0;
+          await fetchProgress();
+        } else {
+          addLog(`Restarting in 10s… (${result?.error ?? 'unknown'})`, 'warn');
+          for (let i = 10; i > 0; i--) {
+            if (!autoRunRef.current) break;
+            await new Promise(r => setTimeout(r, 1_000));
+          }
         }
+
         if (!autoRunRef.current) break;
         continue;
       }
+
+      // Success — reset failure counter
+      consecutiveFailures = 0;
 
       if (result.processed > 0) addLog(`✓ Analyzed ${result.processed} row${result.processed > 1 ? 's' : ''}`, 'success');
       if (result.skipped > 0) addLog(`Skipped ${result.skipped} (no PDF access)`, 'warn');

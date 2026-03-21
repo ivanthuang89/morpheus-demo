@@ -570,7 +570,7 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
-      const analysis = analysisResult.data;
+      const analysis = analysisResult.data!;
 
       const rawText = analysis.placementText ?? '';
       const placementText = rawText.length > MAX_PLACEMENT_TEXT

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useMemo } from 'react';
 import type { DisRow } from '@/lib/dis';
+import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -489,6 +490,130 @@ function Th({ label, col, sortKey, sortDir, onSort }: {
 
 // ── Publisher detail panel ────────────────────────────────────────────────────
 
+// ── Content Patterns Panel (Step 5) ──────────────────────────────────────────
+
+function computeContentPatterns(rows: ContentAnalysisRow[]) {
+  // Group by angle → avg ROAS, send count
+  const angleMap = new Map<string, { totalRoas: number; count: number }>();
+  for (const r of rows) {
+    if (!r.angle) continue;
+    if (!angleMap.has(r.angle)) angleMap.set(r.angle, { totalRoas: 0, count: 0 });
+    const a = angleMap.get(r.angle)!;
+    a.totalRoas += r.roas; a.count++;
+  }
+  const angles = Array.from(angleMap.entries())
+    .filter(([, v]) => v.count >= 2)
+    .map(([angle, v]) => ({ angle, avgRoas: v.totalRoas / v.count, count: v.count }))
+    .sort((a, b) => b.avgRoas - a.avgRoas);
+
+  const topAngles = angles.slice(0, 3);
+  const bottomAngles = [...angles].sort((a, b) => a.avgRoas - b.avgRoas).slice(0, 3);
+
+  // Dominant tone among converted sends (ROAS > 100)
+  const convertedRows = rows.filter(r => r.roas > 100 && r.tone);
+  const toneCount = new Map<string, number>();
+  for (const r of convertedRows) toneCount.set(r.tone, (toneCount.get(r.tone) ?? 0) + 1);
+  const dominantTone = Array.from(toneCount.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+
+  // Best performing send
+  const best = [...rows].filter(r => r.roas > 0).sort((a, b) => b.roas - a.roas)[0] ?? null;
+
+  return { topAngles, bottomAngles, dominantTone, best };
+}
+
+function ContentPatternsPanel({ publisher }: { publisher: string }) {
+  const [caRows, setCaRows] = useState<ContentAnalysisRow[]>([]);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/content-analysis')
+      .then(r => r.json())
+      .then(d => {
+        const pub = publisher.toLowerCase();
+        setCaRows((d.rows as ContentAnalysisRow[]).filter(r => r.publisher.toLowerCase() === pub));
+        setLoaded(true);
+      })
+      .catch(() => setLoaded(true));
+  }, [publisher]);
+
+  if (!loaded) return null;
+  if (caRows.length < 5) {
+    return (
+      <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-4">
+        <h4 className="text-sm font-semibold text-white mb-2">Content Patterns</h4>
+        <p className="text-xs text-zinc-600">Insufficient data for content patterns ({caRows.length} analyzed sends — need 5+).</p>
+      </div>
+    );
+  }
+
+  const { topAngles, bottomAngles, dominantTone, best } = computeContentPatterns(caRows);
+
+  return (
+    <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
+      <div className="px-4 py-3 border-b border-zinc-800 flex items-center justify-between">
+        <h4 className="text-sm font-semibold text-white">Content Patterns</h4>
+        <span className="text-[11px] text-zinc-600">{caRows.length} analyzed sends</span>
+      </div>
+      <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+
+        {/* Top converting angles */}
+        {topAngles.length > 0 && (
+          <div>
+            <p className="text-[11px] font-semibold text-teal-500 uppercase tracking-wide mb-2">Top Converting Angles</p>
+            <div className="space-y-2">
+              {topAngles.map((a, i) => (
+                <div key={i} className="flex items-start justify-between gap-3">
+                  <p className="text-xs text-zinc-300 leading-snug flex-1">{a.angle}</p>
+                  <div className="text-right shrink-0">
+                    <p className={`text-xs font-semibold tabular-nums ${roasColor(a.avgRoas)}`}>{Math.round(a.avgRoas)}%</p>
+                    <p className="text-[10px] text-zinc-600">{a.count} sends</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Underperforming angles */}
+        {bottomAngles.length > 0 && (
+          <div>
+            <p className="text-[11px] font-semibold text-zinc-500 uppercase tracking-wide mb-2">Underperforming Angles</p>
+            <div className="space-y-2">
+              {bottomAngles.map((a, i) => (
+                <div key={i} className="flex items-start justify-between gap-3">
+                  <p className="text-xs text-zinc-400 leading-snug flex-1">{a.angle}</p>
+                  <div className="text-right shrink-0">
+                    <p className="text-xs font-semibold tabular-nums text-zinc-500">{Math.round(a.avgRoas)}%</p>
+                    <p className="text-[10px] text-zinc-600">{a.count} sends</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Dominant tone + best send */}
+        <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-zinc-800">
+          {dominantTone && (
+            <div>
+              <p className="text-[11px] font-semibold text-teal-500 uppercase tracking-wide mb-1">Dominant Tone (Converted)</p>
+              <p className="text-sm font-semibold text-white capitalize">{dominantTone}</p>
+              <p className="text-[11px] text-zinc-600 mt-0.5">Most common tone among sends with ROAS &gt; 100%</p>
+            </div>
+          )}
+          {best && (
+            <div>
+              <p className="text-[11px] font-semibold text-teal-500 uppercase tracking-wide mb-1">Best Performing Send</p>
+              <p className="text-xs text-zinc-300 leading-snug">{best.placement || best.issuer}</p>
+              <p className="text-[11px] text-zinc-500 mt-0.5">{best.date} · <span className={`font-semibold ${roasColor(best.roas)}`}>{Math.round(best.roas)}% ROAS</span></p>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function PublisherDetail({
   rows, publisher, insight, insightLoading, onRefreshInsight, onClose, onBackToIssuerMatch, ageMatchData,
 }: {
@@ -724,6 +849,9 @@ function PublisherDetail({
           </div>
         );
       })()}
+
+      {/* Content Patterns (Step 5) */}
+      <ContentPatternsPanel publisher={publisher} />
     </div>
   );
 }
@@ -1085,6 +1213,14 @@ function IssuerMatchView({
   const [stageMatchedCount, setStageMatchedCount] = useState<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const [chatPendingQ, setChatPendingQ] = useState<string | null>(null);
+  const [caRows, setCaRows] = useState<ContentAnalysisRow[]>([]);
+
+  useEffect(() => {
+    fetch('/api/content-analysis')
+      .then(r => r.json())
+      .then(d => setCaRows(d.rows ?? []))
+      .catch(() => {});
+  }, []);
 
   // Filter to active clients only (at least one send >= Jan 2024)
   const activeClients = useMemo(() => {
@@ -1239,36 +1375,77 @@ function IssuerMatchView({
                 </span>
               )}
             </div>
-            {results.map((r, i) => (
-              <div
-                key={i}
-                onClick={() => onViewPublisher(r.publisher, { issuerName, campaignStage, results })}
-                className="bg-zinc-900 border border-zinc-700 hover:border-zinc-500 hover:bg-zinc-800/70 rounded-xl p-4 flex gap-4 items-start cursor-pointer transition-colors"
-              >
-                <div className="text-2xl font-bold text-zinc-600 w-8 shrink-0 text-right leading-none pt-0.5">{i + 1}</div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-start justify-between gap-4">
-                    <p className="text-sm font-semibold text-white">{r.publisher}</p>
-                    <div className="text-right shrink-0 w-24">
-                      <p className={`text-sm font-bold tabular-nums ${roasColor(r.weightedScore)}`}>{fmtRoas(r.weightedScore)}</p>
-                      <p className="text-[10px] text-zinc-600 tabular-nums">{r.relevantSends} sends</p>
+            {results.map((r, i) => {
+              // Step 6: build content brief for this publisher
+              const pubCaRows = caRows.filter(ca => ca.publisher.toLowerCase() === r.publisher.toLowerCase());
+              const issuerFirst = issuerName.split(/\s+/)[0].toLowerCase();
+              const issuerRows = pubCaRows.filter(ca => ca.issuer.toLowerCase().includes(issuerFirst));
+              const briefRows = issuerRows.length >= 3 ? issuerRows : pubCaRows.length >= 3 ? pubCaRows : [];
+              const hasDirectMatch = issuerRows.length >= 3;
+
+              let contentBrief: { label: string; angle: string; avgRoas: number; count: number } | null = null;
+              if (briefRows.length >= 3) {
+                const angleMap = new Map<string, { totalRoas: number; count: number }>();
+                for (const ca of briefRows) {
+                  if (!ca.angle) continue;
+                  if (!angleMap.has(ca.angle)) angleMap.set(ca.angle, { totalRoas: 0, count: 0 });
+                  const a = angleMap.get(ca.angle)!;
+                  a.totalRoas += ca.roas; a.count++;
+                }
+                const topAngle = Array.from(angleMap.entries())
+                  .map(([angle, v]) => ({ angle, avgRoas: v.totalRoas / v.count, count: v.count }))
+                  .sort((a, b) => b.avgRoas - a.avgRoas)[0];
+                if (topAngle) {
+                  contentBrief = {
+                    label: hasDirectMatch ? `Best angle for ${issuerName}` : 'Best angle overall',
+                    angle: topAngle.angle,
+                    avgRoas: topAngle.avgRoas,
+                    count: briefRows.length,
+                  };
+                }
+              }
+
+              return (
+                <div
+                  key={i}
+                  onClick={() => onViewPublisher(r.publisher, { issuerName, campaignStage, results })}
+                  className="bg-zinc-900 border border-zinc-700 hover:border-zinc-500 hover:bg-zinc-800/70 rounded-xl p-4 flex gap-4 items-start cursor-pointer transition-colors"
+                >
+                  <div className="text-2xl font-bold text-zinc-600 w-8 shrink-0 text-right leading-none pt-0.5">{i + 1}</div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-start justify-between gap-4">
+                      <p className="text-sm font-semibold text-white">{r.publisher}</p>
+                      <div className="text-right shrink-0 w-24">
+                        <p className={`text-sm font-bold tabular-nums ${roasColor(r.weightedScore)}`}>{fmtRoas(r.weightedScore)}</p>
+                        <p className="text-[10px] text-zinc-600 tabular-nums">{r.relevantSends} sends</p>
+                      </div>
+                    </div>
+                    {r.bestPlacement && (
+                      <p className="text-xs text-zinc-500 mt-1">Best: {r.bestPlacement}</p>
+                    )}
+                    {r.reasoning && <p className="text-xs text-zinc-400 mt-2">{r.reasoning}</p>}
+                    {contentBrief && (
+                      <div className="mt-2.5 pt-2.5 border-t border-zinc-800">
+                        <p className="text-[11px] text-zinc-500">
+                          <span className="text-zinc-400">{contentBrief.label}:</span>{' '}
+                          <span className="text-zinc-200">{contentBrief.angle}</span>{' '}
+                          <span className="text-teal-400 font-semibold">— {Math.round(contentBrief.avgRoas)}% avg ROAS</span>{' '}
+                          <span className="text-zinc-600">across {contentBrief.count} sends</span>
+                        </p>
+                      </div>
+                    )}
+                    <div className="flex justify-end mt-2">
+                      <button
+                        onClick={e => { e.stopPropagation(); setChatPendingQ(`Why was ${r.publisher} recommended for ${issuerName}?`); }}
+                        className="text-[11px] text-teal-500 hover:text-teal-300 transition-colors"
+                      >
+                        Ask why →
+                      </button>
                     </div>
                   </div>
-                  {r.bestPlacement && (
-                    <p className="text-xs text-zinc-500 mt-1">Best: {r.bestPlacement}</p>
-                  )}
-                  {r.reasoning && <p className="text-xs text-zinc-400 mt-2">{r.reasoning}</p>}
-                  <div className="flex justify-end mt-2">
-                    <button
-                      onClick={e => { e.stopPropagation(); setChatPendingQ(`Why was ${r.publisher} recommended for ${issuerName}?`); }}
-                      className="text-[11px] text-teal-500 hover:text-teal-300 transition-colors"
-                    >
-                      Ask why →
-                    </button>
-                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
             <p className="text-[11px] text-zinc-600 px-1 pt-1">Recommendations based on 2024+ sends only. Use Publisher Intelligence for full historical data.</p>
           </div>
         )}

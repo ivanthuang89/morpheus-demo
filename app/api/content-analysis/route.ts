@@ -4,6 +4,10 @@ import { getDisAuth } from '@/lib/dis';
 
 export const runtime = 'nodejs';
 
+// 10-minute in-memory cache
+let cache: { rows: ContentAnalysisRow[]; ts: number } | null = null;
+const CACHE_TTL = 10 * 60 * 1000;
+
 export interface ContentAnalysisRow {
   date: string;
   publisher: string;
@@ -23,6 +27,10 @@ export async function GET() {
   const sheetId = process.env.CONTENT_ANALYSIS_SHEET_ID;
   if (!sheetId) return NextResponse.json({ rows: [] });
 
+  if (cache && Date.now() - cache.ts < CACHE_TTL) {
+    return NextResponse.json({ rows: cache.rows });
+  }
+
   try {
     const auth = getDisAuth(['https://www.googleapis.com/auth/spreadsheets.readonly']);
     const sheets = google.sheets({ version: 'v4', auth });
@@ -31,12 +39,13 @@ export async function GET() {
       range: 'Content Analysis!A:L',
     });
 
-    const rows = (res.data.values ?? []).slice(1); // skip header row
+    const rows = (res.data.values ?? []).slice(1);
+    const SKIP = new Set(['unavailable', 'analysis_failed', '']);
     const data: ContentAnalysisRow[] = rows
       .filter(r => {
         const angle = r[6]?.toString().trim() ?? '';
         const pdfUrl = r[10]?.toString().trim() ?? '';
-        return angle && angle !== 'unavailable' && pdfUrl;
+        return !SKIP.has(angle) && pdfUrl;
       })
       .map(r => ({
         date: r[0]?.toString().trim() ?? '',
@@ -53,6 +62,7 @@ export async function GET() {
         placementText: r[11]?.toString().trim() ?? '',
       }));
 
+    cache = { rows: data, ts: Date.now() };
     return NextResponse.json({ rows: data });
   } catch (e) {
     console.error('[content-analysis] GET error:', e);

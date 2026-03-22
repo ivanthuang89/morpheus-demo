@@ -31,7 +31,6 @@ const DIS_TABS: { id: DISView; label: string }[] = [
   { id: 'library',         label: 'Publisher Intelligence' },
   { id: 'issuer-match',    label: 'Issuer Match' },
   { id: 'publisher-match', label: 'Publisher Match' },
-  { id: 'content-repo',    label: 'Content Repository' },
 ];
 
 const DATE_OPTIONS = [

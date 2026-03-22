@@ -490,33 +490,23 @@ function Th({ label, col, sortKey, sortDir, onSort }: {
 
 // ── Publisher detail panel ────────────────────────────────────────────────────
 
-// ── Content Intelligence Panel ────────────────────────────────────────────────
+// ── Shared stat bar helpers ───────────────────────────────────────────────────
 
-function computeContentPatterns(rows: ContentAnalysisRow[]) {
-  const angleMap = new Map<string, { totalRoas: number; count: number }>();
-  for (const r of rows) {
-    if (!r.angle) continue;
-    if (!angleMap.has(r.angle)) angleMap.set(r.angle, { totalRoas: 0, count: 0 });
-    const a = angleMap.get(r.angle)!;
-    a.totalRoas += r.roas; a.count++;
-  }
-  const angles = Array.from(angleMap.entries())
-    .filter(([, v]) => v.count >= 2)
-    .map(([angle, v]) => ({ angle, avgRoas: v.totalRoas / v.count, count: v.count }))
-    .sort((a, b) => b.avgRoas - a.avgRoas);
-
-  const topAngles = angles.slice(0, 3);
-  const bottomAngles = [...angles].sort((a, b) => a.avgRoas - b.avgRoas).slice(0, 3);
-
-  const convertedRows = rows.filter(r => r.roas > 100 && r.tone);
-  const toneCount = new Map<string, number>();
-  for (const r of convertedRows) toneCount.set(r.tone, (toneCount.get(r.tone) ?? 0) + 1);
-  const dominantTone = Array.from(toneCount.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
-
-  return { topAngles, bottomAngles, dominantTone };
+function StatPill({ value, label }: { value: string; label: string }) {
+  return (
+    <span className="text-xs text-zinc-500">
+      <span className="text-cyan-400 font-semibold tabular-nums">{value}</span>{' '}{label}
+    </span>
+  );
 }
 
-function ContentIntelligencePanel({ publisher }: { publisher: string }) {
+function Sep() {
+  return <span className="text-zinc-700 text-xs">·</span>;
+}
+
+// ── Placement Search ──────────────────────────────────────────────────────────
+
+function PlacementSearch({ publisher }: { publisher: string }) {
   const [caRows, setCaRows] = useState<ContentAnalysisRow[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [search, setSearch] = useState('');
@@ -533,16 +523,22 @@ function ContentIntelligencePanel({ publisher }: { publisher: string }) {
       .catch(() => setLoaded(true));
   }, [publisher]);
 
-  const topSends = useMemo(() => {
+  const results = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const base = [...caRows].filter(r => r.roas > 0).sort((a, b) => b.roas - a.roas);
-    if (!q) return base.slice(0, 5);
-    return base.filter(r =>
-      r.placementText.toLowerCase().includes(q) ||
-      r.issuer.toLowerCase().includes(q) ||
-      r.tone.toLowerCase().includes(q) ||
-      r.angle.toLowerCase().includes(q)
-    ).slice(0, 10);
+    if (!q) {
+      // Default: 5 most recent sends (sorted by date desc)
+      return [...caRows]
+        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+        .slice(0, 5);
+    }
+    return [...caRows]
+      .filter(r =>
+        r.placementText.toLowerCase().includes(q) ||
+        r.issuer.toLowerCase().includes(q) ||
+        r.angle.toLowerCase().includes(q) ||
+        r.tone.toLowerCase().includes(q)
+      )
+      .sort((a, b) => b.roas - a.roas);
   }, [caRows, search]);
 
   function toggleExpand(i: number) {
@@ -550,140 +546,90 @@ function ContentIntelligencePanel({ publisher }: { publisher: string }) {
   }
 
   if (!loaded) return null;
-  if (caRows.length < 5) {
+  if (caRows.length < 3) {
     return (
       <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-4">
-        <h4 className="text-sm font-semibold text-white mb-2">Content Intelligence</h4>
-        <p className="text-xs text-zinc-600">Insufficient data ({caRows.length} analyzed sends — need 5+).</p>
+        <h4 className="text-sm font-semibold text-white mb-1.5">Placement Search</h4>
+        <p className="text-xs text-zinc-600">No placement history available.</p>
       </div>
     );
   }
 
-  const { topAngles, bottomAngles, dominantTone } = computeContentPatterns(caRows);
+  const isSearching = search.trim().length > 0;
 
   return (
     <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
-      <div className="px-4 py-3 border-b border-zinc-800 flex items-center justify-between">
-        <h4 className="text-sm font-semibold text-white">Content Intelligence</h4>
-        <span className="text-[11px] text-zinc-600">{caRows.length} analyzed sends</span>
-      </div>
-      <div className="p-4 space-y-5">
-
-        {/* Performance by Angle */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {topAngles.length > 0 && (
-            <div>
-              <p className="text-[11px] font-semibold text-teal-500 uppercase tracking-wide mb-2">Top Converting Angles</p>
-              <div className="space-y-2">
-                {topAngles.map((a, i) => (
-                  <div key={i} className="flex items-start justify-between gap-3">
-                    <p className="text-xs text-zinc-300 leading-snug flex-1">{a.angle}</p>
-                    <div className="text-right shrink-0">
-                      <p className={`text-xs font-semibold tabular-nums ${roasColor(a.avgRoas)}`}>{Math.round(a.avgRoas)}%</p>
-                      <p className="text-[10px] text-zinc-600">{a.count} sends</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-          {bottomAngles.length > 0 && (
-            <div>
-              <p className="text-[11px] font-semibold text-zinc-500 uppercase tracking-wide mb-2">Underperforming Angles</p>
-              <div className="space-y-2">
-                {bottomAngles.map((a, i) => (
-                  <div key={i} className="flex items-start justify-between gap-3">
-                    <p className="text-xs text-zinc-400 leading-snug flex-1">{a.angle}</p>
-                    <div className="text-right shrink-0">
-                      <p className="text-xs font-semibold tabular-nums text-zinc-500">{Math.round(a.avgRoas)}%</p>
-                      <p className="text-[10px] text-zinc-600">{a.count} sends</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-          {dominantTone && (
-            <div className="sm:col-span-2 pt-3 border-t border-zinc-800">
-              <p className="text-[11px] font-semibold text-teal-500 uppercase tracking-wide mb-1">Dominant Tone (Converted)</p>
-              <p className="text-sm font-semibold text-white capitalize">{dominantTone}</p>
-              <p className="text-[11px] text-zinc-600 mt-0.5">Most common tone among sends with ROAS &gt; 100%</p>
-            </div>
-          )}
-        </div>
-
-        {/* Top Sends */}
-        <div className="border-t border-zinc-800 pt-4">
-          <div className="flex items-center justify-between mb-3 gap-3 flex-wrap">
-            <p className="text-[11px] font-semibold text-teal-500 uppercase tracking-wide">
-              {search.trim() ? `Search Results` : 'Top Sends'}
-            </p>
-            {/* Search bar */}
-            <div className="relative flex-1 min-w-[180px] max-w-xs">
-              <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3 h-3 text-zinc-500 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-              </svg>
-              <input
-                type="text"
-                value={search}
-                onChange={e => { setSearch(e.target.value); setExpanded(new Set()); }}
-                placeholder="Search placements, issuer, tone…"
-                className="w-full bg-zinc-800 border border-zinc-700 rounded-lg pl-7 pr-6 py-1.5 text-xs text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-cyan-600"
-              />
-              {search && (
-                <button onClick={() => { setSearch(''); setExpanded(new Set()); }} className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 text-sm leading-none">×</button>
-              )}
-            </div>
+      <div className="px-4 py-3 border-b border-zinc-800">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <h4 className="text-sm font-semibold text-white">Placement Search</h4>
+          <div className="relative flex-1 min-w-[200px] max-w-sm">
+            <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3 h-3 text-zinc-500 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+            <input
+              type="text"
+              value={search}
+              onChange={e => { setSearch(e.target.value); setExpanded(new Set()); }}
+              placeholder="Search headlines, copy, angles…"
+              className="w-full bg-zinc-800 border border-zinc-700 rounded-lg pl-7 pr-6 py-1.5 text-xs text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-cyan-600"
+            />
+            {search && (
+              <button onClick={() => { setSearch(''); setExpanded(new Set()); }} className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 text-sm leading-none">×</button>
+            )}
           </div>
+        </div>
+        {isSearching && (
+          <p className="text-[11px] text-zinc-600 mt-1.5">
+            {results.length} placement{results.length !== 1 ? 's' : ''} found
+          </p>
+        )}
+      </div>
 
-          {topSends.length === 0 ? (
-            <p className="text-xs text-zinc-600">No sends match your search.</p>
-          ) : (
-            <div className="space-y-3">
-              {topSends.map((row, i) => {
-                const isExp = expanded.has(i);
-                const text = row.placementText;
-                const truncated = text.length > 150 ? text.slice(0, 150) + '…' : text;
-                return (
-                  <div key={i} className="bg-zinc-800/50 border border-zinc-800 rounded-lg p-3">
-                    <div className="flex items-start justify-between gap-2 mb-1.5">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        {row.date && <span className="text-[10px] text-zinc-500">{row.date}</span>}
-                        {row.issuer && <span className="text-[10px] text-zinc-400 font-medium">{row.issuer}</span>}
-                        {row.tone && (
-                          <span className="text-[10px] px-1.5 py-0.5 bg-zinc-700 border border-zinc-600 text-zinc-400 rounded-full">{row.tone}</span>
+      <div className="divide-y divide-zinc-800/60">
+        {results.length === 0 ? (
+          <p className="px-4 py-6 text-xs text-zinc-600">No placements match your search.</p>
+        ) : (
+          results.map((row, i) => {
+            const isExp = expanded.has(i);
+            const text = row.placementText;
+            const truncated = text.length > 200 ? text.slice(0, 200) + '…' : text;
+            return (
+              <div key={i} className="px-4 py-3">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-semibold text-zinc-200 leading-snug">
+                      {row.angle || row.issuer || 'Placement'}
+                    </p>
+                    <p className="text-[11px] text-zinc-500 mt-0.5">
+                      {[row.issuer, row.date, row.roas > 0 ? `${Math.round(row.roas)}% ROAS` : null]
+                        .filter(Boolean).join(' · ')}
+                    </p>
+                    {text && (
+                      <div className="mt-1.5">
+                        <p className="text-xs text-zinc-400 leading-relaxed">{isExp ? text : truncated}</p>
+                        {text.length > 200 && (
+                          <button onClick={() => toggleExpand(i)} className="text-[11px] text-zinc-600 hover:text-zinc-400 mt-0.5 transition-colors">
+                            {isExp ? 'Show less' : 'Read more'}
+                          </button>
                         )}
                       </div>
-                      {row.roas > 0 && (
-                        <span className={`text-xs font-semibold shrink-0 ${roasColor(row.roas)}`}>{Math.round(row.roas)}%</span>
-                      )}
-                    </div>
-                    {row.angle && (
-                      <span className="inline-block text-[10px] px-1.5 py-0.5 bg-teal-900/40 border border-teal-800 text-teal-400 rounded-full mb-1.5">{row.angle}</span>
-                    )}
-                    {text && (
-                      <div>
-                        <p className="text-xs text-zinc-400 leading-relaxed">{isExp ? text : truncated}</p>
-                        <div className="flex items-center gap-3 mt-1">
-                          {text.length > 150 && (
-                            <button onClick={() => toggleExpand(i)} className="text-[10px] text-cyan-600 hover:text-cyan-400 transition-colors">
-                              {isExp ? 'Show less' : 'Read more'}
-                            </button>
-                          )}
-                          {row.pdfUrl && (
-                            <a href={row.pdfUrl} target="_blank" rel="noopener noreferrer" className="text-[10px] text-zinc-600 hover:text-zinc-400 transition-colors">
-                              View Original ↗
-                            </a>
-                          )}
-                        </div>
-                      </div>
                     )}
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+                  {row.pdfUrl && (
+                    <a
+                      href={row.pdfUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[11px] text-zinc-600 hover:text-zinc-400 transition-colors shrink-0 mt-0.5"
+                    >
+                      View PDF ↗
+                    </a>
+                  )}
+                </div>
+              </div>
+            );
+          })
+        )}
       </div>
     </div>
   );
@@ -925,8 +871,8 @@ function PublisherDetail({
         );
       })()}
 
-      {/* Content Intelligence */}
-      <ContentIntelligencePanel publisher={publisher} />
+      {/* Placement Search */}
+      <PlacementSearch publisher={publisher} />
     </div>
   );
 }
@@ -1845,6 +1791,7 @@ export default function DISTab({
 }) {
   const [data, setData] = useState<{ rows: DisRow[]; publishers: string[]; clients: string[] } | null>(null);
   const [ageMatchData, setAgeMatchData] = useState<AgeMatchData | null>(null);
+  const [caStats, setCaStats] = useState<{ placements: number; publishers: number; issuers: number; yearRange: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -1871,9 +1818,20 @@ export default function DISTab({
     Promise.all([
       fetch('/api/dis').then(r => r.json()),
       fetch('/api/age-match').then(r => r.json()).catch(() => null),
-    ]).then(([disData, ageData]) => {
+      fetch('/api/content-analysis').then(r => r.json()).catch(() => null),
+    ]).then(([disData, ageData, caData]) => {
       setData(disData);
       if (ageData && !ageData.error) setAgeMatchData(ageData);
+      if (caData?.rows?.length) {
+        const rows = caData.rows as ContentAnalysisRow[];
+        const pubs = new Set(rows.map((r: ContentAnalysisRow) => r.publisher)).size;
+        const iss = new Set(rows.map((r: ContentAnalysisRow) => r.issuer).filter(Boolean)).size;
+        const years = rows.map((r: ContentAnalysisRow) => parseInt(r.date?.slice(0, 4))).filter(y => !isNaN(y));
+        const yearRange = years.length
+          ? `${Math.min(...years)}–${Math.max(...years)}`
+          : '';
+        setCaStats({ placements: rows.length, publishers: pubs, issuers: iss, yearRange });
+      }
       setLoading(false);
     }).catch(e => { setError(e.message ?? 'Failed to load'); setLoading(false); });
   }, []);
@@ -2071,6 +2029,16 @@ export default function DISTab({
             Historical data only · Airtable integration pending
           </span>
         </div>
+        {caStats && (
+          <div className="mt-3 pt-3 border-t border-zinc-800 flex items-center gap-2 flex-wrap">
+            <StatPill value={caStats.placements.toLocaleString()} label="placements analyzed" />
+            <Sep />
+            <StatPill value={caStats.publishers.toString()} label="publishers" />
+            <Sep />
+            <StatPill value={caStats.issuers.toString()} label="issuers" />
+            {caStats.yearRange && (<><Sep /><span className="text-xs text-zinc-600">{caStats.yearRange}</span></>)}
+          </div>
+        )}
       </div>
 
       {/* Issuer Match view */}

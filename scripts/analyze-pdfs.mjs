@@ -136,7 +136,8 @@ async function readContentAnalysisSheet() {
   // G=6 Angle, H=7 ProofPoints, I=8 CTA, J=9 Tone/Reason, K=10 PDF URL, L=11 Placement Text
   const allRows = res.data.values ?? [];
   const completedUrls = new Set();
-  const creditFailed = [];
+  const creditFailed  = [];
+  const missingData   = [];
 
   for (let i = 1; i < allRows.length; i++) {
     const row = allRows[i];
@@ -144,21 +145,41 @@ async function readContentAnalysisSheet() {
     if (!pdfUrl) continue;
     completedUrls.add(pdfUrl);
 
-    const angle  = row[6]?.toString().trim() ?? '';
-    const reason = row[9]?.toString().trim().toLowerCase() ?? '';
+    const angle         = row[6]?.toString().trim() ?? '';
+    const reason        = row[9]?.toString().trim().toLowerCase() ?? '';
+    const roas          = parseFloat(row[4]?.toString() ?? '0') || 0;
+    const placementText = row[11]?.toString().trim() ?? '';
+
     if (angle === 'analysis_failed' && (reason.includes('credit') || reason.includes('too low'))) {
       creditFailed.push({
-        sheetRow:  i + 1, // 1-indexed for Sheets API
+        sheetRow:  i + 1,
         date:      row[0]?.toString() ?? '',
         publisher: row[1]?.toString() ?? '',
         issuer:    row[2]?.toString() ?? '',
         placement: row[3]?.toString() ?? '',
-        roas:      parseFloat(row[4]?.toString() ?? '0') || 0,
+        roas,
         pdfUrl,
       });
+    } else if (angle && angle !== 'analysis_failed' && angle !== 'unavailable') {
+      // Successfully analyzed row — check for missing ROAS or placement text
+      const missingRoas = roas === 0;
+      const missingText = !placementText;
+      if (missingRoas || missingText) {
+        missingData.push({
+          sheetRow:       i + 1,
+          date:           row[0]?.toString() ?? '',
+          publisher:      row[1]?.toString() ?? '',
+          issuer:         row[2]?.toString() ?? '',
+          placement:      row[3]?.toString() ?? '',
+          roas,
+          pdfUrl,
+          missingRoas,
+          missingText,
+        });
+      }
     }
   }
-  return { completedUrls, creditFailed };
+  return { completedUrls, creditFailed, missingData };
 }
 
 // ── PDF fetch ─────────────────────────────────────────────────────────────────
@@ -356,12 +377,13 @@ async function writeNewRow(data) {
 }
 
 async function updateRowInPlace(sheetRow, data) {
-  // Overwrites cols F–L (Converted, Angle, ProofPoints, CTA, Tone, PDF URL, PlacementText)
+  // Writes the full row A:L so ROAS, placement, and all analysis fields are complete
   await sheetsClient().spreadsheets.values.update({
     spreadsheetId: CONTENT_ANALYSIS_SHEET_ID,
-    range: `Content Analysis!F${sheetRow}:L${sheetRow}`,
+    range: `Content Analysis!A${sheetRow}:L${sheetRow}`,
     valueInputOption: 'RAW',
     requestBody: { values: [[
+      data.date, data.publisher, data.issuer, data.placement, data.roas,
       data.converted, data.angle, data.proofPoints, data.ctaFraming,
       data.tone, data.pdfUrl, data.placementText,
     ]] },
@@ -403,13 +425,65 @@ async function writeAnalysisFailed(item, reason) {
   }
 }
 
+// ── Lightweight placement text extraction ────────────────────────────────────
+
+async function extractPlacementText(fetched, issuer, publisher, placement) {
+  const prompt = `This newsletter contains a sponsored placement for ${issuer} by ${publisher}. The placement is labeled: "${placement}".
+
+Find the sponsored placement and return ONLY the full verbatim text of that placement as it appears in the newsletter. No commentary, no JSON — just the raw placement text.`;
+
+  let content;
+  if (fetched.type === 'html') {
+    const truncated = fetched.content.length > 100_000
+      ? fetched.content.slice(0, 100_000) + '\n[truncated]'
+      : fetched.content;
+    content = [{ type: 'text', text: `PAGE CONTENT:\n${truncated}\n\n---\n\n${prompt}` }];
+  } else {
+    const pdfBuf    = Buffer.from(fetched.data, 'base64');
+    const isRealPdf = pdfBuf.length >= 4 && pdfBuf.slice(0, 4).toString('ascii') === '%PDF';
+
+    // Try PDF document block first
+    try {
+      const msg = await anthropic.messages.create({
+        model: 'claude-sonnet-4-5', max_tokens: 4096,
+        messages: [{ role: 'user', content: [
+          { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: fetched.data } },
+          { type: 'text', text: prompt },
+        ] }],
+      });
+      const text = msg.content[0]?.type === 'text' ? msg.content[0].text.trim() : '';
+      return text.length > 0 ? text : null;
+    } catch { process.stdout.write('[PDF→text] '); }
+
+    // Fallback: text extraction
+    let rawText = null;
+    if (isRealPdf) rawText = await extractTextFromPdf(fetched.data);
+    if (!rawText) {
+      const plain = pdfBuf.toString('utf-8');
+      const printable = (plain.match(/[\x20-\x7E\n\r\t]/g) ?? []).length;
+      if (printable >= 100) rawText = plain;
+    }
+    if (!rawText) return null;
+
+    const truncated = rawText.length > 100_000 ? rawText.slice(0, 100_000) + '\n[truncated]' : rawText;
+    content = [{ type: 'text', text: `DOCUMENT CONTENT:\n${truncated}\n\n---\n\n${prompt}` }];
+  }
+
+  const msg = await anthropic.messages.create({
+    model: 'claude-sonnet-4-5', max_tokens: 4096,
+    messages: [{ role: 'user', content }],
+  });
+  const text = msg.content[0]?.type === 'text' ? msg.content[0].text.trim() : '';
+  return text.length > 0 ? text : null;
+}
+
 // ── Main ──────────────────────────────────────────────────────────────────────
 
 async function main() {
   console.log('📋  PDF Analysis Pipeline — Local Mode');
   console.log('    Reading sheets…\n');
 
-  const [disRows, { completedUrls, creditFailed }] = await Promise.all([
+  const [disRows, { completedUrls, creditFailed, missingData }] = await Promise.all([
     fetchDISRows(),
     readContentAnalysisSheet(),
   ]);
@@ -417,16 +491,30 @@ async function main() {
   const eligible = disRows.filter(r => r.pdfUrl && parseDateYear(r.date) >= 2025);
   const pending  = eligible.filter(r => !completedUrls.has(r.pdfUrl));
 
+  // Build DIS lookup by pdfUrl so credit-failed items get real ROAS + placement
+  // (storeAnalysisFailed wrote those columns as empty; the DIS sheet is authoritative)
+  const disMap = new Map(disRows.filter(r => r.pdfUrl).map(r => [r.pdfUrl, r]));
+
   // Queue: credit-failed reprocesses first, then new unprocessed rows
   const queue = [
-    ...creditFailed.map(r => ({ ...r, mode: 'reprocess' })),
+    ...creditFailed.map(r => {
+      const dis = disMap.get(r.pdfUrl);
+      return {
+        ...r,
+        roas:      dis?.roas      ?? r.roas,
+        placement: dis?.placement ?? r.placement,
+        issuer:    dis?.issuer    ?? r.issuer,
+        mode:      'reprocess',
+      };
+    }),
     ...pending.map(r => ({ ...r, mode: 'new', sheetRow: null })),
   ];
 
   const prev = loadProgress();
   console.log(`  Credit-failed to reprocess : ${creditFailed.length}`);
   console.log(`  New unprocessed rows       : ${pending.length}`);
-  console.log(`  Total queue                : ${queue.length}`);
+  console.log(`  Missing ROAS/placement     : ${missingData.length}`);
+  console.log(`  Total queue                : ${queue.length + missingData.length}`);
   if (prev.totalProcessed) console.log(`  All-time rows processed    : ${prev.totalProcessed}`);
   console.log('');
 
@@ -508,6 +596,76 @@ async function main() {
     saveProgress((prev.totalProcessed ?? 0) + sessionCount);
 
     if (remaining > 0) await new Promise(r => setTimeout(r, 5_000));
+  }
+
+  // ── Phase 2: Fill missing ROAS and placement text ────────────────────────────
+  if (missingData.length > 0) {
+    console.log(`\n── Phase 2: Filling missing ROAS/placement text (${missingData.length} rows) ──\n`);
+
+    for (let i = 0; i < missingData.length; i++) {
+      const item      = missingData[i];
+      const remaining = missingData.length - i - 1;
+
+      // Rate limit break every 50 rows
+      if (sessionCount > 0 && sessionCount % 50 === 0) {
+        console.log(`\n⏸  Taking a 60s break after ${sessionCount} rows (rate limit precaution)…`);
+        await new Promise(r => setTimeout(r, 60_000));
+        console.log('   Resuming…\n');
+      }
+
+      // Enrich ROAS from DIS map (no PDF fetch needed for this field)
+      const dis     = disMap.get(item.pdfUrl);
+      const realRoas = dis?.roas ?? item.roas;
+
+      process.stdout.write(`Filling missing data [${i + 1}/${missingData.length}] ${item.publisher} ${item.date}… `);
+
+      let placementText = '';
+      if (item.missingText) {
+        const fetched = await fetchContent(item.pdfUrl);
+        if (fetched.error) {
+          console.log(`✗ fetch: ${fetched.error}`);
+          sessionCount++;
+          if (remaining > 0) await new Promise(r => setTimeout(r, 5_000));
+          continue;
+        }
+        try {
+          const rawText = await extractPlacementText(fetched, item.issuer, item.publisher, item.placement);
+          placementText = rawText
+            ? (rawText.length > MAX_PLACEMENT_TEXT ? rawText.slice(0, MAX_PLACEMENT_TEXT) + '[truncated]' : rawText)
+            : '';
+        } catch (e) {
+          console.log(`✗ extraction: ${e.message}`);
+          sessionCount++;
+          if (remaining > 0) await new Promise(r => setTimeout(r, 5_000));
+          continue;
+        }
+      }
+
+      // Update only the missing columns in place
+      const sheets = sheetsClient();
+      if (item.missingRoas) {
+        await sheets.spreadsheets.values.update({
+          spreadsheetId: CONTENT_ANALYSIS_SHEET_ID,
+          range: `Content Analysis!E${item.sheetRow}`,
+          valueInputOption: 'RAW',
+          requestBody: { values: [[realRoas]] },
+        });
+      }
+      if (item.missingText && placementText) {
+        await sheets.spreadsheets.values.update({
+          spreadsheetId: CONTENT_ANALYSIS_SHEET_ID,
+          range: `Content Analysis!L${item.sheetRow}`,
+          valueInputOption: 'RAW',
+          requestBody: { values: [[placementText]] },
+        });
+      }
+
+      console.log(`✓ (${remaining} remaining)`);
+      sessionCount++;
+      saveProgress((prev.totalProcessed ?? 0) + sessionCount);
+
+      if (remaining > 0) await new Promise(r => setTimeout(r, 5_000));
+    }
   }
 
   console.log(`\n✓ Done! Processed ${sessionCount} rows this session.`);

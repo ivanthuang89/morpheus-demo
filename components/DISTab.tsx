@@ -6,7 +6,7 @@ import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-export type DISView = 'library' | 'issuer-match' | 'publisher-match';
+export type DISView = 'library' | 'issuer-match' | 'publisher-match' | 'content-repo';
 
 type ConfidenceTier = 'Emerging' | 'Promising' | 'Reliable' | 'Proven';
 
@@ -1760,6 +1760,335 @@ function PublisherMatchView({
   );
 }
 
+// ── Content Repository view ───────────────────────────────────────────────────
+
+const TONE_CHIPS = ['All', 'Urgency', 'Educational', 'Social Proof', 'FOMO', 'Curiosity'] as const;
+type ToneChip = typeof TONE_CHIPS[number];
+type PerfFilter = 'all' | 'converting' | 'underperforming';
+type RepoSort = 'roas-desc' | 'date-newest' | 'date-oldest';
+
+const PAGE_SIZE = 50;
+
+function roasColorRepo(roas: number) {
+  if (roas > 1.0) return 'text-emerald-400';
+  if (roas >= 0.5) return 'text-amber-400';
+  return 'text-red-400';
+}
+
+function leftBorderClass(roas: number): string {
+  if (roas > 1.0) return 'border-l-2 border-l-emerald-500';
+  if (roas < 0.5) return 'border-l-2 border-l-red-600';
+  return 'border-l-2 border-l-zinc-700';
+}
+
+function RepoSkeleton() {
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+      {Array.from({ length: 8 }).map((_, i) => (
+        <div key={i} className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 animate-pulse">
+          <div className="flex justify-between mb-2">
+            <div className="h-3 w-28 bg-zinc-800 rounded" />
+            <div className="h-3 w-20 bg-zinc-800 rounded" />
+          </div>
+          <div className="h-4 w-3/4 bg-zinc-800 rounded mb-3" />
+          <div className="flex gap-2 mb-3">
+            <div className="h-5 w-16 bg-zinc-800 rounded-full" />
+            <div className="h-5 w-14 bg-zinc-800 rounded-full" />
+          </div>
+          <div className="h-3 w-full bg-zinc-800 rounded mb-1" />
+          <div className="h-3 w-5/6 bg-zinc-800 rounded" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ContentRepoView() {
+  const [rows, setRows] = useState<ContentAnalysisRow[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const [search, setSearch] = useState('');
+  const [pubFilter, setPubFilter] = useState('');
+  const [issuerFilter, setIssuerFilter] = useState('');
+  const [toneFilter, setToneFilter] = useState<ToneChip>('All');
+  const [perfFilter, setPerfFilter] = useState<PerfFilter>('all');
+  const [sortBy, setSortBy] = useState<RepoSort>('roas-desc');
+  const [page, setPage] = useState(1);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    fetch('/api/content-analysis')
+      .then(r => r.json())
+      .then(d => { setRows(d.rows ?? []); setLoading(false); })
+      .catch(() => setLoading(false));
+  }, []);
+
+  const publishers = useMemo(() => Array.from(new Set(rows.map(r => r.publisher))).sort(), [rows]);
+  const issuers = useMemo(() => Array.from(new Set(rows.map(r => r.issuer).filter(Boolean))).sort(), [rows]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    let out = rows;
+
+    if (q) {
+      out = out.filter(r =>
+        r.placementText.toLowerCase().includes(q) ||
+        r.angle.toLowerCase().includes(q) ||
+        r.tone.toLowerCase().includes(q) ||
+        r.issuer.toLowerCase().includes(q)
+      );
+    }
+    if (pubFilter) out = out.filter(r => r.publisher === pubFilter);
+    if (issuerFilter) out = out.filter(r => r.issuer === issuerFilter);
+    if (toneFilter !== 'All') out = out.filter(r => r.tone.toLowerCase().includes(toneFilter.toLowerCase()));
+    if (perfFilter === 'converting') out = out.filter(r => r.roas > 1.0);
+    if (perfFilter === 'underperforming') out = out.filter(r => r.roas < 0.5);
+
+    return [...out].sort((a, b) => {
+      if (sortBy === 'roas-desc') return b.roas - a.roas;
+      const da = new Date(a.date).getTime(), db = new Date(b.date).getTime();
+      return sortBy === 'date-newest' ? db - da : da - db;
+    });
+  }, [rows, search, pubFilter, issuerFilter, toneFilter, perfFilter, sortBy]);
+
+  const hasFilters = search || pubFilter || issuerFilter || toneFilter !== 'All' || perfFilter !== 'all';
+
+  function clearAll() {
+    setSearch(''); setPubFilter(''); setIssuerFilter('');
+    setToneFilter('All'); setPerfFilter('all'); setPage(1);
+  }
+
+  // Reset page when filters change
+  useEffect(() => { setPage(1); }, [search, pubFilter, issuerFilter, toneFilter, perfFilter, sortBy]);
+
+  const shown = filtered.slice(0, page * PAGE_SIZE);
+
+  function toggleExpand(key: string) {
+    setExpanded(prev => {
+      const next = new Set(prev);
+      next.has(key) ? next.delete(key) : next.add(key);
+      return next;
+    });
+  }
+
+  if (loading) {
+    return (
+      <div className="space-y-4">
+        <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-4 animate-pulse">
+          <div className="flex gap-3 flex-wrap">
+            <div className="h-9 flex-1 min-w-[200px] bg-zinc-800 rounded-lg" />
+            <div className="h-9 w-36 bg-zinc-800 rounded-lg" />
+            <div className="h-9 w-36 bg-zinc-800 rounded-lg" />
+            <div className="h-9 w-48 bg-zinc-800 rounded-lg" />
+          </div>
+        </div>
+        <RepoSkeleton />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+
+      {/* Search + filters */}
+      <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-5 py-4 space-y-3">
+        <div className="flex gap-3 flex-wrap">
+          {/* Search */}
+          <div className="relative flex-1 min-w-[220px]">
+            <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-500 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+            <input
+              type="text"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Search placement text, angle, tone…"
+              className="w-full bg-zinc-800 border border-zinc-700 rounded-lg pl-8 pr-7 py-2 text-sm text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-cyan-500"
+            />
+            {search && (
+              <button onClick={() => setSearch('')} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300">×</button>
+            )}
+          </div>
+
+          {/* Publisher */}
+          <select
+            value={pubFilter}
+            onChange={e => setPubFilter(e.target.value)}
+            className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-cyan-500 cursor-pointer"
+          >
+            <option value="">All Publishers</option>
+            {publishers.map(p => <option key={p} value={p}>{p}</option>)}
+          </select>
+
+          {/* Issuer */}
+          <select
+            value={issuerFilter}
+            onChange={e => setIssuerFilter(e.target.value)}
+            className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-cyan-500 cursor-pointer"
+          >
+            <option value="">All Issuers</option>
+            {issuers.map(i => <option key={i} value={i}>{i}</option>)}
+          </select>
+
+          {/* Sort */}
+          <select
+            value={sortBy}
+            onChange={e => setSortBy(e.target.value as RepoSort)}
+            className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-cyan-500 cursor-pointer"
+          >
+            <option value="roas-desc">Sort: ROAS High→Low</option>
+            <option value="date-newest">Sort: Date Newest</option>
+            <option value="date-oldest">Sort: Date Oldest</option>
+          </select>
+        </div>
+
+        {/* Tone chips + perf filter + counts */}
+        <div className="flex items-center gap-3 flex-wrap">
+          <div className="flex gap-1.5 flex-wrap">
+            {TONE_CHIPS.map(t => (
+              <button
+                key={t}
+                onClick={() => setToneFilter(t)}
+                className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
+                  toneFilter === t
+                    ? 'bg-cyan-900/60 border-cyan-600 text-cyan-300'
+                    : 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+
+          <div className="w-px h-5 bg-zinc-700 hidden sm:block" />
+
+          <div className="flex gap-1.5">
+            {([['all', 'All'], ['converting', 'Converting'], ['underperforming', 'Underperforming']] as const).map(([v, label]) => (
+              <button
+                key={v}
+                onClick={() => setPerfFilter(v)}
+                className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
+                  perfFilter === v
+                    ? v === 'converting'
+                      ? 'bg-emerald-900/60 border-emerald-600 text-emerald-300'
+                      : v === 'underperforming'
+                        ? 'bg-red-900/40 border-red-700 text-red-400'
+                        : 'bg-zinc-700 border-zinc-500 text-zinc-200'
+                    : 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="ml-auto flex items-center gap-3">
+            <span className="text-xs text-zinc-500">
+              Showing {Math.min(shown.length, filtered.length).toLocaleString()} of {filtered.length.toLocaleString()} placements
+            </span>
+            {hasFilters && (
+              <button onClick={clearAll} className="text-xs text-zinc-500 hover:text-zinc-300 bg-zinc-800 border border-zinc-700 px-2.5 py-1 rounded-lg transition-colors">
+                Clear all
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Results grid */}
+      {filtered.length === 0 ? (
+        <div className="flex items-center justify-center py-20">
+          <p className="text-sm text-zinc-600">No placements match your filters</p>
+        </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {shown.map((row, idx) => {
+              const key = `${row.pdfUrl}-${idx}`;
+              const isExpanded = expanded.has(key);
+              const text = row.placementText;
+              const truncated = text.length > 150 ? text.slice(0, 150) + '…' : text;
+
+              return (
+                <div
+                  key={key}
+                  className={`bg-zinc-900 border border-zinc-800 rounded-xl p-4 flex flex-col gap-2.5 ${leftBorderClass(row.roas)}`}
+                >
+                  {/* Top row */}
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span className="text-xs font-medium text-zinc-300">{row.publisher}</span>
+                      {row.date && <span className="text-xs text-zinc-600 ml-1.5">{row.date}</span>}
+                    </div>
+                    {row.issuer && (
+                      <span className="text-xs text-zinc-500 text-right shrink-0 max-w-[40%] truncate">{row.issuer}</span>
+                    )}
+                  </div>
+
+                  {/* Badges row */}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {row.angle && (
+                      <span className="text-[10px] px-2 py-0.5 bg-cyan-900/50 border border-cyan-800 text-cyan-300 rounded-full">{row.angle}</span>
+                    )}
+                    {row.tone && (
+                      <span className="text-[10px] px-2 py-0.5 bg-zinc-800 border border-zinc-700 text-zinc-400 rounded-full">{row.tone}</span>
+                    )}
+                    {row.roas > 0 && (
+                      <span className={`text-xs font-semibold ml-auto ${roasColorRepo(row.roas)}`}>
+                        {(row.roas * 100).toFixed(0)}% ROAS
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Placement text */}
+                  {text && (
+                    <div>
+                      <p className="text-xs text-zinc-400 leading-relaxed">
+                        {isExpanded ? text : truncated}
+                      </p>
+                      {text.length > 150 && (
+                        <button
+                          onClick={() => toggleExpand(key)}
+                          className="text-[10px] text-cyan-500 hover:text-cyan-300 mt-0.5 transition-colors"
+                        >
+                          {isExpanded ? 'Show less' : 'Read more'}
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Footer */}
+                  {row.pdfUrl && (
+                    <a
+                      href={row.pdfUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[10px] text-zinc-600 hover:text-zinc-400 transition-colors self-start mt-auto"
+                    >
+                      View Original ↗
+                    </a>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {shown.length < filtered.length && (
+            <div className="flex justify-center pt-2">
+              <button
+                onClick={() => setPage(p => p + 1)}
+                className="text-sm text-zinc-400 hover:text-zinc-200 bg-zinc-900 border border-zinc-700 hover:border-zinc-500 px-5 py-2.5 rounded-lg transition-colors"
+              >
+                Load more ({filtered.length - shown.length} remaining)
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 // ── Main DISTab component ─────────────────────────────────────────────────────
 
 export default function DISTab({
@@ -2013,6 +2342,9 @@ export default function DISTab({
       {view === 'publisher-match' && (
         <PublisherMatchView rows={data?.rows ?? []} publishers={data?.publishers ?? []} ageMatchData={ageMatchData} />
       )}
+
+      {/* Content Repository view */}
+      {view === 'content-repo' && <ContentRepoView />}
 
       {/* Library view */}
       {view === 'library' && (

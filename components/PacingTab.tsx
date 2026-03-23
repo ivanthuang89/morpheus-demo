@@ -44,9 +44,15 @@ function fmtPct(n: number): string {
 }
 
 function deltaBg(pct: number): string {
-  if (pct >= 5) return 'bg-emerald-950 border border-emerald-700 text-emerald-400';
-  if (pct <= -5) return 'bg-red-950 border border-red-800 text-red-400';
-  return 'bg-amber-950 border border-amber-700 text-amber-400';
+  if (pct >= 5) return 'bg-emerald-950 border border-emerald-700';
+  if (pct <= -5) return 'bg-red-950 border border-red-800';
+  return 'bg-amber-950 border border-amber-700';
+}
+
+function deltaColor(pct: number): string {
+  if (pct >= 5) return '#22C55E';
+  if (pct <= -5) return '#EF4444';
+  return '#F59E0B';
 }
 
 function deltaLabel(pct: number): string {
@@ -393,22 +399,22 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
       {/* 3 Summary cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-5">
-          <p className="text-xs text-zinc-500 font-medium uppercase tracking-wide mb-3">Total Spend</p>
+          <p className="text-xs font-medium uppercase tracking-wide mb-3" style={{ color: '#8EACC8' }}>Total Spend</p>
           <p className="text-2xl font-bold text-white">{fmt2(actualSpend)}</p>
-          <p className="text-xs text-zinc-500 mt-1.5">Target: {fmt2(targetSpend)}</p>
-          <span className={`inline-block mt-2 text-xs font-semibold px-2 py-0.5 rounded-full ${deltaBg(spendPct)}`}>{deltaLabel(spendPct)}</span>
+          <p className="text-xs mt-1.5" style={{ color: '#8EACC8' }}>Target: {fmt2(targetSpend)}</p>
+          <span className={`inline-block mt-2 text-xs font-semibold px-2 py-0.5 rounded-full ${deltaBg(spendPct)}`} style={{ color: deltaColor(spendPct) }}>{deltaLabel(spendPct)}</span>
         </div>
         <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-5">
-          <p className="text-xs text-zinc-500 font-medium uppercase tracking-wide mb-3">Funded $</p>
+          <p className="text-xs font-medium uppercase tracking-wide mb-3" style={{ color: '#8EACC8' }}>Funded $</p>
           <p className="text-2xl font-bold text-white">{fmt2(actualFunded)}</p>
-          <p className="text-xs text-zinc-500 mt-1.5">Target: {fmt2(targetFunded)}</p>
-          <span className={`inline-block mt-2 text-xs font-semibold px-2 py-0.5 rounded-full ${deltaBg(funded$Pct)}`}>{deltaLabel(funded$Pct)}</span>
+          <p className="text-xs mt-1.5" style={{ color: '#8EACC8' }}>Target: {fmt2(targetFunded)}</p>
+          <span className={`inline-block mt-2 text-xs font-semibold px-2 py-0.5 rounded-full ${deltaBg(funded$Pct)}`} style={{ color: deltaColor(funded$Pct) }}>{deltaLabel(funded$Pct)}</span>
         </div>
         <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-5">
-          <p className="text-xs text-zinc-500 font-medium uppercase tracking-wide mb-3">Funded ROAS</p>
+          <p className="text-xs font-medium uppercase tracking-wide mb-3" style={{ color: '#8EACC8' }}>Funded ROAS</p>
           <p className="text-2xl font-bold text-white">{fmtPct(actualRoas)}</p>
-          <p className="text-xs text-zinc-500 mt-1.5">Target: {fmtPct(targetRoas)}</p>
-          <span className={`inline-block mt-2 text-xs font-semibold px-2 py-0.5 rounded-full ${deltaBg(roasPct)}`}>{deltaLabel(roasPct)}</span>
+          <p className="text-xs mt-1.5" style={{ color: '#8EACC8' }}>Target: {fmtPct(targetRoas)}</p>
+          <span className={`inline-block mt-2 text-xs font-semibold px-2 py-0.5 rounded-full ${deltaBg(roasPct)}`} style={{ color: deltaColor(roasPct) }}>{deltaLabel(roasPct)}</span>
         </div>
       </div>
 
@@ -503,12 +509,12 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                       /* Comms / Referral — simplified: Funded $ + Investors only */
                       <div className="grid grid-cols-2 gap-1.5">
                         <div>
-                          <p className="text-[10px] text-zinc-500 uppercase tracking-wide mb-0.5">Funded $</p>
-                          <p className="text-xs font-semibold text-cyan-300">{fmt2(ch.fundedDollars)}</p>
+                          <p className="text-[10px] uppercase tracking-wide mb-0.5" style={{ color: '#8EACC8' }}>Funded $</p>
+                          <p className="text-xs font-semibold text-white">{fmt2(ch.fundedDollars)}</p>
                         </div>
                         <div>
-                          <p className="text-[10px] text-zinc-500 uppercase tracking-wide mb-0.5">Funded Investors</p>
-                          <p className="text-xs font-semibold text-zinc-300">{fmtInt(ch.funded)}</p>
+                          <p className="text-[10px] uppercase tracking-wide mb-0.5" style={{ color: '#8EACC8' }}>Funded Investors</p>
+                          <p className="text-xs font-semibold text-white">{fmtInt(ch.funded)}</p>
                         </div>
                       </div>
                     ) : (
@@ -517,33 +523,33 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                         <div className="grid grid-cols-2 gap-1.5">
                           {/* Spend */}
                           <div>
-                            <p className="text-[10px] text-zinc-500 uppercase tracking-wide mb-0.5">Spend</p>
-                            <p className="text-xs font-semibold text-cyan-300">{fmt2(ch.spend)}</p>
+                            <p className="text-[10px] uppercase tracking-wide mb-0.5" style={{ color: '#8EACC8' }}>Spend</p>
+                            <p className="text-xs font-semibold text-white">{fmt2(ch.spend)}</p>
                             <div className="mt-1 h-1 w-full bg-zinc-800 rounded-full overflow-hidden">
                               <div className="h-full bg-cyan-600/50 rounded-full" style={{ width: `${Math.min(spendPctOfTotal, 100)}%` }} />
                             </div>
-                            <p className="text-[10px] text-zinc-600 mt-0.5">{spendPctOfTotal.toFixed(0)}% of total</p>
+                            <p className="text-[10px] mt-0.5" style={{ color: '#8EACC8' }}>{spendPctOfTotal.toFixed(0)}% of total</p>
                           </div>
 
                           {/* Funded ROAS */}
                           <div>
-                            <p className="text-[10px] text-zinc-500 uppercase tracking-wide mb-0.5">Funded ROAS</p>
-                            <p className={`text-xs font-semibold ${ch.roas >= 150 ? 'text-emerald-400' : ch.roas < 50 ? 'text-red-400' : 'text-amber-400'}`}>
+                            <p className="text-[10px] uppercase tracking-wide mb-0.5" style={{ color: '#8EACC8' }}>Funded ROAS</p>
+                            <p className="text-xs font-semibold" style={{ color: ch.roas >= 150 ? '#22C55E' : ch.roas < 50 ? '#EF4444' : '#F59E0B' }}>
                               {fmtPct(ch.roas)}
                             </p>
                           </div>
 
                           {/* Funded $ */}
                           <div>
-                            <p className="text-[10px] text-zinc-500 uppercase tracking-wide mb-0.5">Funded $</p>
-                            <p className="text-xs font-semibold text-cyan-300">{fmt2(ch.fundedDollars)}</p>
-                            {ch.funded > 0 && <p className="text-[10px] text-zinc-600 mt-0.5">{fmtInt(ch.funded)} inv</p>}
+                            <p className="text-[10px] uppercase tracking-wide mb-0.5" style={{ color: '#8EACC8' }}>Funded $</p>
+                            <p className="text-xs font-semibold text-white">{fmt2(ch.fundedDollars)}</p>
+                            {ch.funded > 0 && <p className="text-[10px] mt-0.5" style={{ color: '#8EACC8' }}>{fmtInt(ch.funded)} inv</p>}
                           </div>
 
                           {/* Cost per Funded */}
                           <div>
-                            <p className="text-[10px] text-zinc-500 uppercase tracking-wide mb-0.5">Cost per Funded</p>
-                            <p className="text-xs font-semibold text-zinc-300">{ch.cpFunded > 0 ? fmt2(ch.cpFunded) : '—'}</p>
+                            <p className="text-[10px] uppercase tracking-wide mb-0.5" style={{ color: '#8EACC8' }}>Cost per Funded</p>
+                            <p className="text-xs font-semibold text-white">{ch.cpFunded > 0 ? fmt2(ch.cpFunded) : '—'}</p>
                           </div>
                         </div>
 
@@ -551,12 +557,12 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                         {ch.pixelFundedDollars > 0 && (
                           <div className="mt-1.5 pt-1.5 border-t border-zinc-800 grid grid-cols-2 gap-1.5">
                             <div>
-                              <p className="text-[10px] text-zinc-500 uppercase tracking-wide mb-0.5">Funded $ (Pixel)</p>
-                              <p className="text-xs font-semibold text-cyan-300">{fmt2(ch.pixelFundedDollars)}</p>
+                              <p className="text-[10px] uppercase tracking-wide mb-0.5" style={{ color: '#8EACC8' }}>Funded $ (Pixel)</p>
+                              <p className="text-xs font-semibold text-white">{fmt2(ch.pixelFundedDollars)}</p>
                             </div>
                             <div>
-                              <p className="text-[10px] text-zinc-500 uppercase tracking-wide mb-0.5">ROAS (Pixel)</p>
-                              <p className={`text-xs font-semibold ${ch.pixelRoas > 200 ? 'text-emerald-400' : ch.pixelRoas < 50 ? 'text-red-400' : 'text-amber-400'}`}>
+                              <p className="text-[10px] uppercase tracking-wide mb-0.5" style={{ color: '#8EACC8' }}>ROAS (Pixel)</p>
+                              <p className="text-xs font-semibold" style={{ color: ch.pixelRoas > 200 ? '#22C55E' : ch.pixelRoas < 50 ? '#EF4444' : '#F59E0B' }}>
                                 {fmtPct(ch.pixelRoas)}
                               </p>
                             </div>

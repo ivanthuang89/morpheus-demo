@@ -139,12 +139,12 @@ interface DeltaPillProps { actual: number; target: number; }
 function DeltaPill({ actual, target }: DeltaPillProps) {
   if (target === 0) return null;
   const pct = ((actual - target) / target) * 100;
-  if (Math.abs(pct) < 0.5) return <span className="text-zinc-600 text-[10px]">—</span>;
-  const cls = pct >= 0
-    ? 'bg-emerald-950 border border-emerald-800 text-emerald-400'
-    : 'bg-red-950 border border-red-800 text-red-400';
+  if (Math.abs(pct) < 0.5) return <span className="text-[10px]" style={{ color: '#8EACC8' }}>—</span>;
+  const bg = pct >= 0 ? 'rgba(34,197,94,0.12)' : 'rgba(239,68,68,0.12)';
+  const border = pct >= 0 ? 'rgba(34,197,94,0.35)' : 'rgba(239,68,68,0.35)';
+  const color = pct >= 0 ? '#22C55E' : '#EF4444';
   return (
-    <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full ${cls}`}>
+    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full" style={{ backgroundColor: bg, border: `1px solid ${border}`, color }}>
       {pct >= 0 ? '+' : ''}{pct.toFixed(1)}%
     </span>
   );
@@ -153,14 +153,14 @@ function DeltaPill({ actual, target }: DeltaPillProps) {
 function CountdownBadge({ endDate }: { endDate: string }) {
   const days = getDaysRemaining(endDate);
   if (days === null) return null;
-  if (days < 0) return <span className="text-xs text-zinc-600">Ended</span>;
-  const cls = days <= 7 ? 'text-red-400' : days <= 14 ? 'text-amber-400' : 'text-cyan-400';
+  if (days < 0) return <span className="text-xs" style={{ color: '#8EACC8' }}>Ended</span>;
+  const color = days <= 7 ? '#EF4444' : days <= 14 ? '#F59E0B' : '#00B4D8';
   return (
-    <span className={`text-xs font-medium ${cls} flex items-center gap-1`}>
+    <span className="text-xs font-medium flex items-center gap-1 shrink-0" style={{ color }}>
       <svg className="w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
       </svg>
-      {days} day{days !== 1 ? 's' : ''} remaining
+      {days}d left
     </span>
   );
 }
@@ -168,9 +168,21 @@ function CountdownBadge({ endDate }: { endDate: string }) {
 function StatusBadge({ actual, target }: { actual: number; target: number }) {
   if (target === 0) return null;
   const pct = actual / target;
-  if (pct >= 0.9) return <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-emerald-950 border border-emerald-800 text-emerald-400">On Track</span>;
-  if (pct >= 0.7) return <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-amber-950 border border-amber-800 text-amber-400">At Risk</span>;
-  return <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-red-950 border border-red-800 text-red-400">Behind</span>;
+  if (pct >= 0.9) return (
+    <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full" style={{ backgroundColor: 'rgba(34,197,94,0.15)', border: '1px solid rgba(34,197,94,0.4)', color: '#22C55E' }}>
+      On Track
+    </span>
+  );
+  if (pct >= 0.7) return (
+    <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full" style={{ backgroundColor: 'rgba(245,158,11,0.15)', border: '1px solid rgba(245,158,11,0.4)', color: '#F59E0B' }}>
+      At Risk
+    </span>
+  );
+  return (
+    <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full" style={{ backgroundColor: 'rgba(239,68,68,0.15)', border: '1px solid rgba(239,68,68,0.4)', color: '#EF4444' }}>
+      Behind
+    </span>
+  );
 }
 
 function AccountCard({ card, onClick }: { card: AccountCardState; onClick: () => void }) {
@@ -208,11 +220,11 @@ function AccountCard({ card, onClick }: { card: AccountCardState; onClick: () =>
       <div className="grid grid-cols-2 gap-2.5 mb-4">
         {/* Spend */}
         <div className="bg-zinc-800/50 rounded-lg px-3 py-2.5">
-          <p className="text-[10px] text-zinc-500 mb-1 uppercase tracking-wide">Spend</p>
+          <p className="text-[10px] uppercase tracking-wide mb-1" style={{ color: '#8EACC8' }}>Spend</p>
           <p className="text-sm font-semibold text-white">{fmtC(actualSpend)}</p>
           {targetSpend > 0 && (
-            <div className="flex items-center gap-1.5 mt-1">
-              <span className="text-[10px] text-zinc-600">vs {fmtC(targetSpend)}</span>
+            <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+              <span className="text-[10px]" style={{ color: '#8EACC8' }}>Target: {fmtC(targetSpend)}</span>
               <DeltaPill actual={actualSpend} target={targetSpend} />
             </div>
           )}
@@ -220,11 +232,11 @@ function AccountCard({ card, onClick }: { card: AccountCardState; onClick: () =>
 
         {/* Funded $ */}
         <div className="bg-zinc-800/50 rounded-lg px-3 py-2.5">
-          <p className="text-[10px] text-zinc-500 mb-1 uppercase tracking-wide">Funded $</p>
-          <p className="text-sm font-semibold text-cyan-300">{fmtC(actualFunded)}</p>
+          <p className="text-[10px] uppercase tracking-wide mb-1" style={{ color: '#8EACC8' }}>Funded $</p>
+          <p className="text-sm font-semibold text-white">{fmtC(actualFunded)}</p>
           {targetFunded > 0 && (
-            <div className="flex items-center gap-1.5 mt-1">
-              <span className="text-[10px] text-zinc-600">vs {fmtC(targetFunded)}</span>
+            <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+              <span className="text-[10px]" style={{ color: '#8EACC8' }}>Target: {fmtC(targetFunded)}</span>
               <DeltaPill actual={actualFunded} target={targetFunded} />
             </div>
           )}
@@ -232,15 +244,15 @@ function AccountCard({ card, onClick }: { card: AccountCardState; onClick: () =>
 
         {/* Funded ROAS */}
         <div className="bg-zinc-800/50 rounded-lg px-3 py-2.5">
-          <p className="text-[10px] text-zinc-500 mb-1 uppercase tracking-wide">Funded ROAS</p>
-          <p className={`text-sm font-semibold ${actualRoas >= 150 ? 'text-emerald-400' : actualRoas < 50 ? 'text-red-400' : 'text-amber-400'}`}>
+          <p className="text-[10px] uppercase tracking-wide mb-1" style={{ color: '#8EACC8' }}>Funded ROAS</p>
+          <p className="text-sm font-semibold" style={{ color: actualSpend === 0 ? '#8EACC8' : actualRoas >= 150 ? '#22C55E' : actualRoas < 50 ? '#EF4444' : '#F59E0B' }}>
             {actualSpend > 0 ? fmtP(actualRoas) : '—'}
           </p>
         </div>
 
         {/* Funded Investors */}
         <div className="bg-zinc-800/50 rounded-lg px-3 py-2.5">
-          <p className="text-[10px] text-zinc-500 mb-1 uppercase tracking-wide">Funded Investors</p>
+          <p className="text-[10px] uppercase tracking-wide mb-1" style={{ color: '#8EACC8' }}>Funded Investors</p>
           <p className="text-sm font-semibold text-white">
             {actualFundedCount > 0 ? Math.round(actualFundedCount).toLocaleString('en-US') : '—'}
           </p>
@@ -326,16 +338,16 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
         {totals.loadedCount > 0 && (
           <div className="flex items-center gap-2 flex-wrap">
             <div className="bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-2 flex items-center gap-2">
-              <span className="text-[10px] text-zinc-500 uppercase tracking-wide">Total Spend</span>
+              <span className="text-[10px] uppercase tracking-wide" style={{ color: '#8EACC8' }}>Total Spend</span>
               <span className="text-sm font-semibold text-white">{fmtC(totals.totalSpend)}</span>
             </div>
             <div className="bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-2 flex items-center gap-2">
-              <span className="text-[10px] text-zinc-500 uppercase tracking-wide">Funded $</span>
-              <span className="text-sm font-semibold text-cyan-300">{fmtC(totals.totalFunded)}</span>
+              <span className="text-[10px] uppercase tracking-wide" style={{ color: '#8EACC8' }}>Funded $</span>
+              <span className="text-sm font-semibold text-white">{fmtC(totals.totalFunded)}</span>
             </div>
             <div className="bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-2 flex items-center gap-2">
-              <span className="text-[10px] text-zinc-500 uppercase tracking-wide">Funded ROAS</span>
-              <span className={`text-sm font-semibold ${totals.totalRoas >= 150 ? 'text-emerald-400' : totals.totalRoas < 50 && totals.totalSpend > 0 ? 'text-red-400' : 'text-amber-400'}`}>
+              <span className="text-[10px] uppercase tracking-wide" style={{ color: '#8EACC8' }}>Funded ROAS</span>
+              <span className="text-sm font-semibold" style={{ color: totals.totalSpend === 0 ? '#8EACC8' : totals.totalRoas >= 150 ? '#22C55E' : totals.totalRoas < 50 ? '#EF4444' : '#F59E0B' }}>
                 {totals.totalSpend > 0 ? fmtP(totals.totalRoas) : '—'}
               </span>
             </div>

@@ -367,6 +367,7 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
   const [showLogsDropdown, setShowLogsDropdown] = useState(false);
   const [viewingLog, setViewingLog] = useState<ChatLog | null>(null);
   const [followUps, setFollowUps] = useState<string[]>([]);
+  const [followUpsLoading, setFollowUpsLoading] = useState(false);
   // Report state — persists across agent switches
   const [report, setReport] = useState('');
   const [reportLoading, setReportLoading] = useState(false);
@@ -489,8 +490,10 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
   };
 
   const generateFollowUps = useCallback(async (lastResponse: string) => {
+    if (lastResponse.length < 50) return;
     if (followUpAbortRef.current) followUpAbortRef.current.abort();
     followUpAbortRef.current = new AbortController();
+    setFollowUpsLoading(true);
     try {
       console.log('[followups] generating...');
       const res = await fetch('/api/analyze', {
@@ -540,6 +543,8 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
       if (chips.length > 0) setFollowUps(chips);
     } catch (err) {
       if ((err as Error).name !== 'AbortError') console.log('[followups] error:', err);
+    } finally {
+      setFollowUpsLoading(false);
     }
   }, []);
 
@@ -554,6 +559,7 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
     setInput('');
     setError('');
     setFollowUps([]);
+    setFollowUpsLoading(false);
     setStreaming(true);
 
     setMessages(prev => [...prev, { role: 'assistant', content: '' }]);
@@ -634,6 +640,7 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
     setError('');
     setStreaming(false);
     setFollowUps([]);
+    setFollowUpsLoading(false);
     clearChat(data.accountId, activeAgentId);
     setShowLogsDropdown(false);
     if (resetToastTimer.current) clearTimeout(resetToastTimer.current);
@@ -899,17 +906,38 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
               </div>
             )}
 
-            {/* Follow-up suggestion chips */}
-            {followUps.length > 0 && !streaming && (
+            {/* Follow-up suggestion cards */}
+            {!streaming && followUpsLoading && (
+              <div className="flex flex-wrap gap-2 pt-1">
+                {[160, 200, 175].map((w, i) => (
+                  <div key={i} className="h-11 rounded-lg bg-zinc-800 animate-pulse" style={{ width: `${w}px`, borderLeft: '4px solid rgba(0,180,216,0.3)' }} />
+                ))}
+              </div>
+            )}
+            {!streaming && !followUpsLoading && followUps.length > 0 && (
               <div className="flex flex-wrap gap-2 pt-1">
                 {followUps.map((q, i) => (
                   <button
                     key={i}
                     onClick={() => sendMessage(q)}
-                    disabled={streaming}
-                    className="text-xs bg-zinc-800/80 hover:bg-zinc-700 border border-zinc-700 hover:border-cyan-700 text-zinc-400 hover:text-cyan-300 px-3 py-1.5 rounded-full transition-colors text-left"
+                    className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-lg text-left text-sm text-white transition-all group/card"
+                    style={{
+                      backgroundColor: '#1A2B3C',
+                      borderLeft: '4px solid #00B4D8',
+                      minWidth: '160px',
+                      maxWidth: '280px',
+                    }}
+                    onMouseEnter={e => {
+                      (e.currentTarget as HTMLElement).style.backgroundColor = '#223d54';
+                      (e.currentTarget as HTMLElement).style.boxShadow = '0 0 0 1px rgba(0,180,216,0.3)';
+                    }}
+                    onMouseLeave={e => {
+                      (e.currentTarget as HTMLElement).style.backgroundColor = '#1A2B3C';
+                      (e.currentTarget as HTMLElement).style.boxShadow = 'none';
+                    }}
                   >
-                    {q}
+                    <span className="leading-snug">{q}</span>
+                    <span className="text-cyan-400 shrink-0 opacity-60 group-hover/card:opacity-100 transition-opacity">→</span>
                   </button>
                 ))}
               </div>

@@ -15,12 +15,14 @@ import PacingTab from '@/components/PacingTab';
 import SnapshotTab, { type SnapshotSavedState } from '@/components/SnapshotTab';
 import PartnershipsTab from '@/components/PartnershipsTab';
 import DISTab, { type DISView } from '@/components/DISTab';
+import OverviewTab from '@/components/OverviewTab';
 
 type NavMode = 'morpheus' | 'dis';
-type Tab = 'pacing' | 'partnerships' | 'ivanbot';
+type Tab = 'overview' | 'pacing' | 'partnerships' | 'ivanbot';
 type PacingSubView = 'cross-channel' | 'meta-ads-tracker' | 'snapshot';
 
 const TABS: { id: Tab; label: string }[] = [
+  { id: 'overview',     label: 'Overview' },
   { id: 'pacing',       label: 'Pacing' },
   { id: 'partnerships', label: 'Partnerships' },
   { id: 'ivanbot',      label: 'Agents' },
@@ -185,7 +187,7 @@ export default function Home() {
   const [navMode, setNavMode] = useState<NavMode>('morpheus');
   const [disView, setDisView] = useState<DISView>('library');
   const [disInitialPublisher, setDisInitialPublisher] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<Tab>('pacing');
+  const [activeTab, setActiveTab] = useState<Tab>('overview');
   const [pacingSubView, setPacingSubView] = useState<PacingSubView>('cross-channel');
   const [appData, setAppData] = useState<AppData>({ current: [] });
   const [thresholds, setThresholds] = useState<ThresholdSettings>(DEFAULT_THRESHOLDS);
@@ -424,6 +426,20 @@ export default function Home() {
             onViewChange={setDisView}
             initialPublisher={disInitialPublisher}
             onInitialPublisherConsumed={() => setDisInitialPublisher(null)}
+          />
+        )}
+
+        {/* Overview tab */}
+        {navMode === 'morpheus' && activeTab === 'overview' && (
+          <OverviewTab
+            accounts={accounts}
+            dateRange={dateRange}
+            customStart={customStart}
+            customEnd={customEnd}
+            onNavigateToAccount={(accountId) => {
+              handleAccountChange(accountId);
+              setActiveTab('pacing');
+            }}
           />
         )}
 

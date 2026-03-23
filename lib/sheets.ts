@@ -101,7 +101,7 @@ function isSkippableDate(date: string): boolean {
 // Full Daily tab parser — expects the raw sheet starting from row 1 (A1:UV200).
 // Row 1 (index 0) = channel headers, Row 3 (index 2) = metric headers,
 // Row 4 (index 3) = all-time totals (skip), Row 5+ (index 4+) = daily data.
-function parseFullSheet(rawRows: string[][]): SheetRow[] {
+function parseFullSheet(rawRows: string[][], accountId = ''): SheetRow[] {
   if (rawRows.length < 5) return [];
 
   const channelRow = rawRows[0]; // row 1: channel group headers
@@ -110,6 +110,9 @@ function parseFullSheet(rawRows: string[][]): SheetRow[] {
   const dataRows   = rawRows.slice(4); // row 5+
 
   const colMap = buildColMap(channelRow, metricRow);
+
+  // Log totals section positions (fixed for Daily tab — actuals B–H, forecast I–O, snapshot Q–W)
+  console.log(`[sheets:daily] accountId="${accountId}" totals cols — actuals: B(1)–H(7), forecast/delta: I(8)–O(14), snapshot: Q(16)–W(22)`);
 
   // DIAGNOSTIC
   console.log(`[sheets] total raw rows returned: ${rawRows.length}`);
@@ -176,46 +179,89 @@ function parseFullSheet(rawRows: string[][]): SheetRow[] {
   return results;
 }
 
-// Simple parser for the Forecast (Daily) tab — reads A3:W, no channel breakdown needed.
-function parseRows(rawRows: string[][]): SheetRow[] {
+// Header-aware parser for the Forecast (Daily) tab.
+// Finds actuals and snapshot column positions by header name rather than fixed positions.
+// Handles "Snapshot - DATE" as the snapshot section separator.
+function parseRows(rawRows: string[][], accountId = ''): SheetRow[] {
+  if (rawRows.length < 2) return [];
+
+  // Scan first few rows to find the header row (one with 5+ recognisable metric names)
+  let headerIdx = -1;
+  let actualsMap: Partial<Record<keyof SheetMetrics, number>> = {};
+  let snapshotMap: Partial<Record<keyof SheetMetrics, number>> = {};
+
+  for (let i = 0; i < Math.min(rawRows.length, 4); i++) {
+    const row = rawRows[i];
+    const metricCount = row.filter(h => metricField(h ?? '') !== null).length;
+    if (metricCount < 5) continue;
+
+    headerIdx = i;
+
+    // Locate "Snapshot" or "Snapshot - <DATE>" label column to anchor the target section
+    let snapshotLabelCol = -1;
+    for (let j = 1; j < row.length; j++) {
+      if (/^snapshot/i.test(row[j]?.trim() ?? '')) { snapshotLabelCol = j; break; }
+    }
+
+    for (let j = 1; j < row.length; j++) {
+      const mf = metricField(row[j] ?? '');
+      if (!mf || mf === 'pixelFundedDollars') continue;
+      if (snapshotLabelCol >= 0) {
+        // Reliable path: use the Snapshot label as the boundary
+        if (j < snapshotLabelCol && !(mf in actualsMap))  actualsMap[mf]  = j;
+        if (j > snapshotLabelCol && !(mf in snapshotMap)) snapshotMap[mf] = j;
+      } else {
+        // Fallback: first occurrence = actuals, second = snapshot
+        if (!(mf in actualsMap))       actualsMap[mf]  = j;
+        else if (!(mf in snapshotMap)) snapshotMap[mf] = j;
+      }
+    }
+
+    console.log(`[sheets:forecast] accountId="${accountId}" headerRow=${i} snapshotLabelCol=${snapshotLabelCol}`);
+    console.log(`[sheets:forecast] accountId="${accountId}" actuals cols:`, JSON.stringify(actualsMap));
+    console.log(`[sheets:forecast] accountId="${accountId}" snapshot cols:`, JSON.stringify(snapshotMap));
+    break;
+  }
+
+  // Fall back to fixed positions if no header was detected
+  const useFixed = headerIdx < 0 || Object.keys(actualsMap).length < 4;
+  if (useFixed) {
+    console.log(`[sheets:forecast] accountId="${accountId}" no header detected — using fixed cols (actuals B–H, snapshot Q–W)`);
+  }
+
+  const build = (r: string[], map: Partial<Record<keyof SheetMetrics, number>>): SheetMetrics => {
+    const m = emptyMetrics();
+    for (const [k, col] of Object.entries(map) as [keyof SheetMetrics, number][]) {
+      if (col !== undefined) m[k] = parseNum(r[col]);
+    }
+    return m;
+  };
+
   const results: SheetRow[] = [];
-  for (const r of rawRows) {
+  const dataStart = headerIdx >= 0 ? headerIdx + 1 : 0;
+
+  for (let i = dataStart; i < rawRows.length; i++) {
+    const r = rawRows[i];
     const date = normalizeDate(r[0]?.trim() ?? '');
     if (!date || isSkippableDate(date)) continue;
-    results.push({
-      date,
-      actuals: {
-        spend:               parseNum(r[1]),
-        traffic:             parseNum(r[2]),
-        starts:              parseNum(r[3]),
-        tofu:                parseNum(r[4]),
-        tofuDollars:         parseNum(r[5]),
-        funded:              parseNum(r[6]),
-        fundedDollars:       parseNum(r[7]),
-        pixelFundedDollars:  0,
-      },
-      forecast: {
-        spend:               parseNum(r[8]),
-        traffic:             parseNum(r[9]),
-        starts:              parseNum(r[10]),
-        tofu:                parseNum(r[11]),
-        tofuDollars:         parseNum(r[12]),
-        funded:              parseNum(r[13]),
-        fundedDollars:       parseNum(r[14]),
-        pixelFundedDollars:  0,
-      },
-      snapshot: {
-        spend:               parseNum(r[16]),
-        traffic:             parseNum(r[17]),
-        starts:              parseNum(r[18]),
-        tofu:                parseNum(r[19]),
-        tofuDollars:         parseNum(r[20]),
-        funded:              parseNum(r[21]),
-        fundedDollars:       parseNum(r[22]),
-        pixelFundedDollars:  0,
-      },
-      channels: {},
-    });
+
+    if (useFixed) {
+      results.push({
+        date,
+        actuals:  { spend: parseNum(r[1]),  traffic: parseNum(r[2]),  starts: parseNum(r[3]),  tofu: parseNum(r[4]),  tofuDollars: parseNum(r[5]),  funded: parseNum(r[6]),  fundedDollars: parseNum(r[7]),  pixelFundedDollars: 0 },
+        forecast: { spend: parseNum(r[8]),  traffic: parseNum(r[9]),  starts: parseNum(r[10]), tofu: parseNum(r[11]), tofuDollars: parseNum(r[12]), funded: parseNum(r[13]), fundedDollars: parseNum(r[14]), pixelFundedDollars: 0 },
+        snapshot: { spend: parseNum(r[16]), traffic: parseNum(r[17]), starts: parseNum(r[18]), tofu: parseNum(r[19]), tofuDollars: parseNum(r[20]), funded: parseNum(r[21]), fundedDollars: parseNum(r[22]), pixelFundedDollars: 0 },
+        channels: {},
+      });
+    } else {
+      results.push({
+        date,
+        actuals:  build(r, actualsMap),
+        forecast: emptyMetrics(), // delta % not needed for pacing UI
+        snapshot: build(r, snapshotMap),
+        channels: {},
+      });
+    }
   }
   return results;
 }
@@ -367,13 +413,14 @@ export async function fetchSheetsData(sheetId: string): Promise<{ daily: SheetRo
     spreadsheetId: SHEET_ID,
     // Daily: full range from row 1 so we can read header rows dynamically
     // Forecast (Daily): only needs A3:W (forward-looking projections, no channel breakdown)
-    ranges: ['Daily!A1:UV200', 'Forecast (Daily)!A3:W'],
+    // Forecast (Daily) range extended to AM to handle sheets with extra columns before the snapshot section
+    ranges: ['Daily!A1:UV200', 'Forecast (Daily)!A3:AM'],
   });
 
   const [dailyRange, forecastRange] = res.data.valueRanges ?? [];
 
-  const daily    = parseFullSheet((dailyRange?.values   ?? []) as string[][]);
-  const forecast = parseRows((forecastRange?.values ?? []) as string[][]);
+  const daily    = parseFullSheet((dailyRange?.values   ?? []) as string[][], sheetId);
+  const forecast = parseRows((forecastRange?.values ?? []) as string[][], sheetId);
 
   const data = { daily, forecast };
   caches.set(sheetId, { data, ts: Date.now() });

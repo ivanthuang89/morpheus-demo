@@ -6,7 +6,7 @@ import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-export type DISView = 'library' | 'issuer-match' | 'publisher-match';
+export type DISView = 'library' | 'issuer-match' | 'publisher-match' | 'content-repo';
 
 type ConfidenceTier = 'Emerging' | 'Promising' | 'Reliable' | 'Proven';
 
@@ -504,131 +504,215 @@ function Sep() {
   return <span className="text-zinc-700 text-xs">·</span>;
 }
 
-// ── Placement Search ──────────────────────────────────────────────────────────
+// ── Content Repository ────────────────────────────────────────────────────────
 
-function PlacementSearch({ publisher }: { publisher: string }) {
-  const [caRows, setCaRows] = useState<ContentAnalysisRow[]>([]);
+const REPO_PAGE = 50;
+
+function roasRepoColor(roas: number) {
+  if (roas > 1.0) return 'text-emerald-400';
+  if (roas >= 0.5) return 'text-amber-400';
+  return 'text-red-400';
+}
+
+function ContentRepoView({ caStats }: { caStats: { placements: number; publishers: number; issuers: number; yearRange: string } | null }) {
+  const [allRows, setAllRows] = useState<ContentAnalysisRow[]>([]);
   const [loaded, setLoaded] = useState(false);
-  const [search, setSearch] = useState('');
-  const [expanded, setExpanded] = useState<Set<number>>(new Set());
+
+  const [pubFilter, setPubFilter] = useState('');
+  const [issuerFilter, setIssuerFilter] = useState('');
+  const [keyword, setKeyword] = useState('');
+  const [page, setPage] = useState(1);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     fetch('/api/content-analysis')
       .then(r => r.json())
-      .then(d => {
-        const pub = publisher.toLowerCase();
-        setCaRows((d.rows as ContentAnalysisRow[]).filter(r => r.publisher.toLowerCase() === pub));
-        setLoaded(true);
-      })
+      .then(d => { setAllRows(d.rows ?? []); setLoaded(true); })
       .catch(() => setLoaded(true));
-  }, [publisher]);
+  }, []);
 
-  const results = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) {
-      // Default: 5 most recent sends (sorted by date desc)
-      return [...caRows]
-        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-        .slice(0, 5);
-    }
-    return [...caRows]
-      .filter(r =>
-        r.placementText.toLowerCase().includes(q) ||
-        r.issuer.toLowerCase().includes(q) ||
-        r.angle.toLowerCase().includes(q) ||
-        r.tone.toLowerCase().includes(q)
-      )
-      .sort((a, b) => b.roas - a.roas);
-  }, [caRows, search]);
+  const publishers = useMemo(() => Array.from(new Set(allRows.map(r => r.publisher))).sort(), [allRows]);
+  const issuers = useMemo(() => Array.from(new Set(allRows.map(r => r.issuer).filter(Boolean))).sort(), [allRows]);
 
-  function toggleExpand(i: number) {
-    setExpanded(prev => { const n = new Set(prev); n.has(i) ? n.delete(i) : n.add(i); return n; });
+  const isFiltering = pubFilter || issuerFilter || keyword.trim();
+
+  const filtered = useMemo(() => {
+    const q = keyword.trim().toLowerCase();
+    let out = allRows;
+    if (pubFilter) out = out.filter(r => r.publisher === pubFilter);
+    if (issuerFilter) out = out.filter(r => r.issuer === issuerFilter);
+    if (q) out = out.filter(r =>
+      r.placementText.toLowerCase().includes(q) ||
+      r.angle.toLowerCase().includes(q) ||
+      r.issuer.toLowerCase().includes(q)
+    );
+    if (isFiltering) return [...out].sort((a, b) => b.roas - a.roas);
+    // Default: 20 most recent
+    return [...out].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+  }, [allRows, pubFilter, issuerFilter, keyword, isFiltering]);
+
+  // Reset page on filter change
+  useEffect(() => { setPage(1); }, [pubFilter, issuerFilter, keyword]);
+
+  const shown = filtered.slice(0, page * REPO_PAGE);
+
+  function toggleExpand(key: string) {
+    setExpanded(prev => { const n = new Set(prev); n.has(key) ? n.delete(key) : n.add(key); return n; });
   }
 
-  if (!loaded) return null;
-  if (caRows.length < 3) {
+  function clearFilters() { setPubFilter(''); setIssuerFilter(''); setKeyword(''); }
+
+  if (!loaded) {
     return (
-      <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-4">
-        <h4 className="text-sm font-semibold text-white mb-1.5">Placement Search</h4>
-        <p className="text-xs text-zinc-600">No placement history available.</p>
+      <div className="space-y-3">
+        {Array.from({ length: 6 }).map((_, i) => (
+          <div key={i} className="bg-zinc-900 border border-zinc-800 rounded-xl px-5 py-4 animate-pulse">
+            <div className="h-3 w-1/3 bg-zinc-800 rounded mb-2" />
+            <div className="h-4 w-2/3 bg-zinc-800 rounded mb-2" />
+            <div className="h-3 w-full bg-zinc-800 rounded" />
+          </div>
+        ))}
       </div>
     );
   }
 
-  const isSearching = search.trim().length > 0;
-
   return (
-    <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
-      <div className="px-4 py-3 border-b border-zinc-800">
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <h4 className="text-sm font-semibold text-white">Placement Search</h4>
-          <div className="relative flex-1 min-w-[200px] max-w-sm">
-            <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3 h-3 text-zinc-500 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+    <div className="space-y-4">
+
+      {/* Header */}
+      <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-5 py-4">
+        <div className="flex items-start justify-between gap-4 flex-wrap mb-3">
+          <div>
+            <h3 className="text-sm font-semibold text-white">Content Repository</h3>
+            {caStats && (
+              <p className="text-xs text-zinc-500 mt-0.5">
+                <span className="text-cyan-400 font-semibold">{caStats.placements.toLocaleString()}</span> placements analyzed
+                <span className="mx-1.5 text-zinc-700">·</span>
+                <span className="text-cyan-400 font-semibold">{caStats.publishers}</span> publishers
+                <span className="mx-1.5 text-zinc-700">·</span>
+                <span className="text-cyan-400 font-semibold">{caStats.issuers}</span> issuers
+                {caStats.yearRange && <><span className="mx-1.5 text-zinc-700">·</span><span>{caStats.yearRange}</span></>}
+              </p>
+            )}
+          </div>
+          <span className="text-xs text-zinc-600">
+            Showing {Math.min(shown.length, filtered.length).toLocaleString()} of {filtered.length.toLocaleString()} placements
+            {isFiltering && (
+              <button onClick={clearFilters} className="ml-2 text-zinc-500 hover:text-zinc-300 underline underline-offset-2 transition-colors">Clear filters</button>
+            )}
+          </span>
+        </div>
+
+        {/* Filters */}
+        <div className="flex gap-3 flex-wrap">
+          <select
+            value={pubFilter}
+            onChange={e => setPubFilter(e.target.value)}
+            className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-cyan-500 cursor-pointer min-w-[160px]"
+          >
+            <option value="">All Publishers</option>
+            {publishers.map(p => <option key={p} value={p}>{p}</option>)}
+          </select>
+
+          <select
+            value={issuerFilter}
+            onChange={e => setIssuerFilter(e.target.value)}
+            className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-cyan-500 cursor-pointer min-w-[160px]"
+          >
+            <option value="">All Issuers</option>
+            {issuers.map(i => <option key={i} value={i}>{i}</option>)}
+          </select>
+
+          <div className="relative flex-1 min-w-[200px]">
+            <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-500 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
             </svg>
             <input
               type="text"
-              value={search}
-              onChange={e => { setSearch(e.target.value); setExpanded(new Set()); }}
+              value={keyword}
+              onChange={e => setKeyword(e.target.value)}
               placeholder="Search headlines, copy, angles…"
-              className="w-full bg-zinc-800 border border-zinc-700 rounded-lg pl-7 pr-6 py-1.5 text-xs text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-cyan-600"
+              className="w-full bg-zinc-800 border border-zinc-700 rounded-lg pl-8 pr-7 py-2 text-sm text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-cyan-500"
             />
-            {search && (
-              <button onClick={() => { setSearch(''); setExpanded(new Set()); }} className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 text-sm leading-none">×</button>
+            {keyword && (
+              <button onClick={() => setKeyword('')} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 transition-colors">×</button>
             )}
           </div>
         </div>
-        {isSearching && (
-          <p className="text-[11px] text-zinc-600 mt-1.5">
-            {results.length} placement{results.length !== 1 ? 's' : ''} found
-          </p>
-        )}
       </div>
 
-      <div className="divide-y divide-zinc-800/60">
-        {results.length === 0 ? (
-          <p className="px-4 py-6 text-xs text-zinc-600">No placements match your search.</p>
+      {/* Results */}
+      <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
+        {filtered.length === 0 ? (
+          <p className="px-5 py-10 text-sm text-zinc-600 text-center">No placements match your filters.</p>
         ) : (
-          results.map((row, i) => {
-            const isExp = expanded.has(i);
-            const text = row.placementText;
-            const truncated = text.length > 200 ? text.slice(0, 200) + '…' : text;
-            return (
-              <div key={i} className="px-4 py-3">
-                <div className="flex items-start justify-between gap-4">
-                  <div className="flex-1 min-w-0">
-                    <p className="text-xs font-semibold text-zinc-200 leading-snug">
-                      {row.angle || row.issuer || 'Placement'}
-                    </p>
-                    <p className="text-[11px] text-zinc-500 mt-0.5">
-                      {[row.issuer, row.date, row.roas > 0 ? `${Math.round(row.roas)}% ROAS` : null]
-                        .filter(Boolean).join(' · ')}
-                    </p>
-                    {text && (
-                      <div className="mt-1.5">
-                        <p className="text-xs text-zinc-400 leading-relaxed">{isExp ? text : truncated}</p>
-                        {text.length > 200 && (
-                          <button onClick={() => toggleExpand(i)} className="text-[11px] text-zinc-600 hover:text-zinc-400 mt-0.5 transition-colors">
-                            {isExp ? 'Show less' : 'Read more'}
-                          </button>
+          <>
+            <div className="divide-y divide-zinc-800/60">
+              {shown.map((row, i) => {
+                const key = `${row.pdfUrl}-${i}`;
+                const isExp = expanded.has(key);
+                const text = row.placementText;
+                const truncated = text.length > 200 ? text.slice(0, 200) + '…' : text;
+
+                return (
+                  <div
+                    key={key}
+                    className="px-5 py-3.5 cursor-pointer hover:bg-zinc-800/30 transition-colors"
+                    onClick={() => toggleExpand(key)}
+                  >
+                    <div className="flex items-start gap-4">
+                      <div className="flex-1 min-w-0">
+                        {/* Meta line */}
+                        <p className="text-[11px] text-zinc-500 mb-0.5">
+                          <span className="text-zinc-300 font-medium">{row.publisher}</span>
+                          {row.issuer && <><span className="mx-1.5 text-zinc-700">·</span><span>{row.issuer}</span></>}
+                          {row.date && <><span className="mx-1.5 text-zinc-700">·</span><span>{row.date}</span></>}
+                        </p>
+                        {/* Headline */}
+                        <p className="text-sm font-medium text-zinc-100 leading-snug">
+                          {row.angle || '—'}
+                        </p>
+                        {/* Placement text */}
+                        {text && (
+                          <div className="mt-1.5">
+                            <p className="text-xs text-zinc-400 leading-relaxed">{isExp ? text : truncated}</p>
+                            {isExp && row.pdfUrl && (
+                              <a
+                                href={row.pdfUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={e => e.stopPropagation()}
+                                className="inline-block mt-1.5 text-[11px] text-zinc-500 hover:text-zinc-300 transition-colors"
+                              >
+                                View PDF ↗
+                              </a>
+                            )}
+                          </div>
                         )}
                       </div>
-                    )}
+                      {/* ROAS */}
+                      {row.roas > 0 && (
+                        <span className={`text-sm font-semibold tabular-nums shrink-0 ${roasRepoColor(row.roas)}`}>
+                          {Math.round(row.roas * 100)}%
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  {row.pdfUrl && (
-                    <a
-                      href={row.pdfUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-[11px] text-zinc-600 hover:text-zinc-400 transition-colors shrink-0 mt-0.5"
-                    >
-                      View PDF ↗
-                    </a>
-                  )}
-                </div>
+                );
+              })}
+            </div>
+
+            {shown.length < filtered.length && (
+              <div className="px-5 py-3 border-t border-zinc-800">
+                <button
+                  onClick={e => { e.stopPropagation(); setPage(p => p + 1); }}
+                  className="text-xs text-zinc-500 hover:text-zinc-300 transition-colors"
+                >
+                  Load more — {filtered.length - shown.length} remaining
+                </button>
               </div>
-            );
-          })
+            )}
+          </>
         )}
       </div>
     </div>
@@ -871,8 +955,6 @@ function PublisherDetail({
         );
       })()}
 
-      {/* Placement Search */}
-      <PlacementSearch publisher={publisher} />
     </div>
   );
 }
@@ -1467,7 +1549,7 @@ function IssuerMatchView({
                 </div>
               );
             })}
-            <p className="text-[11px] text-zinc-600 px-1 pt-1">Recommendations based on 2024+ sends only. Use Publisher Intelligence for full historical data.</p>
+            <p className="text-[11px] text-zinc-600 px-1 pt-1">Recommendations based on 2024+ sends only. Use Newsletter Library for full historical data.</p>
           </div>
         )}
       </div>
@@ -1763,7 +1845,7 @@ function PublisherMatchView({
                 </div>
               </div>
             ))}
-            <p className="text-[11px] text-zinc-600 px-1 pt-1">Recommendations based on 2024+ sends only. Use Publisher Intelligence for full historical data.</p>
+            <p className="text-[11px] text-zinc-600 px-1 pt-1">Recommendations based on 2024+ sends only. Use Newsletter Library for full historical data.</p>
           </div>
         )}
       </div>
@@ -2018,7 +2100,7 @@ export default function DISTab({
               <span className="w-2 h-2 bg-amber-400 rounded-full"></span>
               DIS — Dynamic Inventory System
             </h2>
-            <p className="text-sm text-zinc-500 mt-0.5">Publisher Intelligence Library · {data?.rows.length.toLocaleString('en-US')} sends · {(() => {
+            <p className="text-sm text-zinc-500 mt-0.5">Newsletter Library · {data?.rows.length.toLocaleString('en-US')} sends · {(() => {
                 if (!data?.rows.length) return '2021–2024';
                 const years = data.rows.map(r => parseInt(r.year)).filter(y => !isNaN(y));
                 if (!years.length) return '2021–2024';
@@ -2056,6 +2138,9 @@ export default function DISTab({
       {view === 'publisher-match' && (
         <PublisherMatchView rows={data?.rows ?? []} publishers={data?.publishers ?? []} ageMatchData={ageMatchData} />
       )}
+
+      {/* Content Repository view */}
+      {view === 'content-repo' && <ContentRepoView caStats={caStats} />}
 
       {/* Library view */}
       {view === 'library' && (

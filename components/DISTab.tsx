@@ -688,10 +688,12 @@ function ContentRepoView({ caStats }: { caStats: { placements: number; publisher
                         )}
                       </div>
                       {/* ROAS */}
-                      {row.roas > 0 && (
+                      {row.roas > 0 ? (
                         <span className={`text-sm font-semibold tabular-nums shrink-0 ${roasRepoColor(row.roas)}`}>
                           {Math.round(row.roas)}%
                         </span>
+                      ) : (
+                        <span className="text-sm font-semibold tabular-nums shrink-0 text-zinc-600" title="No conversion data for this send.">—</span>
                       )}
                     </div>
                   </div>
@@ -1329,6 +1331,7 @@ function IssuerMatchView({
   const [results, setResults] = useState<ScoredIssuerResult[]>(initialState?.results ?? []);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [parseFailure, setParseFailure] = useState(false);
   const [stageMatchedCount, setStageMatchedCount] = useState<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const [chatPendingQ, setChatPendingQ] = useState<string | null>(null);
@@ -1391,7 +1394,7 @@ function IssuerMatchView({
         () => {},
       );
       console.log('[Issuer Match] raw API response:', acc);
-      const { data: parsed, error: parseError } = parseJSONArray<IssuerMatchResult>(acc);
+      const { data: parsed } = parseJSONArray<IssuerMatchResult>(acc);
       if (parsed && parsed.length > 0) {
         // Override AI's relevantSends with our computed stage-filtered counts,
         // and exclude any publisher with zero stage-filtered sends
@@ -1401,7 +1404,7 @@ function IssuerMatchView({
         setResults(scoreIssuerResults(enriched.slice(0, 10), issuerName, ageMatchData?.rankings ?? []));
         setStageMatchedCount(pubStageStats.size);
       } else {
-        setError(parseError ?? 'Could not parse recommendations. Try again.');
+        setParseFailure(true);
       }
     } catch (err) {
       if ((err as Error).name !== 'AbortError') setError('Request failed. Try again.');
@@ -1478,6 +1481,12 @@ function IssuerMatchView({
             </button>
           </div>
           {error && <p className="text-xs text-red-400 mt-3">{error}</p>}
+          {parseFailure && !loading && results.length === 0 && (
+            <div className="mt-4 rounded-lg border border-zinc-800 bg-zinc-800/40 px-4 py-5 text-center">
+              <p className="text-sm text-zinc-400">No {campaignStage} matches found for {issuerName || 'this issuer'}</p>
+              <p className="text-xs text-zinc-600 mt-1">Try a different campaign stage or check back as more 2024+ send data is added</p>
+            </div>
+          )}
         </div>
 
         <MethodologyPanel />
@@ -1604,6 +1613,7 @@ function PublisherMatchView({
   const [results, setResults] = useState<ScoredPublisherResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [parseFailure, setParseFailure] = useState(false);
   const [dowMeta, setDowMeta] = useState<{ selectedDay: string; usedDow: boolean; dowSends: number } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const [chatPendingQ, setChatPendingQ] = useState<string | null>(null);
@@ -1676,9 +1686,9 @@ function PublisherMatchView({
         () => {},
       );
       console.log('[Publisher Match] raw API response:', acc);
-      const { data: parsed, error: parseError } = parseJSONArray<PublisherMatchResult>(acc);
+      const { data: parsed } = parseJSONArray<PublisherMatchResult>(acc);
       if (parsed && parsed.length > 0) setResults(scorePublisherResults(parsed.slice(0, 5), matchPublisher, ageMatchData?.rankings ?? []));
-      else setError(parseError ?? 'Could not parse recommendations. Try again.');
+      else setParseFailure(true);
     } catch (err) {
       if ((err as Error).name !== 'AbortError') setError('Request failed. Try again.');
     } finally { setLoading(false); }
@@ -1763,6 +1773,12 @@ function PublisherMatchView({
             </button>
           </div>
           {error && <p className="text-xs text-red-400 mt-3">{error}</p>}
+          {parseFailure && !loading && results.length === 0 && (
+            <div className="mt-4 rounded-lg border border-zinc-800 bg-zinc-800/40 px-4 py-5 text-center">
+              <p className="text-sm text-zinc-400">No issuer matches found for {matchPublisher || 'this publisher'}</p>
+              <p className="text-xs text-zinc-600 mt-1">Try a different publisher or check back as more 2024+ send data is added</p>
+            </div>
+          )}
         </div>
 
         <MethodologyPanel />

@@ -586,9 +586,9 @@ function ContentRepoView({ caStats }: { caStats: { placements: number; publisher
   return (
     <div className="space-y-4">
 
-      {/* Header */}
+      {/* Header — title + stats (non-sticky) */}
       <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-5 py-4">
-        <div className="flex items-start justify-between gap-4 flex-wrap mb-3">
+        <div className="flex items-start justify-between gap-4 flex-wrap">
           <div>
             <h3 className="text-sm font-semibold text-white">Content Repository</h3>
             {caStats && (
@@ -609,8 +609,10 @@ function ContentRepoView({ caStats }: { caStats: { placements: number; publisher
             )}
           </span>
         </div>
+      </div>
 
-        {/* Filters */}
+      {/* Filters — sticky below nav */}
+      <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-5 py-4 sticky top-14 z-20 shadow-[0_4px_16px_rgba(0,0,0,0.5)]">
         <div className="flex gap-3 flex-wrap">
           <SearchableSelect
             options={publishers}
@@ -626,7 +628,6 @@ function ContentRepoView({ caStats }: { caStats: { placements: number; publisher
             placeholder="Search issuers…"
             className="min-w-[180px] flex-1"
           />
-
           <div className="relative flex-1 min-w-[200px]">
             <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-500 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
@@ -2259,8 +2260,8 @@ export default function DISTab({
       {/* Library view */}
       {view === 'library' && (
         <>
-          {/* Filters */}
-          <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-5 py-4">
+          {/* Filters — sticky below nav */}
+          <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-5 py-4 sticky top-14 z-20 shadow-[0_4px_16px_rgba(0,0,0,0.5)]">
             <div className="flex gap-3 flex-wrap">
               <SearchableSelect
                 options={data?.publishers ?? []}

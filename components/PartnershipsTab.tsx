@@ -93,7 +93,7 @@ function SkeletonCard() {
 // Per-session cache keyed by date range + headlines
 const insightsCache: Record<string, string> = {};
 
-const DEFAULT_COL_WIDTHS: Record<string, number> = { date: 96, publisher: 144, placement: 144, headline: 192, spend: 96, funded: 96, roas: 80, preview: 64 };
+const DEFAULT_COL_WIDTHS: Record<string, number> = { date: 96, publisher: 144, placement: 144, headline: 192, spend: 96, funded: 96, roas: 80 };
 
 export default function PartnershipsTab({ dateRange = 'last_30d', customStart = '', customEnd = '', accountId = '' }: PartnershipsTabProps) {
   const [allRows, setAllRows]   = useState<PartnershipRow[]>([]);
@@ -675,15 +675,18 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
                     ROAS {logSortArrow('roas')}
                     <div onMouseDown={e => { e.stopPropagation(); startResize('roas', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-cyan-500/30 z-10" />
                   </th>
-                  <th style={{ width: colWidths.preview }} className="text-center px-3 py-2.5 select-none">Preview</th>
+                  <th style={{ width: 32 }} className="px-2 py-2.5" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800">
                 {searchFiltered.map((row, i) => {
                   const isStrong = row.roas >= 100;
-                  const borderCls = isStrong ? 'border-l-2 border-l-emerald-600' : row.spend > 500 && row.roas < 50 ? 'border-l-2 border-l-red-700' : '';
                   return (
-                    <tr key={i} className={`hover:bg-zinc-800/40 transition-colors align-top ${borderCls}`}>
+                    <tr
+                      key={i}
+                      className={`hover:bg-zinc-800/40 transition-colors align-top group ${row.previewUrl ? 'cursor-pointer' : ''}`}
+                      onClick={() => { if (row.previewUrl) window.open(row.previewUrl, '_blank', 'noopener,noreferrer'); }}
+                    >
                       <td className="px-4 py-3 text-zinc-400 whitespace-nowrap overflow-hidden text-ellipsis">{row.date}</td>
                       <td className="px-3 py-3 text-zinc-200 font-medium overflow-hidden">
                         <div className="truncate"><Highlight text={row.publisher} query={logSearch} /></div>
@@ -699,13 +702,14 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
                       <td className={`px-3 py-3 text-right font-mono font-semibold ${isStrong ? 'text-emerald-400' : 'text-red-400'}`}>
                         {fmtP(row.roas)}
                       </td>
-                      <td className="px-3 py-3 text-center">
-                        {row.previewUrl ? (
-                          <a href={row.previewUrl} target="_blank" rel="noopener noreferrer"
-                            className="text-xs px-2 py-1 bg-zinc-700 hover:bg-zinc-600 text-zinc-300 rounded transition-colors">
-                            View
-                          </a>
-                        ) : <span className="text-zinc-700">—</span>}
+                      <td className="px-2 py-3 text-right">
+                        {row.previewUrl && (
+                          <svg className="w-3.5 h-3.5 text-zinc-500 opacity-0 group-hover:opacity-100 transition-opacity ml-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                            <polyline points="15 3 21 3 21 9" />
+                            <line x1="10" y1="14" x2="21" y2="3" />
+                          </svg>
+                        )}
                       </td>
                     </tr>
                   );

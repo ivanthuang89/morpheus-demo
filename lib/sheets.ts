@@ -58,22 +58,33 @@ function metricField(raw: string): keyof SheetMetrics | null {
   return null;
 }
 
-// Build column → {channel, metric} map from the two header rows.
+// Build column → {channel, metric} map from the header rows.
 // Fill-forward channel names (merged cells appear once, then blank).
+// Row 2 (secondaryRow) is checked when row 1 is blank — this catches channels like
+// "Partnerships" that only have a name in row 2, preventing them from being
+// absorbed into the preceding channel group via fill-forward.
 // For each channel, take only the first occurrence of each metric (= actuals cols).
 function buildColMap(
   channelRow: string[],
+  secondaryRow: string[],
   metricRow: string[],
 ): Record<number, { channel: string; metric: keyof SheetMetrics }> {
   const map: Record<number, { channel: string; metric: keyof SheetMetrics }> = {};
-  const len = Math.max(channelRow.length, metricRow.length);
+  const len = Math.max(channelRow.length, secondaryRow.length, metricRow.length);
 
-  // Fill-forward channel names
+  // Fill-forward channel names from row 1.
+  // When row 1 is blank but row 2 has a value, use row 2 — this breaks the
+  // fill-forward so the new channel doesn't inherit the previous group's name.
   const channels: string[] = [];
   let current = '';
   for (let i = 0; i < len; i++) {
-    const ch = channelRow[i]?.trim() ?? '';
-    if (ch) current = ch;
+    const ch1 = channelRow[i]?.trim() ?? '';
+    const ch2 = secondaryRow[i]?.trim() ?? '';
+    if (ch1) {
+      current = ch1;
+    } else if (ch2) {
+      current = ch2; // row 2 signals a new channel group — break fill-forward
+    }
     channels[i] = current;
   }
 
@@ -112,14 +123,16 @@ function isSkippableDate(date: string): boolean {
 function parseFullSheet(rawRows: string[][], accountId = ''): SheetRow[] {
   if (rawRows.length < 5) return [];
 
-  const channelRow = rawRows[0]; // row 1: channel group headers (fill-forward for merged cells)
-  const metricRow  = rawRows[2]; // row 3: metric sub-column headers (Spend, Traffic, …)
-  // rawRows[1] = row 2 = secondary header / blank
+  const channelRow    = rawRows[0]; // row 1: channel group headers (fill-forward for merged cells)
+  const secondaryRow  = rawRows[1]; // row 2: secondary channel names (e.g. "Partnerships" only in row 2)
+  const metricRow     = rawRows[2]; // row 3: metric sub-column headers (Spend, Traffic, …)
   // rawRows[3] = row 4 = all-time totals row — explicitly excluded by slice(4)
-  const dataRows   = rawRows.slice(4); // row 5+: daily data
+  const dataRows      = rawRows.slice(4); // row 5+: daily data
 
-  // Build column → {channel, metric} map entirely from header rows
-  const colMap = buildColMap(channelRow, metricRow);
+  // Build column → {channel, metric} map from header rows
+  // secondaryRow is checked when row 1 is blank so channels like "Partnerships"
+  // that only appear in row 2 don't get absorbed into the preceding group
+  const colMap = buildColMap(channelRow, secondaryRow, metricRow);
 
   const results: SheetRow[] = [];
   // Accumulate per-channel spend across all rows so we can log active channels once

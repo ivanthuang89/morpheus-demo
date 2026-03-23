@@ -134,14 +134,28 @@ function parseFullSheet(rawRows: string[][], accountId = ''): SheetRow[] {
   // that only appear in row 2 don't get absorbed into the preceding group
   const colMap = buildColMap(channelRow, secondaryRow, metricRow);
 
+  // Diagnostic: log the first 20 columns of each header row and the resulting colMap
+  console.error(`[sheets:daily:headers] accountId="${accountId}" row1 cols 0-19: ${JSON.stringify(channelRow.slice(0, 20))}`);
+  console.error(`[sheets:daily:headers] accountId="${accountId}" row2 cols 0-19: ${JSON.stringify(secondaryRow.slice(0, 20))}`);
+  console.error(`[sheets:daily:headers] accountId="${accountId}" row3(metrics) cols 0-19: ${JSON.stringify(metricRow.slice(0, 20))}`);
+  const colMapPreview = Object.entries(colMap).filter(([c]) => Number(c) < 20).map(([c, v]) => `col${c}=${v.channel}/${v.metric}`).join(', ');
+  console.error(`[sheets:daily:headers] accountId="${accountId}" colMap cols 0-19: ${colMapPreview}`);
+
   const results: SheetRow[] = [];
   // Accumulate per-channel spend across all rows so we can log active channels once
   const channelSpendTotals: Record<string, number> = {};
   let skippedCount = 0;
+  let firstRowLogged = false;
 
   for (const r of dataRows) {
     const date = normalizeDate(r[0]?.trim() ?? '');
     if (isSkippableDate(date)) { skippedCount++; continue; }
+
+    // Diagnostic: log raw columns B–E (indices 1–4) for the first data row
+    if (!firstRowLogged) {
+      firstRowLogged = true;
+      console.error(`[sheets:daily:firstrow] accountId="${accountId}" date="${date}" colB(1)="${r[1]}" colC(2)="${r[2]}" colD(3)="${r[3]}" colE(4)="${r[4]}" colF(5)="${r[5]}" colG(6)="${r[6]}" colH(7)="${r[7]}"`);
+    }
 
     // Dynamic channel breakdown — derived purely from colMap (no hardcoded names)
     const channels: Record<string, SheetMetrics> = {};

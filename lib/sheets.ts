@@ -95,7 +95,13 @@ function buildColMap(
 }
 
 function isSkippableDate(date: string): boolean {
-  return /total/i.test(date) || (/^[a-z]/i.test(date.charAt(0)) && !/^\d/.test(date));
+  if (!date) return true;
+  // Must contain "total", "sum", or start with a non-digit letter
+  if (/\b(total|totals|sum)\b/i.test(date)) return true;
+  if (/^[a-z]/i.test(date.charAt(0)) && !/^\d/.test(date)) return true;
+  // Must be a valid date: M/D/YY or M/D/YYYY (after normalizeDate has run)
+  if (!/^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(date)) return true;
+  return false;
 }
 
 // Full Daily tab parser — expects the raw sheet starting from row 1 (A1:UV200).
@@ -118,10 +124,11 @@ function parseFullSheet(rawRows: string[][], accountId = ''): SheetRow[] {
   const results: SheetRow[] = [];
   // Accumulate per-channel spend across all rows so we can log active channels once
   const channelSpendTotals: Record<string, number> = {};
+  let skippedCount = 0;
 
   for (const r of dataRows) {
     const date = normalizeDate(r[0]?.trim() ?? '');
-    if (!date || isSkippableDate(date)) continue;
+    if (isSkippableDate(date)) { skippedCount++; continue; }
 
     // Dynamic channel breakdown — derived purely from colMap (no hardcoded names)
     const channels: Record<string, SheetMetrics> = {};
@@ -173,6 +180,8 @@ function parseFullSheet(rawRows: string[][], accountId = ''): SheetRow[] {
       channels,
     });
   }
+
+  console.log(`[sheets:daily] accountId="${accountId}" skipped ${skippedCount} non-date rows (totals/headers)`);
 
   // Log active channels (spend > 0 across all parsed rows)
   const activeChannels = Object.entries(channelSpendTotals)

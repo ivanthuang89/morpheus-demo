@@ -114,11 +114,9 @@ export default function ClientHub({ data, accounts = AD_ACCOUNTS }: ClientHubPro
           <div>
             <h2 className="text-lg font-semibold text-white flex items-center gap-2">
               <span className="w-2 h-2 bg-amber-400 rounded-full"></span>
-              Settings
+              Client Hub
             </h2>
-            <p className="text-sm text-zinc-500 mt-0.5">
-              Upload strategy briefs, creative decks, and brand docs. Their content is injected as context into every AI analysis for this account.
-            </p>
+            <p className="text-xs text-zinc-500 mt-0.5">Account settings and document management</p>
           </div>
         </div>
 

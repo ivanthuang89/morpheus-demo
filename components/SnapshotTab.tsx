@@ -282,10 +282,11 @@ export default function SnapshotTab({ sheetsData, stateRef }: SnapshotTabProps) 
 
       {/* ── Controls ── */}
       <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-5">
-        <h2 className="text-base font-semibold text-white mb-4 flex items-center gap-2">
+        <h2 className="text-base font-semibold text-white flex items-center gap-2">
           <span className="w-2 h-2 bg-cyan-400 rounded-full" />
           Snapshot Comparison
         </h2>
+        <p className="text-xs text-zinc-500 mt-0.5 mb-4">Compare performance across two time periods</p>
 
         {/* Mode selector */}
         <div className="flex items-center gap-1 bg-zinc-800 rounded-lg p-1 w-fit mb-3">

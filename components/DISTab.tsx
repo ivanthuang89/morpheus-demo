@@ -2138,6 +2138,12 @@ export default function DISTab({
                 if (!years.length) return '2021–2024';
                 return `${Math.min(...years)}–${Math.max(...years)}`;
               })()}</p>
+            <p className="text-xs text-zinc-600 mt-0.5">
+              {view === 'library' && 'Research publishers before you buy'}
+              {view === 'issuer-match' && 'Find the best publishers for a new issuer'}
+              {view === 'publisher-match' && 'Find the best issuers for an available placement'}
+              {view === 'content-repo' && 'Search 2,400+ placements by keyword, publisher, or issuer'}
+            </p>
           </div>
           <span className="text-xs text-zinc-600 bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1.5">
             Historical data only · Airtable integration pending

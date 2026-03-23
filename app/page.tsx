@@ -290,44 +290,6 @@ export default function Home() {
     if (customStart && v) setFetchKey(k => k + 1);
   };
 
-  const dealHealthScore = useMemo(() => {
-    if (!sheetsData) return null;
-    const parseD = (s: string) => {
-      const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2})$/);
-      return m ? new Date(2000 + parseInt(m[3]), parseInt(m[1]) - 1, parseInt(m[2])) : null;
-    };
-    const today = new Date(); today.setHours(23, 59, 59, 999);
-    let rows: typeof sheetsData.forecast;
-    if (dateRange === 'custom' && customStart && customEnd) {
-      const s = new Date(customStart + 'T00:00:00'), e = new Date(customEnd + 'T23:59:59');
-      rows = sheetsData.forecast.filter(r => { const d = parseD(r.date); return d && d >= s && d <= e; });
-    } else if (dateRange === 'mtd') {
-      const first = new Date(today.getFullYear(), today.getMonth(), 1);
-      rows = sheetsData.forecast.filter(r => { const d = parseD(r.date); return d && d >= first && d <= today; });
-    } else if (dateRange === 'ytd') {
-      const first = new Date(today.getFullYear(), 0, 1);
-      rows = sheetsData.forecast.filter(r => { const d = parseD(r.date); return d && d >= first && d <= today; });
-    } else {
-      const days = dateRange === 'last_7d' ? 7 : dateRange === 'last_14d' ? 14 : 30;
-      const cutoff = new Date(today); cutoff.setDate(today.getDate() - days);
-      rows = sheetsData.forecast.filter(r => { const d = parseD(r.date); return d && d >= cutoff && d <= today; });
-    }
-    const active = rows.filter(r => r.actuals.spend > 0 || r.snapshot.spend > 0);
-    if (active.length === 0) return null;
-    let actualSpend = 0, targetSpend = 0, actualFunded = 0, targetFunded = 0;
-    for (const r of active) {
-      actualSpend += r.actuals.spend; actualFunded += r.actuals.fundedDollars;
-      targetSpend += r.snapshot.spend; targetFunded += r.snapshot.fundedDollars;
-    }
-    if (targetFunded === 0) return null;
-    const actualRoas = actualSpend > 0 ? (actualFunded / actualSpend) * 100 : 0;
-    const fundedScore = Math.min(50, (actualFunded / targetFunded) * 50);
-    const roasScore = Math.min(30, (actualRoas / 200) * 30);
-    const spendDiff = targetSpend > 0 ? Math.abs((actualSpend - targetSpend) / targetSpend) * 100 : 100;
-    const spendScore = spendDiff <= 10 ? 20 : spendDiff <= 25 ? 10 : 0;
-    const score = Math.min(100, Math.round(fundedScore + roasScore + spendScore));
-    return { score, fundedScore, roasScore, spendScore, actualFunded, targetFunded, actualRoas, actualSpend, targetSpend, spendDiff };
-  }, [sheetsData, dateRange, customStart, customEnd]);
 
   return (
     <div className="min-h-screen bg-zinc-950">
@@ -442,57 +404,6 @@ export default function Home() {
                       Loading…
                     </span>
                   )}
-                  {!metaLoading && appData.current.length > 0 && (
-                    <span className="hidden sm:flex text-xs text-zinc-600">{appData.current.length} ad sets</span>
-                  )}
-
-                  {/* Deal Health Score */}
-                  {dealHealthScore !== null && (
-                    <div className="relative group hidden sm:flex">
-                      <span className={`flex items-center gap-1 text-xs font-medium border rounded-lg px-2 py-1 cursor-default ${
-                        dealHealthScore.score >= 80 ? 'text-green-300 bg-green-950/50 border-green-700' :
-                        dealHealthScore.score >= 50 ? 'text-amber-300 bg-amber-950/50 border-amber-700' :
-                        'text-red-300 bg-red-950/50 border-red-700'
-                      }`}>
-                        Health: {dealHealthScore.score}
-                      </span>
-                      <div className="absolute right-0 top-full mt-2 z-50 invisible group-hover:visible opacity-0 group-hover:opacity-100 transition-opacity duration-150 bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl p-3 min-w-[260px] text-xs pointer-events-none">
-                        <div className="text-zinc-200 font-semibold mb-2.5">Deal Health Score: {dealHealthScore.score}/100</div>
-                        <div className="space-y-2">
-                          <div>
-                            <div className="flex justify-between items-center">
-                              <span className="text-zinc-400">Funded $ vs Target</span>
-                              <span className="text-cyan-300 font-medium">{Math.round(dealHealthScore.fundedScore)}/50</span>
-                            </div>
-                            <div className="text-zinc-500 text-[10px] mt-0.5">${Math.round(dealHealthScore.actualFunded / 1000)}k of ${Math.round(dealHealthScore.targetFunded / 1000)}k target</div>
-                          </div>
-                          <div>
-                            <div className="flex justify-between items-center">
-                              <span className="text-zinc-400">Funded ROAS vs Benchmark</span>
-                              <span className="text-cyan-300 font-medium">{Math.round(dealHealthScore.roasScore)}/30</span>
-                            </div>
-                            <div className="text-zinc-500 text-[10px] mt-0.5">{Math.round(dealHealthScore.actualRoas)}% vs 200% benchmark</div>
-                          </div>
-                          <div>
-                            <div className="flex justify-between items-center">
-                              <span className="text-zinc-400">Spend Efficiency</span>
-                              <span className="text-cyan-300 font-medium">{dealHealthScore.spendScore}/20</span>
-                            </div>
-                            <div className="text-zinc-500 text-[10px] mt-0.5">
-                              {dealHealthScore.spendDiff <= 25
-                                ? `within ${Math.round(dealHealthScore.spendDiff)}% of target`
-                                : `${Math.round(dealHealthScore.spendDiff)}% from target`}
-                            </div>
-                          </div>
-                          <div className="border-t border-zinc-700 pt-2 flex justify-between items-center">
-                            <span className="text-zinc-300 font-medium">Total</span>
-                            <span className="text-zinc-100 font-semibold">{dealHealthScore.score}/100</span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
                   {/* Key date countdown */}
                   <KeyDateCountdown accountId={selectedAccountId} />
 
@@ -548,6 +459,11 @@ export default function Home() {
                 Snapshot
               </button>
             </div>
+            <p className="text-xs text-zinc-500 -mt-3 mb-5 px-1">
+              {pacingSubView === 'cross-channel' && 'Cross-channel performance vs target'}
+              {pacingSubView === 'meta-ads-tracker' && 'Ad set performance across all Meta campaigns'}
+              {pacingSubView === 'snapshot' && 'Compare performance across two time periods'}
+            </p>
             {pacingSubView === 'cross-channel' && (
               <PacingTab
                 dateRange={dateRange}

@@ -423,6 +423,12 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
   return (
     <div className="space-y-6">
 
+      {/* Header */}
+      <div>
+        <h2 className="text-lg font-semibold text-white">Partnerships</h2>
+        <p className="text-xs text-zinc-500 mt-0.5">Newsletter send performance and trends</p>
+      </div>
+
       {/* Summary cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         {[

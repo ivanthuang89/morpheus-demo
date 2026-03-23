@@ -163,6 +163,10 @@ function parseFullSheet(rawRows: string[][], accountId = ''): SheetRow[] {
       const col = Number(colStr);
       if (!channels[channel]) channels[channel] = emptyMetrics();
       channels[channel][metric] = parseNum(r[col]);
+      // Diagnostic: log every write to Prospecting spend so we can see which column(s) contribute
+      if (channel === 'Prospecting' && metric === 'spend') {
+        console.error(`[sheets:daily:prospecting] accountId="${accountId}" date="${date}" col=${col} raw="${r[col]}" parsed=${parseNum(r[col])} — colMap entry: channel="${channel}" metric="${metric}"`);
+      }
     }
 
     // Track spend per channel for the summary log below

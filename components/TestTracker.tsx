@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { AdSetRow, OutcomeType, ThresholdSettings, AppData, DateRange } from '@/lib/types';
 import { computeKPIs, computeOutcome, computeNextStep, outcomeColor, roasColor, cpaColor, formatCurrency, formatROAS, formatPercent, detectFormat } from '@/lib/utils';
 import { parseAPIResponse, parseAdName, parseAdSetName, parseConceptName } from '@/lib/parseData';
@@ -54,7 +54,44 @@ interface AdRow {
 
 type SortKey = keyof AdSetRow | keyof AdRow | '';
 type SortDir = 'asc' | 'desc';
-type ViewMode = 'adset' | 'ad';
+type ViewMode = 'concept' | 'adset' | 'ad';
+
+interface ConceptGroup {
+  conceptName: string;
+  spend: number;
+  revenue: number;
+  roas: number;
+  purchases: number;
+  cpa: number;
+  ctr: number;
+  adSetCount: number;
+  rows: AdSetRow[];
+}
+
+function groupByConcept(rows: AdSetRow[]): ConceptGroup[] {
+  const map = new Map<string, { spend: number; revenue: number; purchases: number; ctrSum: number; rows: AdSetRow[] }>();
+  for (const r of rows) {
+    const key = parseConceptName(r.adSetName);
+    if (!map.has(key)) map.set(key, { spend: 0, revenue: 0, purchases: 0, ctrSum: 0, rows: [] });
+    const g = map.get(key)!;
+    g.spend += r.spend;
+    g.revenue += r.revenue;
+    g.purchases += r.purchases;
+    g.ctrSum += r.ctr;
+    g.rows.push(r);
+  }
+  return Array.from(map.entries()).map(([conceptName, g]) => ({
+    conceptName,
+    spend: g.spend,
+    revenue: g.revenue,
+    roas: g.spend > 0 ? g.revenue / g.spend : 0,
+    purchases: g.purchases,
+    cpa: g.purchases > 0 ? g.spend / g.purchases : 0,
+    ctr: g.rows.length > 0 ? g.ctrSum / g.rows.length : 0,
+    adSetCount: g.rows.length,
+    rows: g.rows,
+  }));
+}
 
 const OUTCOME_OPTIONS: OutcomeType[] = [
   'PRO Winner',
@@ -108,7 +145,10 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
   }, [exportOpen]);
 
   // ── Table state ──────────────────────────────────────────────────────────
-  const [view, setView] = useState<ViewMode>('adset');
+  const [view, setView] = useState<ViewMode>('concept');
+  const [conceptSortKey, setConceptSortKey] = useState('spend');
+  const [conceptSortDir, setConceptSortDir] = useState<SortDir>('desc');
+  const [expandedConcepts, setExpandedConcepts] = useState<Set<string>>(new Set());
   const [filterFunnel, setFilterFunnel] = useState<string>('All');
   const [filterFormat, setFilterFormat] = useState<string>('All');
   const [filterOutcome, setFilterOutcome] = useState<string>('All');
@@ -419,6 +459,16 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
     });
   }, [adRows, filterAdName, filterAdCampaign, search, sortKey, sortDir]);
 
+  const conceptGroups = useMemo(() => {
+    const groups = groupByConcept(liveRows);
+    return [...groups].sort((a, b) => {
+      const av = (a as unknown as Record<string, unknown>)[conceptSortKey] ?? 0;
+      const bv = (b as unknown as Record<string, unknown>)[conceptSortKey] ?? 0;
+      const cmp = typeof av === 'string' ? (av as string).localeCompare(bv as string) : (av as number) - (bv as number);
+      return conceptSortDir === 'desc' ? -cmp : cmp;
+    });
+  }, [liveRows, conceptSortKey, conceptSortDir]);
+
   // ── Export ────────────────────────────────────────────────────────────────
 
   const exportData = useCallback(async (format: 'csv' | 'xlsx') => {
@@ -426,13 +476,23 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
     const accountName = slugify(AD_ACCOUNTS.find(a => a.id === selectedAccountId)?.name ?? selectedAccountId);
     const rangePart = dateRange.type === 'custom' ? `${customStart}_${customEnd}` : dateRange.type.replace('last_', '');
     const datePart = new Date().toISOString().slice(0, 10);
-    const viewLabel = view === 'adset' ? 'adset' : 'ad';
+    const viewLabel = view === 'concept' ? 'concept' : view === 'adset' ? 'adset' : 'ad';
     const baseName = `morpheus_${accountName}_${rangePart}_${viewLabel}_${datePart}`;
 
     let headers: string[];
     let rowData: (string | number)[][];
 
-    if (view === 'adset') {
+    if (view === 'concept') {
+      headers = ['Concept', 'Ad Sets', 'Spend', 'Revenue', 'ROAS %', 'Purchases', 'CPA', 'CTR %'];
+      rowData = conceptGroups.map(g => [
+        g.conceptName, g.adSetCount,
+        g.spend, g.revenue,
+        parseFloat((g.roas * 100).toFixed(0)),
+        g.purchases,
+        g.cpa > 0 ? parseFloat(g.cpa.toFixed(2)) : 0,
+        parseFloat((g.ctr * 100).toFixed(4)),
+      ]);
+    } else if (view === 'adset') {
       headers = ['Ad Set Name', 'Campaign', 'Funnel', 'Format', 'Spend', 'Revenue', 'ROAS %', 'Purchases', 'CPA', 'CTR %', 'Outcome', 'Next Step'];
       rowData = filteredRows.map(r => [
         r.adSetName, r.campaignName, r.funnel, r.format,
@@ -471,6 +531,15 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
   const SortIcon = ({ k }: { k: SortKey }) => {
     if (sortKey !== k) return <span className="text-zinc-600 ml-1">↕</span>;
     return <span className="text-cyan-400 ml-1">{sortDir === 'desc' ? '↓' : '↑'}</span>;
+  };
+
+  const handleConceptSort = (key: string) => {
+    if (conceptSortKey === key) setConceptSortDir(d => d === 'asc' ? 'desc' : 'asc');
+    else { setConceptSortKey(key); setConceptSortDir('desc'); }
+  };
+  const ConceptSortIcon = ({ k }: { k: string }) => {
+    if (conceptSortKey !== k) return <span className="text-zinc-600 ml-1">↕</span>;
+    return <span className="text-cyan-400 ml-1">{conceptSortDir === 'desc' ? '↓' : '↑'}</span>;
   };
 
   // Drag handle — always-visible 2px bar on right edge, brightens to cyan on hover
@@ -626,7 +695,9 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
     );
   }
 
-  const currentTableWidth = view === 'adset'
+  const currentTableWidth = view === 'concept'
+    ? 900
+    : view === 'adset'
     ? tableW('adset', ADSET_COL_KEYS)
     : tableW('ad', AD_COL_KEYS);
 
@@ -644,6 +715,12 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
         {/* View toggle */}
         <div className="flex items-center gap-3 flex-wrap">
           <div className="flex bg-zinc-800 rounded-lg p-1 gap-1">
+            <button
+              onClick={() => switchView('concept')}
+              className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${view === 'concept' ? 'bg-zinc-600 text-white' : 'text-zinc-400 hover:text-white'}`}
+            >
+              Concept View
+            </button>
             <button
               onClick={() => switchView('adset')}
               className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${view === 'adset' ? 'bg-zinc-600 text-white' : 'text-zinc-400 hover:text-white'}`}
@@ -695,6 +772,8 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
           <div className="text-xs text-zinc-500">
             {view === 'ad'
               ? (adViewLoading ? 'Loading ads…' : `Showing ${filteredAdRows.length} / ${adRows.length} ads`)
+              : view === 'concept'
+              ? `${conceptGroups.length} concepts across ${liveRows.length} ad sets`
               : `Showing ${filteredRows.length} / ${liveRows.length} active ad sets from Meta — all campaigns`}
           </div>
           <div className="flex items-center gap-3">
@@ -726,7 +805,99 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
           <div style={{ width: `${currentTableWidth}px`, height: '1px' }} />
         </div>
         <div ref={tableWrapperRef} className="bg-zinc-900 overflow-x-auto">
-          {view === 'ad' ? (
+          {view === 'concept' ? (
+            conceptGroups.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-16 text-zinc-500 gap-3">
+                <p className="text-sm font-medium">No concepts found</p>
+              </div>
+            ) : (
+              <table style={{ tableLayout: 'fixed', width: '900px' }} className="text-sm animate-fade-in">
+                <colgroup>
+                  <col style={{ width: '260px' }} />
+                  <col style={{ width: '70px' }} />
+                  <col style={{ width: '100px' }} />
+                  <col style={{ width: '100px' }} />
+                  <col style={{ width: '100px' }} />
+                  <col style={{ width: '80px' }} />
+                  <col style={{ width: '100px' }} />
+                  <col style={{ width: '90px' }} />
+                </colgroup>
+                <thead className="bg-zinc-800/50 border-b border-zinc-700">
+                  <tr>
+                    {([
+                      { k: 'conceptName', label: 'Concept', align: 'left' },
+                      { k: 'adSetCount', label: 'Ad Sets', align: 'center' },
+                      { k: 'spend', label: 'Spend', align: 'right' },
+                      { k: 'revenue', label: 'Revenue', align: 'right' },
+                      { k: 'roas', label: 'ROAS', align: 'right' },
+                      { k: 'purchases', label: 'Purchases', align: 'right' },
+                      { k: 'cpa', label: 'CPA', align: 'right' },
+                      { k: 'ctr', label: 'CTR', align: 'right' },
+                    ] as { k: string; label: string; align: string }[]).map(({ k, label, align }) => (
+                      <th
+                        key={k}
+                        onClick={() => handleConceptSort(k)}
+                        className={`px-3 py-3 text-xs font-semibold text-zinc-400 uppercase tracking-wide cursor-pointer hover:text-white transition-colors whitespace-nowrap text-${align}`}
+                      >
+                        {label}<ConceptSortIcon k={k} />
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-800">
+                  {conceptGroups.map(g => {
+                    const isExpanded = expandedConcepts.has(g.conceptName);
+                    return (
+                      <React.Fragment key={g.conceptName}>
+                        <tr
+                          className="hover:bg-zinc-800/40 transition-colors cursor-pointer"
+                          onClick={() => setExpandedConcepts(prev => {
+                            const next = new Set(prev);
+                            if (next.has(g.conceptName)) next.delete(g.conceptName);
+                            else next.add(g.conceptName);
+                            return next;
+                          })}
+                        >
+                          <td className="px-3 py-3 overflow-hidden">
+                            <div className="flex items-center gap-1.5">
+                              <span className={`text-zinc-500 text-[10px] inline-block transition-transform duration-150 ${isExpanded ? 'rotate-90' : ''}`}>▶</span>
+                              <span className="text-white font-medium text-xs truncate">{g.conceptName}</span>
+                            </div>
+                          </td>
+                          <td className="px-3 py-3 text-center text-zinc-400 text-xs">{g.adSetCount}</td>
+                          <td className="px-3 py-3 text-right font-mono text-zinc-200 text-xs">{formatCurrency(g.spend)}</td>
+                          <td className="px-3 py-3 text-right font-mono text-zinc-200 text-xs">{formatCurrency(g.revenue)}</td>
+                          <td className={`px-3 py-3 text-right font-mono font-semibold text-xs ${g.roas >= 1.5 ? 'text-green-400' : g.roas >= 1.0 ? 'text-yellow-400' : g.roas > 0 ? 'text-orange-400' : 'text-zinc-500'}`}>{formatROAS(g.roas)}</td>
+                          <td className="px-3 py-3 text-right text-zinc-300 text-xs">{g.purchases > 0 ? g.purchases : '—'}</td>
+                          <td className="px-3 py-3 text-right font-mono text-zinc-200 text-xs">{g.cpa > 0 ? formatCurrency(g.cpa) : '—'}</td>
+                          <td className="px-3 py-3 text-right text-zinc-300 text-xs">{formatPercent(g.ctr)}</td>
+                        </tr>
+                        {isExpanded && g.rows.map(row => (
+                          <tr key={row.id} className="bg-zinc-800/20 hover:bg-zinc-800/30 transition-colors">
+                            <td className="px-3 py-2 pl-9 overflow-hidden">
+                              <div className="text-zinc-300 text-xs truncate">{parseAdSetName(row.adSetName)}</div>
+                              <div className="text-zinc-600 text-[11px] truncate mt-0.5">{row.campaignName}</div>
+                            </td>
+                            <td className="px-3 py-2 text-center">
+                              <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${row.funnel === 'PRO' ? 'bg-blue-900 text-blue-300' : row.funnel === 'RTG' ? 'bg-purple-900 text-purple-300' : 'bg-zinc-800 text-zinc-400'}`}>
+                                {row.funnel}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono text-zinc-400 text-xs">{formatCurrency(row.spend)}</td>
+                            <td className="px-3 py-2 text-right font-mono text-zinc-400 text-xs">{formatCurrency(row.revenue)}</td>
+                            <td className={`px-3 py-2 text-right font-mono font-semibold text-xs ${roasColor(row.roas, row.funnel, thresholds)}`}>{formatROAS(row.roas)}</td>
+                            <td className="px-3 py-2 text-right text-zinc-500 text-xs">{row.purchases > 0 ? row.purchases : '—'}</td>
+                            <td className={`px-3 py-2 text-right font-mono text-xs ${cpaColor(row.cpa, row.funnel, thresholds)}`}>{row.cpa > 0 ? formatCurrency(row.cpa) : '—'}</td>
+                            <td className="px-3 py-2 text-right text-zinc-500 text-xs">{formatPercent(row.ctr)}</td>
+                          </tr>
+                        ))}
+                      </React.Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )
+          ) : view === 'ad' ? (
             adViewLoading ? (
               <div className="p-4 space-y-2">
                 {Array.from({ length: 8 }).map((_, i) => (
@@ -863,52 +1034,39 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
   );
 }
 
-function WinnerCard({ row }: { row: AdSetRow }) {
-  const isAd = !!row.adName;
-  const line1 = isAd ? parseAdName(row.adName!) : parseConceptName(row.adSetName);
-  const fmtSuffix = row.format !== 'Unknown' ? ` · ${row.format}` : '';
-  const line2 = isAd
-    ? (row.format !== 'Unknown' ? row.format : undefined)
-    : `${parseAdSetName(row.adSetName)}${fmtSuffix}`;
+
+function ConceptWinnerCard({ g }: { g: ConceptGroup }) {
   return (
     <div className="bg-green-950/30 border border-green-700/40 rounded-xl px-3 py-2.5">
       <div className="flex items-start justify-between gap-2 mb-1">
         <div className="flex-1 min-w-0">
-          <p className="text-white text-xs font-semibold leading-snug line-clamp-2" title={line1}>{line1}</p>
-          {line2 && <p className="text-zinc-500 text-[11px] truncate mt-0.5" title={line2}>{line2}</p>}
+          <p className="text-white text-xs font-semibold leading-snug line-clamp-2">{g.conceptName}</p>
+          <p className="text-zinc-500 text-[11px] truncate mt-0.5">{g.adSetCount} ad set{g.adSetCount !== 1 ? 's' : ''}</p>
         </div>
-        <span className="text-base font-bold text-green-400 leading-none shrink-0">{formatROAS(row.roas)}</span>
+        <span className="text-base font-bold text-green-400 leading-none shrink-0">{formatROAS(g.roas)}</span>
       </div>
       <div className="flex items-center gap-1.5 flex-wrap mt-1">
-        <span className={`text-xs font-medium px-1.5 py-0.5 rounded-full ${outcomeColor(row.outcome)}`}>{row.outcome}</span>
         <span className="text-xs text-zinc-500">
-          {row.purchases > 0 ? `${row.purchases} purchases · ` : ''}{formatCurrency(row.spend)} spent{row.revenue > 0 ? ` · ${formatCurrency(row.revenue)} revenue` : ''}
+          {g.purchases > 0 ? `${g.purchases} purchases · ` : ''}{formatCurrency(g.spend)} spent{g.revenue > 0 ? ` · ${formatCurrency(g.revenue)} revenue` : ''}
         </span>
       </div>
     </div>
   );
 }
 
-function LoserCard({ row }: { row: AdSetRow }) {
-  const isAd = !!row.adName;
-  const line1 = isAd ? parseAdName(row.adName!) : parseConceptName(row.adSetName);
-  const fmtSuffix = row.format !== 'Unknown' ? ` · ${row.format}` : '';
-  const line2 = isAd
-    ? (row.format !== 'Unknown' ? row.format : undefined)
-    : `${parseAdSetName(row.adSetName)}${fmtSuffix}`;
+function ConceptLoserCard({ g }: { g: ConceptGroup }) {
   return (
     <div className="bg-red-950/30 border border-red-700/40 rounded-xl px-3 py-2.5">
       <div className="flex items-start justify-between gap-2 mb-1">
         <div className="flex-1 min-w-0">
-          <p className="text-white text-xs font-semibold leading-snug line-clamp-2" title={line1}>{line1}</p>
-          {line2 && <p className="text-zinc-500 text-[11px] truncate mt-0.5" title={line2}>{line2}</p>}
+          <p className="text-white text-xs font-semibold leading-snug line-clamp-2">{g.conceptName}</p>
+          <p className="text-zinc-500 text-[11px] truncate mt-0.5">{g.adSetCount} ad set{g.adSetCount !== 1 ? 's' : ''}</p>
         </div>
-        <span className="text-base font-bold text-red-400 leading-none shrink-0">{formatROAS(row.roas)}</span>
+        <span className="text-base font-bold text-red-400 leading-none shrink-0">{formatROAS(g.roas)}</span>
       </div>
       <div className="flex items-center gap-1.5 flex-wrap mt-1">
-        <span className={`text-xs font-medium px-1.5 py-0.5 rounded-full ${outcomeColor(row.outcome)}`}>{row.outcome}</span>
         <span className="text-xs text-zinc-500">
-          {formatCurrency(row.spend)} spent{row.revenue > 0 ? ` · ${formatCurrency(row.revenue)} revenue` : ''}{row.cpa > 0 ? ` · ${formatCurrency(row.cpa)} CPA` : ''}
+          {formatCurrency(g.spend)} spent{g.revenue > 0 ? ` · ${formatCurrency(g.revenue)} revenue` : ''}{g.cpa > 0 ? ` · ${formatCurrency(g.cpa)} CPA` : ''}
         </span>
       </div>
     </div>
@@ -916,14 +1074,18 @@ function LoserCard({ row }: { row: AdSetRow }) {
 }
 
 function WinnersLosersPanel({ rows }: { rows: AdSetRow[] }) {
-  const winners = rows
-    .filter(r => r.outcome === 'PRO Winner' || r.outcome === 'RTG Winner')
+  const concepts = useMemo(() => groupByConcept(rows), [rows]);
+
+  const winners = concepts
+    .filter(g => g.spend >= 500)
     .sort((a, b) => b.roas - a.roas)
-    .slice(0, 5);
-  const losers = rows
-    .filter(r => r.outcome === 'Loser - High CPA')
+    .slice(0, 3);
+
+  const losers = concepts
+    .filter(g => g.spend >= 500 && g.roas < 1.0 && g.roas > 0)
     .sort((a, b) => b.spend - a.spend)
-    .slice(0, 5);
+    .slice(0, 3);
+
   if (winners.length === 0 && losers.length === 0) return null;
   const bothPresent = winners.length > 0 && losers.length > 0;
 
@@ -932,25 +1094,24 @@ function WinnersLosersPanel({ rows }: { rows: AdSetRow[] }) {
       <div className="grid grid-cols-2 gap-4">
         <div>
           <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wide mb-3 flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-green-400 inline-block" />Top Winners
+            <span className="w-2 h-2 rounded-full bg-green-400 inline-block" />Top Concepts
           </h3>
-          <div className="space-y-2">{winners.map(row => <WinnerCard key={row.id} row={row} />)}</div>
+          <div className="space-y-2">{winners.map(g => <ConceptWinnerCard key={g.conceptName} g={g} />)}</div>
         </div>
         <div>
           <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wide mb-3 flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-red-400 inline-block" />Top Losers
+            <span className="w-2 h-2 rounded-full bg-red-400 inline-block" />Underperforming Concepts
           </h3>
-          <div className="space-y-2">{losers.map(row => <LoserCard key={row.id} row={row} />)}</div>
+          <div className="space-y-2">{losers.map(g => <ConceptLoserCard key={g.conceptName} g={g} />)}</div>
         </div>
       </div>
     );
   }
 
-  // Only one side has data — expand to full width with 2-col card grid
   const soloWinners = winners.length > 0;
   const cards = soloWinners ? winners : losers;
   const dot   = soloWinners ? 'bg-green-400' : 'bg-red-400';
-  const title = soloWinners ? 'Top Winners' : 'Top Losers';
+  const title = soloWinners ? 'Top Concepts' : 'Underperforming Concepts';
   return (
     <div>
       <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wide mb-3 flex items-center gap-2">
@@ -958,8 +1119,8 @@ function WinnersLosersPanel({ rows }: { rows: AdSetRow[] }) {
       </h3>
       <div className="grid grid-cols-2 gap-2">
         {soloWinners
-          ? cards.map(row => <WinnerCard key={row.id} row={row as AdSetRow} />)
-          : cards.map(row => <LoserCard  key={row.id} row={row as AdSetRow} />)}
+          ? cards.map(g => <ConceptWinnerCard key={g.conceptName} g={g} />)
+          : cards.map(g => <ConceptLoserCard  key={g.conceptName} g={g} />)}
       </div>
     </div>
   );

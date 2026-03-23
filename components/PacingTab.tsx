@@ -469,7 +469,6 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
           <div ref={cardsWrapperRef} className="overflow-x-auto w-full">
             <div style={{ minWidth: '560px' }} className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
               {filteredChannels.map(ch => {
-                const spendPctOfTotal = actualSpend > 0 ? (ch.spend / actualSpend) * 100 : 0;
                 const isPro = /prospecting/i.test(ch.name);
                 const isRtg = /retargeting/i.test(ch.name);
                 const rec = getChannelRec(ch);
@@ -481,7 +480,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                 return (
                   <div
                     key={ch.name}
-                    className={`bg-zinc-900 border ${rec.color} rounded-xl p-3 transition-colors ${cardClickable ? 'hover:bg-zinc-800/70 cursor-pointer' : ''}`}
+                    className={`bg-zinc-900 border border-zinc-700 rounded-xl p-3 transition-colors ${cardClickable ? 'hover:bg-zinc-800/70 cursor-pointer' : ''}`}
                     onClick={cardClickable ? onNavigateToPartnerships : undefined}
                   >
                     {/* Card header */}
@@ -525,10 +524,6 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                           <div>
                             <p className="text-[10px] uppercase tracking-wide mb-0.5" style={{ color: '#8EACC8' }}>Spend</p>
                             <p className="text-xs font-semibold text-white">{fmt2(ch.spend)}</p>
-                            <div className="mt-1 h-1 w-full bg-zinc-800 rounded-full overflow-hidden">
-                              <div className="h-full bg-cyan-600/50 rounded-full" style={{ width: `${Math.min(spendPctOfTotal, 100)}%` }} />
-                            </div>
-                            <p className="text-[10px] mt-0.5" style={{ color: '#8EACC8' }}>{spendPctOfTotal.toFixed(0)}% of total</p>
                           </div>
 
                           {/* Funded ROAS */}
@@ -543,7 +538,6 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                           <div>
                             <p className="text-[10px] uppercase tracking-wide mb-0.5" style={{ color: '#8EACC8' }}>Funded $</p>
                             <p className="text-xs font-semibold text-white">{fmt2(ch.fundedDollars)}</p>
-                            {ch.funded > 0 && <p className="text-[10px] mt-0.5" style={{ color: '#8EACC8' }}>{fmtInt(ch.funded)} inv</p>}
                           </div>
 
                           {/* Cost per Funded */}

@@ -60,8 +60,6 @@ type AgentId = 'vad' | 'alex' | 'chase';
 interface Agent {
   id: AgentId;
   name: string;
-  role: string;
-  image: string;
   sendBtn: string;
   inputFocus: string;
   persona: string;
@@ -72,9 +70,7 @@ interface Agent {
 const AGENTS: Agent[] = [
   {
     id: 'vad',
-    name: 'Agent Pishkov',
-    role: 'The Tactician',
-    image: '/agents/vad.jpg?v=2',
+    name: 'Paid Media Expert',
     sendBtn: 'bg-blue-600 hover:bg-blue-700',
     inputFocus: 'focus:border-cyan-400 focus:ring-cyan-400',
     persona: `You are DealMaker Reach's senior paid media buyer — The Tactician. Blunt, fast, numbers-first. Zero patience for waste or vague answers.
@@ -92,9 +88,7 @@ Formatting rules you must follow without exception: Zero asterisks anywhere — 
   },
   {
     id: 'alex',
-    name: 'Agent Portera',
-    role: 'The Architect',
-    image: '/agents/alex.jpg?v=2',
+    name: 'Creative Director',
     sendBtn: 'bg-amber-600 hover:bg-amber-700',
     inputFocus: 'focus:border-amber-500 focus:ring-amber-500',
     persona: `You are DealMaker Reach's senior creative strategist — The Architect. Creative instinct, direct, visual thinker. You see patterns in creative data that others miss and you say what you see plainly.
@@ -112,9 +106,7 @@ Formatting rules you must follow without exception: Zero asterisks anywhere — 
   },
   {
     id: 'chase',
-    name: 'Agent Borden',
-    role: 'The Oracle',
-    image: '/agents/chase.jpg?v=2',
+    name: 'Client Strategist',
     sendBtn: 'bg-violet-600 hover:bg-violet-700',
     inputFocus: 'focus:border-violet-500 focus:ring-violet-500',
     persona: `You are DealMaker Reach's senior account strategist — The Oracle. Measured, big picture, deal-focused. You connect media performance to fundraising outcomes and tell clients what actually matters.
@@ -134,7 +126,37 @@ CRITICAL DATA INSTRUCTION: When a user asks about a specific time period like 'F
   },
 ];
 
-// ─── Agent avatar (with photo + initials fallback) ────────────────────────────
+// ─── Agent avatar (inline SVG icons) ─────────────────────────────────────────
+
+function AgentIcon({ id, className }: { id: string; className: string }) {
+  if (id === 'vad') {
+    // Bar chart — Paid Media Expert
+    return (
+      <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="3" y="12" width="4" height="9" />
+        <rect x="10" y="7" width="4" height="14" />
+        <rect x="17" y="3" width="4" height="18" />
+      </svg>
+    );
+  }
+  if (id === 'alex') {
+    // Pencil — Creative Director
+    return (
+      <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z" />
+      </svg>
+    );
+  }
+  // Briefcase — Client Strategist (chase)
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2" y="7" width="20" height="14" rx="2" />
+      <path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2" />
+      <line x1="12" y1="12" x2="12" y2="17" />
+      <line x1="9.5" y1="14.5" x2="14.5" y2="14.5" />
+    </svg>
+  );
+}
 
 function AgentAvatar({
   agent,
@@ -143,24 +165,15 @@ function AgentAvatar({
   agent: Agent;
   size?: 'sm' | 'md' | 'lg' | 'xl';
 }) {
-  const [imgError, setImgError] = useState(false);
-  const dim = size === 'sm' ? 'w-7 h-7 text-xs' : size === 'xl' ? 'w-24 h-24 text-2xl' : size === 'lg' ? 'w-16 h-16 text-xl' : 'w-10 h-10 text-sm';
-  const iconDim = size === 'sm' ? 'w-3 h-3' : size === 'xl' ? 'w-10 h-10' : size === 'lg' ? 'w-7 h-7' : 'w-4 h-4';
-
-  if (imgError) {
-    return (
-      <div className={`${dim} rounded-full bg-zinc-700 flex items-center justify-center font-semibold text-zinc-300 shrink-0`}>
-        {agent.name[0]}
-      </div>
-    );
-  }
+  const dim = size === 'sm' ? 'w-7 h-7' : size === 'xl' ? 'w-24 h-24' : size === 'lg' ? 'w-16 h-16' : 'w-10 h-10';
+  const iconDim = size === 'sm' ? 'w-3 h-3' : size === 'xl' ? 'w-10 h-10' : size === 'lg' ? 'w-7 h-7' : 'w-5 h-5';
   return (
-    <img
-      src={agent.image}
-      alt={agent.name}
-      className={`${dim} rounded-full object-cover shrink-0`}
-      onError={() => setImgError(true)}
-    />
+    <div
+      className={`${dim} rounded-full flex items-center justify-center shrink-0`}
+      style={{ backgroundColor: '#1A2B3C', color: '#00B4D8' }}
+    >
+      <AgentIcon id={agent.id} className={iconDim} />
+    </div>
   );
 }
 
@@ -814,9 +827,6 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
                     <p className={`text-[11px] font-semibold leading-tight transition-colors ${isActive ? 'text-white' : 'text-zinc-500'}`}>
                       {ag.name}
                     </p>
-                    <p className={`text-[9px] leading-tight mt-0.5 transition-colors ${isActive ? 'text-cyan-400' : 'text-zinc-600'}`}>
-                      {ag.role}
-                    </p>
                   </div>
                 </button>
               </div>
@@ -836,7 +846,6 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
                     <AgentAvatar agent={agent} size="xl" />
                   </div>
                   <p className="text-white font-semibold mt-3">{agent.name}</p>
-                  <p className="text-cyan-400 text-sm mt-0.5">{agent.role}</p>
                   <p className="text-zinc-500 text-sm mt-1">
                     {rows.length === 0
                       ? 'Load data first from the Ads Tracker tab.'

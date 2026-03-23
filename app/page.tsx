@@ -184,6 +184,7 @@ function KeyDateCountdown({ accountId }: { accountId: string }) {
 export default function Home() {
   const [navMode, setNavMode] = useState<NavMode>('morpheus');
   const [disView, setDisView] = useState<DISView>('library');
+  const [disInitialPublisher, setDisInitialPublisher] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>('pacing');
   const [pacingSubView, setPacingSubView] = useState<PacingSubView>('cross-channel');
   const [appData, setAppData] = useState<AppData>({ current: [] });
@@ -418,7 +419,12 @@ export default function Home() {
 
         {/* DIS mode */}
         {navMode === 'dis' && (
-          <DISTab view={disView} onViewChange={setDisView} />
+          <DISTab
+            view={disView}
+            onViewChange={setDisView}
+            initialPublisher={disInitialPublisher}
+            onInitialPublisherConsumed={() => setDisInitialPublisher(null)}
+          />
         )}
 
         {/* morpheus mode */}
@@ -497,6 +503,11 @@ export default function Home() {
             customStart={customStart}
             customEnd={customEnd}
             accountId={selectedAccountId}
+            onOpenPublisherInDIS={(pub) => {
+              setDisInitialPublisher(pub);
+              setDisView('library');
+              setNavMode('dis');
+            }}
           />
         )}
         {navMode === 'morpheus' && activeTab === 'ivanbot' && (

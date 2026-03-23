@@ -9,6 +9,7 @@ interface PartnershipsTabProps {
   customStart?: string;
   customEnd?: string;
   accountId?: string;
+  onOpenPublisherInDIS?: (publisher: string) => void;
 }
 
 function fmtC(n: number) { return '$' + Math.round(n).toLocaleString('en-US'); }
@@ -95,7 +96,7 @@ const insightsCache: Record<string, string> = {};
 
 const DEFAULT_COL_WIDTHS: Record<string, number> = { date: 96, publisher: 144, placement: 144, headline: 192, spend: 96, funded: 96, roas: 80 };
 
-export default function PartnershipsTab({ dateRange = 'last_30d', customStart = '', customEnd = '', accountId = '' }: PartnershipsTabProps) {
+export default function PartnershipsTab({ dateRange = 'last_30d', customStart = '', customEnd = '', accountId = '', onOpenPublisherInDIS }: PartnershipsTabProps) {
   const [allRows, setAllRows]   = useState<PartnershipRow[]>([]);
   const [loading, setLoading]   = useState(true);
   const [error, setError]       = useState('');
@@ -495,9 +496,19 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
               <tbody className="divide-y divide-zinc-800">
                 {sortedTrends.map(p => {
                   const roasCls  = p.avgRoas >= 100 ? 'text-emerald-400' : p.avgRoas >= 50 ? 'text-amber-400' : 'text-red-400';
+                  const canNav = !!onOpenPublisherInDIS;
                   return (
-                    <tr key={p.publisher} className="hover:bg-zinc-800/40 transition-colors">
-                      <td className="px-4 py-2.5 text-zinc-200 font-medium">{p.publisher}</td>
+                    <tr
+                      key={p.publisher}
+                      className={`hover:bg-zinc-800/40 transition-colors group ${canNav ? 'cursor-pointer' : ''}`}
+                      onClick={() => canNav && onOpenPublisherInDIS(p.publisher)}
+                    >
+                      <td className="px-4 py-2.5 text-zinc-200 font-medium">
+                        {p.publisher}
+                        {canNav && (
+                          <span className="text-zinc-600 text-xs ml-1.5 opacity-0 group-hover:opacity-100 transition-opacity">→ View in Newsletter Library</span>
+                        )}
+                      </td>
                       <td className="px-3 py-2.5 text-right font-mono text-zinc-300">{p.sends}</td>
                       <td className={`px-3 py-2.5 text-right font-mono font-semibold ${roasCls}`}>{fmtP(p.avgRoas)}</td>
                       <td className="px-3 py-2.5 text-zinc-300 max-w-[200px]">

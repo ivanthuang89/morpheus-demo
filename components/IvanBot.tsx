@@ -853,7 +853,7 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
                   </p>
                 </div>
 
-                {rows.length > 0 && (
+                {rows.length > 0 ? (
                   <div className="flex flex-wrap gap-2 justify-center max-w-lg">
                     {agent.prompts.map(p => (
                       <button
@@ -864,6 +864,12 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
                       >
                         {p}
                       </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-2 justify-center max-w-lg">
+                    {[100, 130, 90, 115].map((w, i) => (
+                      <div key={i} className="h-7 rounded-full bg-zinc-800 animate-pulse" style={{ width: `${w}px` }} />
                     ))}
                   </div>
                 )}

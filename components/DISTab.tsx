@@ -515,6 +515,22 @@ function Sep() {
 
 const REPO_PAGE = 50;
 
+function RepoHighlight({ text, query }: { text: string; query: string }) {
+  if (!query.trim() || !text) return <>{text}</>;
+  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const regex = new RegExp(`(${escaped})`, 'gi');
+  const parts = text.split(regex);
+  return (
+    <>
+      {parts.map((part, i) =>
+        regex.test(part)
+          ? <mark key={i} className="not-italic rounded-sm px-0.5" style={{ backgroundColor: 'rgba(0,180,216,0.25)', color: '#7dd3fc' }}>{part}</mark>
+          : part
+      )}
+    </>
+  );
+}
+
 function roasRepoColor(roas: number) {
   if (roas >= 200) return 'text-emerald-400';
   if (roas >= 100) return 'text-amber-400';
@@ -586,33 +602,16 @@ function ContentRepoView({ caStats }: { caStats: { placements: number; publisher
   return (
     <div className="space-y-4">
 
-      {/* Header — title + stats (non-sticky) */}
-      <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-5 py-4">
-        <div className="flex items-start justify-between gap-4 flex-wrap">
-          <div>
-            <h3 className="text-sm font-semibold text-white">Content Repository</h3>
-            {caStats && (
-              <p className="text-xs text-zinc-500 mt-0.5">
-                <span className="text-cyan-400 font-semibold">{caStats.placements.toLocaleString()}</span> placements analyzed
-                <span className="mx-1.5 text-zinc-700">·</span>
-                <span className="text-cyan-400 font-semibold">{caStats.publishers}</span> publishers
-                <span className="mx-1.5 text-zinc-700">·</span>
-                <span className="text-cyan-400 font-semibold">{caStats.issuers}</span> issuers
-                {caStats.yearRange && <><span className="mx-1.5 text-zinc-700">·</span><span>{caStats.yearRange}</span></>}
-              </p>
-            )}
-          </div>
-          <span className="text-xs text-zinc-600">
-            Showing {Math.min(shown.length, filtered.length).toLocaleString()} of {filtered.length.toLocaleString()} placements
-            {isFiltering && (
-              <button onClick={clearFilters} className="ml-2 text-zinc-500 hover:text-zinc-300 underline underline-offset-2 transition-colors">Clear filters</button>
-            )}
-          </span>
-        </div>
-      </div>
-
       {/* Filters — sticky below nav */}
       <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-5 py-4 sticky top-14 z-20 shadow-[0_4px_16px_rgba(0,0,0,0.5)]">
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <span className="text-xs text-zinc-600">
+            Showing {Math.min(shown.length, filtered.length).toLocaleString()} of {filtered.length.toLocaleString()} placements
+          </span>
+          {isFiltering && (
+            <button onClick={clearFilters} className="text-xs text-zinc-500 hover:text-zinc-300 underline underline-offset-2 transition-colors">Clear filters</button>
+          )}
+        </div>
         <div className="flex gap-3 flex-wrap">
           <SearchableSelect
             options={publishers}
@@ -675,12 +674,12 @@ function ContentRepoView({ caStats }: { caStats: { placements: number; publisher
                         </p>
                         {/* Headline */}
                         <p className="text-sm font-medium text-zinc-100 leading-snug">
-                          {row.angle || '—'}
+                          <RepoHighlight text={row.angle || '—'} query={keyword} />
                         </p>
                         {/* Placement text */}
                         {text && (
                           <div className="mt-1.5">
-                            <p className="text-xs text-zinc-400 leading-relaxed">{isExp ? text : truncated}</p>
+                            <p className="text-xs text-zinc-400 leading-relaxed"><RepoHighlight text={isExp ? text : truncated} query={keyword} /></p>
                             {isExp && row.pdfUrl && (
                               <a
                                 href={row.pdfUrl}
@@ -1340,6 +1339,7 @@ function IssuerMatchView({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [parseFailure, setParseFailure] = useState(false);
+  const [hasSearched, setHasSearched] = useState(!!(initialState?.results?.length));
   const [stageMatchedCount, setStageMatchedCount] = useState<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const [chatPendingQ, setChatPendingQ] = useState<string | null>(null);
@@ -1368,7 +1368,7 @@ function IssuerMatchView({
     if (!issuerName.trim()) return;
     if (abortRef.current) abortRef.current.abort();
     abortRef.current = new AbortController();
-    setLoading(true); setResults([]); setError(''); setStageMatchedCount(null);
+    setLoading(true); setResults([]); setError(''); setStageMatchedCount(null); setHasSearched(true);
     try {
       // Restrict to 2024+ sends only — excludes dormant publishers from recommendations
       const recentRows = rows.filter(r => parseInt(r.year) >= 2024);
@@ -1489,10 +1489,10 @@ function IssuerMatchView({
             </button>
           </div>
           {error && <p className="text-xs text-red-400 mt-3">{error}</p>}
-          {parseFailure && !loading && results.length === 0 && (
-            <div className="mt-4 rounded-lg border border-zinc-800 bg-zinc-800/40 px-4 py-5 text-center">
-              <p className="text-sm text-zinc-400">No {campaignStage} matches found for {issuerName || 'this issuer'}</p>
-              <p className="text-xs text-zinc-600 mt-1">Try a different campaign stage or check back as more 2024+ send data is added</p>
+          {hasSearched && !loading && !error && results.length === 0 && (
+            <div className="mt-4 rounded-xl border border-cyan-900/30 bg-zinc-900/60 px-5 py-6 text-center">
+              <p className="text-sm text-zinc-300">No <span className="text-white font-medium">{campaignStage}</span> matches found for <span className="text-white font-medium">{issuerName || 'this issuer'}</span></p>
+              <p className="text-xs text-zinc-500 mt-2 max-w-sm mx-auto">Try a different campaign stage, or this issuer may not have enough 2024+ send history to generate recommendations.</p>
             </div>
           )}
         </div>
@@ -1622,6 +1622,7 @@ function PublisherMatchView({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [parseFailure, setParseFailure] = useState(false);
+  const [hasSearched, setHasSearched] = useState(false);
   const [dowMeta, setDowMeta] = useState<{ selectedDay: string; usedDow: boolean; dowSends: number } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const [chatPendingQ, setChatPendingQ] = useState<string | null>(null);
@@ -1647,7 +1648,7 @@ function PublisherMatchView({
     if (!matchPublisher.trim()) return;
     if (abortRef.current) abortRef.current.abort();
     abortRef.current = new AbortController();
-    setLoading(true); setResults([]); setError(''); setDowMeta(null);
+    setLoading(true); setResults([]); setError(''); setDowMeta(null); setHasSearched(true);
     try {
       // Restrict to 2024+ sends only — excludes dormant client relationships from recommendations
       const recentPubRows = rows.filter(r => r.publisher === matchPublisher && parseInt(r.year) >= 2024);
@@ -1781,10 +1782,10 @@ function PublisherMatchView({
             </button>
           </div>
           {error && <p className="text-xs text-red-400 mt-3">{error}</p>}
-          {parseFailure && !loading && results.length === 0 && (
-            <div className="mt-4 rounded-lg border border-zinc-800 bg-zinc-800/40 px-4 py-5 text-center">
-              <p className="text-sm text-zinc-400">No issuer matches found for {matchPublisher || 'this publisher'}</p>
-              <p className="text-xs text-zinc-600 mt-1">Try a different publisher or check back as more 2024+ send data is added</p>
+          {hasSearched && !loading && !error && results.length === 0 && (
+            <div className="mt-4 rounded-xl border border-cyan-900/30 bg-zinc-900/60 px-5 py-6 text-center">
+              <p className="text-sm text-zinc-300">No issuer matches found for <span className="text-white font-medium">{matchPublisher || 'this publisher'}</span>{dateLabel && <> on <span className="text-white font-medium">{dateLabel.formatted}</span></>}</p>
+              <p className="text-xs text-zinc-500 mt-2 max-w-sm mx-auto">Try a different date or check if this publisher has recent send history.</p>
             </div>
           )}
         </div>
@@ -1980,10 +1981,12 @@ function MatchmakerView({
 // ── Main DISTab component ─────────────────────────────────────────────────────
 
 export default function DISTab({
-  view, onViewChange,
+  view, onViewChange, initialPublisher, onInitialPublisherConsumed,
 }: {
   view: DISView;
   onViewChange: (v: DISView) => void;
+  initialPublisher?: string | null;
+  onInitialPublisherConsumed?: () => void;
 }) {
   const [data, setData] = useState<{ rows: DisRow[]; publishers: string[]; clients: string[] } | null>(null);
   const [ageMatchData, setAgeMatchData] = useState<AgeMatchData | null>(null);
@@ -2008,6 +2011,14 @@ export default function DISTab({
   const [publisherInsight, setPublisherInsight] = useState('');
   const [publisherInsightLoading, setPublisherInsightLoading] = useState(false);
   const publisherAbortRef = useRef<AbortController | null>(null);
+
+  // ── Deep-link: open publisher detail when navigated from Partnerships ────────
+  useEffect(() => {
+    if (!initialPublisher) return;
+    onViewChange('library');
+    setSelectedPublisher(initialPublisher);
+    onInitialPublisherConsumed?.();
+  }, [initialPublisher]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Fetch data ───────────────────────────────────────────────────────────────
   useEffect(() => {

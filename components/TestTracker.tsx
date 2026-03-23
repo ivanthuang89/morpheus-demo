@@ -104,21 +104,23 @@ const OUTCOME_OPTIONS: OutcomeType[] = [
 // ── Column resize configuration ────────────────────────────────────────────────
 const COL_DEF_W: Record<string, number> = {
   adSetName: 280, adName: 280,
+  conceptName: 260,
   spend: 100, revenue: 100,
   purchases: 100, roas: 100, cpa: 100,
   ctr: 100, impressions: 100, clicks: 100,
-  funnel: 90, format: 90,
+  funnel: 90, format: 90, adSetCount: 80,
   campaignName: 140, status: 220,
 };
 const COL_MIN_W: Record<string, number> = {
-  adSetName: 150, adName: 150, campaignName: 100,
-  status: 120,
+  adSetName: 150, adName: 150, conceptName: 150, campaignName: 100,
+  status: 120, adSetCount: 60,
 };
 const colDefW = (k: string) => COL_DEF_W[k] ?? 120;
 const colMinW = (k: string) => COL_MIN_W[k] ?? 80;
 
-const ADSET_COL_KEYS  = ['adSetName','funnel','format','spend','revenue','roas','cpa','ctr','status'] as const;
-const AD_COL_KEYS     = ['adName','adSetName','campaignName','spend','impressions','clicks','revenue','roas','ctr'] as const;
+const ADSET_COL_KEYS    = ['adSetName','funnel','format','spend','revenue','roas','cpa','ctr','status'] as const;
+const AD_COL_KEYS       = ['adName','adSetName','campaignName','spend','impressions','clicks','revenue','roas','ctr'] as const;
+const CONCEPT_COL_KEYS  = ['conceptName','adSetCount','spend','revenue','roas','purchases','cpa','ctr'] as const;
 
 export default function TestTracker({ data, thresholds, onThresholdsChange, onDataLoaded, accountId: selectedAccountId, dateRange: globalDateRange, customStart: globalCustomStart, customEnd: globalCustomEnd, fetchKey }: TestTrackerProps) {
   // ── Toolbar / fetch state ────────────────────────────────────────────────
@@ -172,7 +174,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
 
   useEffect(() => {
     const saved: Record<string, Record<string, number>> = {};
-    for (const v of ['adset', 'ad']) {
+    for (const v of ['concept', 'adset', 'ad']) {
       try { const r = localStorage.getItem(`columnWidths:${v}`); if (r) saved[v] = JSON.parse(r); } catch { /* ignore */ }
     }
     if (Object.keys(saved).length) { colWidthsRef.current = saved; setColWidths(saved); }
@@ -542,6 +544,16 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
     return <span className="text-cyan-400 ml-1">{conceptSortDir === 'desc' ? '↓' : '↑'}</span>;
   };
 
+  const ConceptTh = ({ k, label, right, center }: { k: string; label: string; right?: boolean; center?: boolean }) => (
+    <th
+      onClick={() => handleConceptSort(k)}
+      className={`px-3 py-3 text-xs font-semibold text-zinc-400 uppercase tracking-wide cursor-pointer hover:text-white transition-colors whitespace-nowrap relative ${center ? 'text-center' : right ? 'text-right' : 'text-left'}`}
+    >
+      {label}<ConceptSortIcon k={k} />
+      {dh('concept', k)}
+    </th>
+  );
+
   // Drag handle — always-visible 2px bar on right edge, brightens to cyan on hover
   const dh = (viewKey: string, colKey: string) => (
     <div
@@ -696,7 +708,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
   }
 
   const currentTableWidth = view === 'concept'
-    ? 900
+    ? tableW('concept', CONCEPT_COL_KEYS)
     : view === 'adset'
     ? tableW('adset', ADSET_COL_KEYS)
     : tableW('ad', AD_COL_KEYS);
@@ -811,37 +823,18 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                 <p className="text-sm font-medium">No concepts found</p>
               </div>
             ) : (
-              <table style={{ tableLayout: 'fixed', width: '900px' }} className="text-sm animate-fade-in">
-                <colgroup>
-                  <col style={{ width: '260px' }} />
-                  <col style={{ width: '70px' }} />
-                  <col style={{ width: '100px' }} />
-                  <col style={{ width: '100px' }} />
-                  <col style={{ width: '100px' }} />
-                  <col style={{ width: '80px' }} />
-                  <col style={{ width: '100px' }} />
-                  <col style={{ width: '90px' }} />
-                </colgroup>
+              <table style={{ tableLayout: 'fixed', width: '100%', minWidth: `${tableW('concept', CONCEPT_COL_KEYS)}px` }} className="text-sm animate-fade-in">
+                {colgroupEl('concept', CONCEPT_COL_KEYS)}
                 <thead className="bg-zinc-800/50 border-b border-zinc-700">
                   <tr>
-                    {([
-                      { k: 'conceptName', label: 'Concept', align: 'left' },
-                      { k: 'adSetCount', label: 'Ad Sets', align: 'center' },
-                      { k: 'spend', label: 'Spend', align: 'right' },
-                      { k: 'revenue', label: 'Revenue', align: 'right' },
-                      { k: 'roas', label: 'ROAS', align: 'right' },
-                      { k: 'purchases', label: 'Purchases', align: 'right' },
-                      { k: 'cpa', label: 'CPA', align: 'right' },
-                      { k: 'ctr', label: 'CTR', align: 'right' },
-                    ] as { k: string; label: string; align: string }[]).map(({ k, label, align }) => (
-                      <th
-                        key={k}
-                        onClick={() => handleConceptSort(k)}
-                        className={`px-3 py-3 text-xs font-semibold text-zinc-400 uppercase tracking-wide cursor-pointer hover:text-white transition-colors whitespace-nowrap text-${align}`}
-                      >
-                        {label}<ConceptSortIcon k={k} />
-                      </th>
-                    ))}
+                    <ConceptTh k="conceptName" label="Concept" />
+                    <ConceptTh k="adSetCount" label="Ad Sets" center />
+                    <ConceptTh k="spend" label="Spend" right />
+                    <ConceptTh k="revenue" label="Revenue" right />
+                    <ConceptTh k="roas" label="ROAS" right />
+                    <ConceptTh k="purchases" label="Purchases" right />
+                    <ConceptTh k="cpa" label="CPA" right />
+                    <ConceptTh k="ctr" label="CTR" right />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-800">

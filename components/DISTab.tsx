@@ -509,8 +509,8 @@ function Sep() {
 const REPO_PAGE = 50;
 
 function roasRepoColor(roas: number) {
-  if (roas > 1.0) return 'text-emerald-400';
-  if (roas >= 0.5) return 'text-amber-400';
+  if (roas >= 200) return 'text-emerald-400';
+  if (roas >= 100) return 'text-amber-400';
   return 'text-red-400';
 }
 
@@ -605,23 +605,20 @@ function ContentRepoView({ caStats }: { caStats: { placements: number; publisher
 
         {/* Filters */}
         <div className="flex gap-3 flex-wrap">
-          <select
+          <SearchableSelect
+            options={publishers}
             value={pubFilter}
-            onChange={e => setPubFilter(e.target.value)}
-            className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-cyan-500 cursor-pointer min-w-[160px]"
-          >
-            <option value="">All Publishers</option>
-            {publishers.map(p => <option key={p} value={p}>{p}</option>)}
-          </select>
-
-          <select
+            onChange={setPubFilter}
+            placeholder="Search publishers…"
+            className="min-w-[180px] flex-1"
+          />
+          <SearchableSelect
+            options={issuers}
             value={issuerFilter}
-            onChange={e => setIssuerFilter(e.target.value)}
-            className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-cyan-500 cursor-pointer min-w-[160px]"
-          >
-            <option value="">All Issuers</option>
-            {issuers.map(i => <option key={i} value={i}>{i}</option>)}
-          </select>
+            onChange={setIssuerFilter}
+            placeholder="Search issuers…"
+            className="min-w-[180px] flex-1"
+          />
 
           <div className="relative flex-1 min-w-[200px]">
             <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-500 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -693,7 +690,7 @@ function ContentRepoView({ caStats }: { caStats: { placements: number; publisher
                       {/* ROAS */}
                       {row.roas > 0 && (
                         <span className={`text-sm font-semibold tabular-nums shrink-0 ${roasRepoColor(row.roas)}`}>
-                          {Math.round(row.roas * 100)}%
+                          {Math.round(row.roas)}%
                         </span>
                       )}
                     </div>
@@ -969,9 +966,11 @@ function SearchableSelect({
 }) {
   const [query, setQuery] = useState(value);
   const [open, setOpen] = useState(false);
+  const [hiIdx, setHiIdx] = useState(-1);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
 
-  useEffect(() => { if (!value) setQuery(''); }, [value]);
+  useEffect(() => { if (!value) setQuery(''); else setQuery(value); }, [value]);
 
   const filtered = useMemo(() =>
     query.trim() === ''
@@ -979,6 +978,8 @@ function SearchableSelect({
       : options.filter(o => o.toLowerCase().includes(query.toLowerCase())),
     [options, query],
   );
+
+  useEffect(() => { setHiIdx(-1); }, [filtered]);
 
   useEffect(() => {
     function handleClick(e: MouseEvent) {
@@ -988,6 +989,17 @@ function SearchableSelect({
     return () => document.removeEventListener('mousedown', handleClick);
   }, []);
 
+  function select(o: string) { onChange(o); setQuery(o); setOpen(false); setHiIdx(-1); }
+  function clear(e: React.MouseEvent) { e.stopPropagation(); onChange(''); setQuery(''); setOpen(false); }
+
+  function onKeyDown(e: React.KeyboardEvent) {
+    if (!open) { if (e.key === 'ArrowDown' || e.key === 'Enter') setOpen(true); return; }
+    if (e.key === 'ArrowDown') { e.preventDefault(); const next = Math.min(hiIdx + 1, filtered.length - 1); setHiIdx(next); listRef.current?.children[next]?.scrollIntoView({ block: 'nearest' }); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); const prev = Math.max(hiIdx - 1, 0); setHiIdx(prev); listRef.current?.children[prev]?.scrollIntoView({ block: 'nearest' }); }
+    else if (e.key === 'Enter') { if (hiIdx >= 0 && filtered[hiIdx]) select(filtered[hiIdx]); e.preventDefault(); }
+    else if (e.key === 'Escape') setOpen(false);
+  }
+
   return (
     <div ref={wrapRef} className={`relative ${className ?? ''}`}>
       <input
@@ -995,17 +1007,21 @@ function SearchableSelect({
         value={query}
         onChange={e => { setQuery(e.target.value); onChange(''); setOpen(true); }}
         onFocus={() => setOpen(true)}
+        onKeyDown={onKeyDown}
         placeholder={placeholder}
         autoComplete="off"
-        className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-cyan-500"
+        className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 pr-7 py-2 text-sm text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-cyan-500"
       />
+      {value && (
+        <button onMouseDown={clear} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 transition-colors leading-none">×</button>
+      )}
       {open && filtered.length > 0 && (
-        <ul className="absolute z-50 mt-1 w-full bg-zinc-800 border border-zinc-700 rounded-lg shadow-xl max-h-56 overflow-y-auto">
-          {filtered.map(o => (
+        <ul ref={listRef} className="absolute z-50 mt-1 w-full bg-zinc-800 border border-zinc-700 rounded-lg shadow-xl max-h-56 overflow-y-auto">
+          {filtered.map((o, i) => (
             <li
               key={o}
-              onMouseDown={() => { onChange(o); setQuery(o); setOpen(false); }}
-              className="px-3 py-2 text-sm text-zinc-200 hover:bg-zinc-700 cursor-pointer truncate"
+              onMouseDown={() => select(o)}
+              className={`px-3 py-2 text-sm cursor-pointer truncate ${i === hiIdx ? 'bg-zinc-700 text-white' : 'text-zinc-200 hover:bg-zinc-700'}`}
             >
               {o}
             </li>
@@ -2167,14 +2183,13 @@ export default function DISTab({
                   >×</button>
                 )}
               </div>
-              <select
+              <SearchableSelect
+                options={data?.clients ?? []}
                 value={selectedClient}
-                onChange={e => { setSelectedClient(e.target.value); setSelectedPublisher(null); }}
-                className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-cyan-500 cursor-pointer"
-              >
-                <option value="">All Clients</option>
-                {data?.clients.map(c => <option key={c} value={c}>{c}</option>)}
-              </select>
+                onChange={v => { setSelectedClient(v); setSelectedPublisher(null); }}
+                placeholder="Search clients…"
+                className="min-w-[160px]"
+              />
               {(publisherSearch || selectedClient) && (
                 <button onClick={() => { setPublisherSearch(''); setSelectedClient(''); setSelectedPublisher(null); }}
                   className="text-xs text-zinc-500 hover:text-zinc-300 bg-zinc-800 border border-zinc-700 px-3 py-2 rounded-lg transition-colors">

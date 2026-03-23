@@ -1917,18 +1917,47 @@ function MatchmakerView({
   const [mode, setMode] = useState<'issuer' | 'publisher'>(initialState ? 'issuer' : 'issuer');
   return (
     <div className="space-y-4">
-      <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-4 py-3 flex items-center gap-2">
+      {/* Prominent segmented control */}
+      <div className="grid grid-cols-2 gap-2">
         <button
           onClick={() => setMode('issuer')}
-          className={`text-sm px-3 py-1.5 rounded-lg transition-colors ${mode === 'issuer' ? 'bg-cyan-500/10 text-cyan-300 border border-cyan-500/30' : 'text-zinc-400 hover:text-zinc-200 border border-transparent'}`}
+          className={`flex items-center gap-3 px-5 py-4 rounded-xl border-2 transition-all text-left ${
+            mode === 'issuer'
+              ? 'bg-cyan-500 border-cyan-500 text-zinc-900'
+              : 'bg-zinc-900 border-zinc-700 text-cyan-400 hover:border-cyan-600'
+          }`}
         >
-          Find Publishers for an Issuer
+          {/* Calendar icon */}
+          <svg className="w-6 h-6 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
+            <rect x="3" y="4" width="18" height="18" rx="2" />
+            <line x1="16" y1="2" x2="16" y2="6" />
+            <line x1="8" y1="2" x2="8" y2="6" />
+            <line x1="3" y1="10" x2="21" y2="10" />
+          </svg>
+          <div>
+            <p className={`text-sm font-bold leading-tight ${mode === 'issuer' ? 'text-zinc-900' : 'text-white'}`}>Plan a Campaign</p>
+            <p className={`text-xs mt-0.5 leading-snug ${mode === 'issuer' ? 'text-zinc-700' : 'text-zinc-500'}`}>Start with an issuer → get publisher recommendations</p>
+          </div>
         </button>
         <button
           onClick={() => setMode('publisher')}
-          className={`text-sm px-3 py-1.5 rounded-lg transition-colors ${mode === 'publisher' ? 'bg-cyan-500/10 text-cyan-300 border border-cyan-500/30' : 'text-zinc-400 hover:text-zinc-200 border border-transparent'}`}
+          className={`flex items-center gap-3 px-5 py-4 rounded-xl border-2 transition-all text-left ${
+            mode === 'publisher'
+              ? 'bg-cyan-500 border-cyan-500 text-zinc-900'
+              : 'bg-zinc-900 border-zinc-700 text-cyan-400 hover:border-cyan-600'
+          }`}
         >
-          Find Issuers for a Publisher
+          {/* Newspaper icon */}
+          <svg className="w-6 h-6 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
+            <path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2" />
+            <line x1="11" y1="8" x2="17" y2="8" />
+            <line x1="11" y1="12" x2="17" y2="12" />
+            <line x1="11" y1="16" x2="17" y2="16" />
+          </svg>
+          <div>
+            <p className={`text-sm font-bold leading-tight ${mode === 'publisher' ? 'text-zinc-900' : 'text-white'}`}>Fill a Placement</p>
+            <p className={`text-xs mt-0.5 leading-snug ${mode === 'publisher' ? 'text-zinc-700' : 'text-zinc-500'}`}>Start with a publisher date → get issuer recommendations</p>
+          </div>
         </button>
       </div>
       {mode === 'issuer' && (

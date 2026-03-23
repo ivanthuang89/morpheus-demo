@@ -13,6 +13,7 @@ interface PacingTabProps {
   customEnd?: string;
   accountId?: string;
   accountName?: string;
+  onNavigateToPartnerships?: () => void;
 }
 
 function getPendingActionsCount(accountId: string): number {
@@ -150,7 +151,7 @@ const STATUS_CHIPS: { label: string; value: StatusFilter }[] = [
   { label: 'Cut',     value: 'Cut' },
 ];
 
-export default function PacingTab({ dateRange = 'last_30d', customStart = '', customEnd = '', accountId = '', accountName = '' }: PacingTabProps) {
+export default function PacingTab({ dateRange = 'last_30d', customStart = '', customEnd = '', accountId = '', accountName = '', onNavigateToPartnerships }: PacingTabProps) {
   const [data, setData] = useState<PacingData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -469,12 +470,23 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                 const type = getChannelType(ch.name);
                 const isSimple = type === 'comms' || type === 'referral';
 
+                const isPartnerships = type === 'partnerships';
+                const cardClickable = isPartnerships && !!onNavigateToPartnerships;
                 return (
-                  <div key={ch.name} className={`bg-zinc-900 border ${rec.color} rounded-xl p-3`}>
+                  <div
+                    key={ch.name}
+                    className={`bg-zinc-900 border ${rec.color} rounded-xl p-3 transition-colors ${cardClickable ? 'hover:bg-zinc-800/70 cursor-pointer' : ''}`}
+                    onClick={cardClickable ? onNavigateToPartnerships : undefined}
+                  >
                     {/* Card header */}
                     <div className="flex items-start justify-between mb-2">
                       <div>
-                        <p className="text-sm font-semibold text-white leading-tight">{ch.name}</p>
+                        <p className="text-sm font-semibold text-white leading-tight flex items-center gap-1.5">
+                          {ch.name}
+                          {cardClickable && (
+                            <span className="text-zinc-500 text-xs">→</span>
+                          )}
+                        </p>
                         {(isPro || isRtg) && (
                           <span className="inline-block mt-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-zinc-700 text-zinc-400 uppercase tracking-wide">
                             {isPro ? 'PRO' : 'RTG'}

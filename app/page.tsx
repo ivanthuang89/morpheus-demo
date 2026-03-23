@@ -469,6 +469,7 @@ export default function Home() {
                 customEnd={customEnd}
                 accountId={selectedAccountId}
                 accountName={appData.accountName ?? AD_ACCOUNTS.find(a => a.id === selectedAccountId)?.name ?? ''}
+                onNavigateToPartnerships={() => setActiveTab('partnerships')}
               />
             )}
             {pacingSubView === 'meta-ads-tracker' && (

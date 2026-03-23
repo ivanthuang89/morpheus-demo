@@ -111,15 +111,24 @@ function parseFullSheet(rawRows: string[][]): SheetRow[] {
 
   const colMap = buildColMap(channelRow, metricRow);
 
-  // DIAGNOSTIC
-  console.log(`[sheets] total raw rows returned: ${rawRows.length}`);
-  console.log(`[sheets] data rows (after slice(4)): ${dataRows.length}`);
-  console.log('[sheets] col A values for raw rows 5–30 (indices 4–29):');
-  for (let i = 4; i < Math.min(30, rawRows.length); i++) {
+  // DIAGNOSTIC — row boundary check
+  console.log(`[sheets:daily] total raw rows returned: ${rawRows.length}`);
+  console.log(`[sheets:daily] data rows (after slice(4)): ${dataRows.length}`);
+  // Show rows 1–4 (header/totals area) to confirm they are being skipped
+  console.log('[sheets:daily] rows 1–4 (should ALL be skipped — headers/totals):');
+  for (let i = 0; i < 4; i++) {
     const raw = rawRows[i]?.[0] ?? '(empty)';
-    const normalized = normalizeDate(raw.trim());
-    const skipped = !normalized || isSkippableDate(normalized);
-    console.log(`  rawRows[${i}] (sheet row ${i + 1}): raw="${raw}" → "${normalized}" skipped=${skipped}`);
+    const norm = normalizeDate(raw.trim());
+    const skip = !norm || isSkippableDate(norm);
+    console.log(`  rawRows[${i}] (sheet row ${i + 1}): date="${raw}" → "${norm}" skipped=${skip} | spend col B="${rawRows[i]?.[1] ?? ''}"`);
+  }
+  // Show last 3 raw rows to catch any trailing totals row
+  console.log('[sheets:daily] last 3 raw rows (check for trailing totals):');
+  for (let i = Math.max(0, rawRows.length - 3); i < rawRows.length; i++) {
+    const raw = rawRows[i]?.[0] ?? '(empty)';
+    const norm = normalizeDate(raw.trim());
+    const skip = !norm || isSkippableDate(norm);
+    console.log(`  rawRows[${i}] (sheet row ${i + 1}): date="${raw}" → "${norm}" skipped=${skip} | spend col B="${rawRows[i]?.[1] ?? ''}"`);
   }
   // END DIAGNOSTIC
 
@@ -127,6 +136,8 @@ function parseFullSheet(rawRows: string[][]): SheetRow[] {
   for (const r of dataRows) {
     const date = normalizeDate(r[0]?.trim() ?? '');
     if (!date || isSkippableDate(date)) continue;
+    // Log every included row with spend so we can verify the full set
+    console.log(`  [daily] INCLUDED: date="${date}" spend(B)="${r[1] ?? ''}" fundedDollars(H)="${r[7] ?? ''}"`);
 
     // Dynamic channel breakdown
     const channels: Record<string, SheetMetrics> = {};
@@ -178,10 +189,22 @@ function parseFullSheet(rawRows: string[][]): SheetRow[] {
 
 // Simple parser for the Forecast (Daily) tab — reads A3:W, no channel breakdown needed.
 function parseRows(rawRows: string[][]): SheetRow[] {
+  // Row boundary diagnostic — show first 6 raw rows so we can confirm data starts in the right place
+  console.log(`[sheets:forecast] raw row count: ${rawRows.length}`);
+  for (let i = 0; i < Math.min(6, rawRows.length); i++) {
+    const dateRaw = rawRows[i]?.[0] ?? '(empty)';
+    const dateNorm = normalizeDate(dateRaw.trim());
+    const skip = !dateNorm || isSkippableDate(dateNorm);
+    const spend = rawRows[i]?.[1] ?? '(empty)';
+    console.log(`  [forecast] rawRows[${i}] (sheet row ${i + 3}): date="${dateRaw}" → "${dateNorm}" skipped=${skip} | spend col B="${spend}"`);
+  }
+
   const results: SheetRow[] = [];
   for (const r of rawRows) {
     const date = normalizeDate(r[0]?.trim() ?? '');
     if (!date || isSkippableDate(date)) continue;
+    // Log every row that passes the filter so we can verify no stray totals rows sneak in
+    console.log(`  [forecast] INCLUDED: date="${date}" spend(B)="${r[1] ?? ''}" fundedDollars(H)="${r[7] ?? ''}"`);
     results.push({
       date,
       actuals: {

@@ -122,7 +122,7 @@ function getChannelRec(ch: ChannelEntry) {
     return { label: 'Partnerships', color: 'border-zinc-700', badge: 'bg-zinc-800 text-zinc-400', dot: 'bg-zinc-500' };
   if (ch.funded === 0)
     return { label: 'No Data', color: 'border-zinc-700', badge: 'bg-zinc-800 text-zinc-500', dot: 'bg-zinc-600' };
-  if (ch.roas > 200 && ch.cpFunded > 0 && ch.cpFunded < 1500)
+  if (ch.roas >= 150)
     return { label: 'Scale', color: 'border-emerald-800', badge: 'bg-emerald-950 text-emerald-400', dot: 'bg-emerald-400' };
   if (ch.roas < 50 && ch.spend > 500)
     return { label: 'Cut', color: 'border-red-900', badge: 'bg-red-950 text-red-400', dot: 'bg-red-500' };
@@ -271,7 +271,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
   const filteredChannels = channelList.filter(ch => {
     const type = getChannelType(ch.name);
     if (typeFilter && type !== typeFilter) return false;
-    if (statusFilter && getChannelRec(ch).label !== statusFilter) return false;
+    if (statusFilter && getChannelType(ch.name) === 'paid' && getChannelRec(ch).label !== statusFilter) return false;
     return true;
   });
 
@@ -492,11 +492,11 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                       <div className="grid grid-cols-2 gap-1.5">
                         <div>
                           <p className="text-[10px] text-zinc-500 uppercase tracking-wide mb-0.5">Funded $</p>
-                          <p className="text-xs font-semibold text-cyan-300">{ch.fundedDollars > 0 ? fmt2(ch.fundedDollars) : '—'}</p>
+                          <p className="text-xs font-semibold text-cyan-300">{fmt2(ch.fundedDollars)}</p>
                         </div>
                         <div>
                           <p className="text-[10px] text-zinc-500 uppercase tracking-wide mb-0.5">Funded Investors</p>
-                          <p className="text-xs font-semibold text-zinc-300">{ch.funded > 0 ? fmtInt(ch.funded) : '—'}</p>
+                          <p className="text-xs font-semibold text-zinc-300">{fmtInt(ch.funded)}</p>
                         </div>
                       </div>
                     ) : (
@@ -516,15 +516,15 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                           {/* Funded ROAS */}
                           <div>
                             <p className="text-[10px] text-zinc-500 uppercase tracking-wide mb-0.5">Funded ROAS</p>
-                            <p className={`text-xs font-semibold ${ch.roas > 200 ? 'text-emerald-400' : ch.roas < 50 ? 'text-red-400' : 'text-amber-400'}`}>
-                              {ch.roas > 0 ? fmtPct(ch.roas) : '—'}
+                            <p className={`text-xs font-semibold ${ch.roas >= 150 ? 'text-emerald-400' : ch.roas < 50 ? 'text-red-400' : 'text-amber-400'}`}>
+                              {fmtPct(ch.roas)}
                             </p>
                           </div>
 
                           {/* Funded $ */}
                           <div>
                             <p className="text-[10px] text-zinc-500 uppercase tracking-wide mb-0.5">Funded $</p>
-                            <p className="text-xs font-semibold text-cyan-300">{ch.fundedDollars > 0 ? fmt2(ch.fundedDollars) : '—'}</p>
+                            <p className="text-xs font-semibold text-cyan-300">{fmt2(ch.fundedDollars)}</p>
                             {ch.funded > 0 && <p className="text-[10px] text-zinc-600 mt-0.5">{fmtInt(ch.funded)} inv</p>}
                           </div>
 

@@ -93,6 +93,8 @@ function SkeletonCard() {
 // Per-session cache keyed by date range + headlines
 const insightsCache: Record<string, string> = {};
 
+const DEFAULT_COL_WIDTHS: Record<string, number> = { date: 96, publisher: 144, placement: 144, headline: 192, spend: 96, funded: 96, roas: 80, preview: 64 };
+
 export default function PartnershipsTab({ dateRange = 'last_30d', customStart = '', customEnd = '', accountId = '' }: PartnershipsTabProps) {
   const [allRows, setAllRows]   = useState<PartnershipRow[]>([]);
   const [loading, setLoading]   = useState(true);
@@ -107,10 +109,16 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
   const [selectedPublisher, setSelectedPublisher] = useState('all');
   const [logSort, setLogSort] = useState<{ col: LogSortCol; dir: 'desc' | 'asc'; cycle: 1 | 2 } | null>(null);
   const [logSearch, setLogSearch] = useState('');
-  const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
-
   // Content Analysis data (from PDF pipeline)
   const [contentRows, setContentRows] = useState<ContentAnalysisRow[]>([]);
+
+  // Resizable column widths (persisted to localStorage)
+  const [colWidths, setColWidths] = useState<Record<string, number>>(() => {
+    if (typeof window === 'undefined') return DEFAULT_COL_WIDTHS;
+    try { const s = localStorage.getItem('sendlog_col_widths'); return s ? { ...DEFAULT_COL_WIDTHS, ...JSON.parse(s) } : DEFAULT_COL_WIDTHS; }
+    catch { return DEFAULT_COL_WIDTHS; }
+  });
+  const resizeRef = useRef<{ col: string; startX: number; startW: number } | null>(null);
 
   const abortRef   = useRef<AbortController | null>(null);
   const hasFetched = useRef(false);
@@ -176,7 +184,6 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
     setInsights('');
     setSelectedPublisher('all');
     setLogSearch('');
-    setExpandedRows(new Set());
     if (abortRef.current) { abortRef.current.abort(); abortRef.current = null; }
   }, [dateRange, customStart, customEnd]);
 
@@ -297,6 +304,20 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
     if (!logSort || logSort.col !== col) return <span className="text-zinc-700 ml-0.5">↕</span>;
     return <span className="text-cyan-400 ml-0.5">{logSort.dir === 'desc' ? '↓' : '↑'}</span>;
   };
+
+  function startResize(col: string, e: React.MouseEvent) {
+    e.preventDefault();
+    resizeRef.current = { col, startX: e.clientX, startW: colWidths[col] ?? 100 };
+    const onMove = (ev: MouseEvent) => {
+      if (!resizeRef.current) return;
+      const { col: c, startX, startW } = resizeRef.current;
+      const newW = Math.max(48, startW + (ev.clientX - startX));
+      setColWidths(prev => { const next = { ...prev, [c]: newW }; localStorage.setItem('sendlog_col_widths', JSON.stringify(next)); return next; });
+    };
+    const onUp = () => { document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp); resizeRef.current = null; };
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  }
 
   // Content Intelligence — uses filtered rows + content analysis data when available
   const generateInsights = useCallback(async (force = false) => {
@@ -467,7 +488,6 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
                   <th onClick={() => handleTrendSort('avgRoas')} className="text-right px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none">
                     Avg ROAS {trendSortArrow('avgRoas')}
                   </th>
-                  <th className="text-center px-3 py-2.5">Trend</th>
                   <th className="text-left px-3 py-2.5">Best Headline</th>
                   <th className="text-left px-3 py-2.5">Worst Headline</th>
                 </tr>
@@ -475,13 +495,11 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
               <tbody className="divide-y divide-zinc-800">
                 {sortedTrends.map(p => {
                   const roasCls  = p.avgRoas >= 100 ? 'text-emerald-400' : p.avgRoas >= 50 ? 'text-amber-400' : 'text-red-400';
-                  const trendCls = p.trend === '↑' ? 'text-emerald-400' : p.trend === '↓' ? 'text-red-400' : 'text-zinc-400';
                   return (
                     <tr key={p.publisher} className="hover:bg-zinc-800/40 transition-colors">
                       <td className="px-4 py-2.5 text-zinc-200 font-medium">{p.publisher}</td>
                       <td className="px-3 py-2.5 text-right font-mono text-zinc-300">{p.sends}</td>
                       <td className={`px-3 py-2.5 text-right font-mono font-semibold ${roasCls}`}>{fmtP(p.avgRoas)}</td>
-                      <td className={`px-3 py-2.5 text-center font-bold ${trendCls}`}>{p.trend}</td>
                       <td className="px-3 py-2.5 text-zinc-300 max-w-[200px]">
                         <span title={p.best.headline} className="truncate block">{truncate(p.best.headline)}</span>
                         <span className="text-zinc-600 text-xs">({fmtP(p.best.roas)})</span>
@@ -614,7 +632,7 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
 
         {/* Top scroll mirror */}
         <div ref={topScrollRef} className="overflow-x-auto overflow-y-hidden bg-zinc-800/30 border-b border-zinc-700/50" style={{ height: '10px' }}>
-          <div style={{ width: '1600px', height: '1px' }} />
+          <div style={{ width: '760px', height: '1px' }} />
         </div>
 
         <div ref={tableWrapRef} className="overflow-x-auto">
@@ -629,89 +647,57 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
               <button onClick={() => setLogSearch('')} className="text-xs text-cyan-500 hover:text-cyan-400">Clear search</button>
             </div>
           ) : (
-            <table className="w-full text-xs" style={{ minWidth: '1600px' }}>
+            <table className="w-full text-xs" style={{ minWidth: '760px', tableLayout: 'fixed' }}>
               <thead>
                 <tr className="bg-zinc-800/50 border-b border-zinc-700 text-zinc-400 font-medium">
-                  <th onClick={() => handleLogSort('date')} className="text-left px-4 py-2.5 w-24 cursor-pointer hover:text-zinc-200 select-none">
+                  <th onClick={() => handleLogSort('date')} style={{ width: colWidths.date, position: 'relative' }} className="text-left px-4 py-2.5 cursor-pointer hover:text-zinc-200 select-none">
                     Date {logSortArrow('date')}
+                    <div onMouseDown={e => startResize('date', e)} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-cyan-500/30 z-10" />
                   </th>
-                  <th className="text-left px-3 py-2.5 w-36">Publisher</th>
-                  <th className="text-left px-3 py-2.5 w-36">Placement</th>
-                  <th className="text-left px-3 py-2.5 w-48">Headline</th>
-                  <th className="text-left px-3 py-2.5 w-48">Angle</th>
-                  <th className="text-left px-3 py-2.5 w-24">Tone</th>
-                  <th className="text-left px-3 py-2.5">Placement Text</th>
-                  <th onClick={() => handleLogSort('spend')} className="text-right px-3 py-2.5 w-24 cursor-pointer hover:text-zinc-200 select-none">
+                  <th style={{ width: colWidths.publisher, position: 'relative' }} className="text-left px-3 py-2.5 select-none">Publisher
+                    <div onMouseDown={e => startResize('publisher', e)} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-cyan-500/30 z-10" />
+                  </th>
+                  <th style={{ width: colWidths.placement, position: 'relative' }} className="text-left px-3 py-2.5 select-none">Placement
+                    <div onMouseDown={e => startResize('placement', e)} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-cyan-500/30 z-10" />
+                  </th>
+                  <th style={{ width: colWidths.headline, position: 'relative' }} className="text-left px-3 py-2.5 select-none">Headline
+                    <div onMouseDown={e => startResize('headline', e)} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-cyan-500/30 z-10" />
+                  </th>
+                  <th onClick={() => handleLogSort('spend')} style={{ width: colWidths.spend, position: 'relative' }} className="text-right px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none">
                     Spend {logSortArrow('spend')}
+                    <div onMouseDown={e => { e.stopPropagation(); startResize('spend', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-cyan-500/30 z-10" />
                   </th>
-                  <th onClick={() => handleLogSort('funded')} className="text-right px-3 py-2.5 w-24 cursor-pointer hover:text-zinc-200 select-none">
+                  <th onClick={() => handleLogSort('funded')} style={{ width: colWidths.funded, position: 'relative' }} className="text-right px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none">
                     Funded $ {logSortArrow('funded')}
+                    <div onMouseDown={e => { e.stopPropagation(); startResize('funded', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-cyan-500/30 z-10" />
                   </th>
-                  <th onClick={() => handleLogSort('roas')} className="text-right px-3 py-2.5 w-20 cursor-pointer hover:text-zinc-200 select-none">
+                  <th onClick={() => handleLogSort('roas')} style={{ width: colWidths.roas, position: 'relative' }} className="text-right px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none">
                     ROAS {logSortArrow('roas')}
+                    <div onMouseDown={e => { e.stopPropagation(); startResize('roas', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-cyan-500/30 z-10" />
                   </th>
-                  <th className="text-center px-3 py-2.5 w-16">Preview</th>
+                  <th style={{ width: colWidths.preview }} className="text-center px-3 py-2.5 select-none">Preview</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800">
                 {searchFiltered.map((row, i) => {
-                  const isStrong = row.roas > 100;
-                  const isWeak   = row.spend > 500 && row.roas < 50;
-                  const borderCls = isStrong ? 'border-l-2 border-l-emerald-600' : isWeak ? 'border-l-2 border-l-red-700' : '';
-                  const ca = contentMap.get(`${row.date}|${row.publisher}`);
-                  const expandKey = `${row.date}|${row.publisher}|${row.placement}`;
-                  const isExpanded = expandedRows.has(expandKey);
-                  const toggleExpand = () => setExpandedRows(prev => {
-                    const next = new Set(prev);
-                    if (next.has(expandKey)) next.delete(expandKey); else next.add(expandKey);
-                    return next;
-                  });
+                  const isStrong = row.roas >= 100;
+                  const borderCls = isStrong ? 'border-l-2 border-l-emerald-600' : row.spend > 500 && row.roas < 50 ? 'border-l-2 border-l-red-700' : '';
                   return (
                     <tr key={i} className={`hover:bg-zinc-800/40 transition-colors align-top ${borderCls}`}>
-                      <td className="px-4 py-3 text-zinc-400 whitespace-nowrap">{row.date}</td>
-                      <td className="px-3 py-3 text-zinc-200 font-medium">
-                        <div className="truncate max-w-[144px]"><Highlight text={row.publisher} query={logSearch} /></div>
+                      <td className="px-4 py-3 text-zinc-400 whitespace-nowrap overflow-hidden text-ellipsis">{row.date}</td>
+                      <td className="px-3 py-3 text-zinc-200 font-medium overflow-hidden">
+                        <div className="truncate"><Highlight text={row.publisher} query={logSearch} /></div>
                       </td>
-                      <td className="px-3 py-3 text-zinc-400 truncate max-w-[144px]">
-                        <Highlight text={row.placement} query={logSearch} />
+                      <td className="px-3 py-3 text-zinc-400 overflow-hidden">
+                        <div className="truncate"><Highlight text={row.placement} query={logSearch} /></div>
                       </td>
-                      <td className="px-3 py-3 text-zinc-200 max-w-[192px]">
+                      <td className="px-3 py-3 text-zinc-200 overflow-hidden">
                         <div className="truncate" title={row.headline}><Highlight text={row.headline} query={logSearch} /></div>
                       </td>
-                      {/* Angle */}
-                      <td className="px-3 py-3 max-w-[192px]">
-                        {ca?.angle
-                          ? <div className="text-zinc-300 leading-snug"><Highlight text={ca.angle} query={logSearch} /></div>
-                          : <span className="text-zinc-700 italic">Analysis pending</span>}
-                      </td>
-                      {/* Tone */}
-                      <td className="px-3 py-3">
-                        {ca?.tone ? (
-                          <span className="text-[11px] px-1.5 py-0.5 rounded-md bg-zinc-800 border border-zinc-700 text-zinc-400 whitespace-nowrap">
-                            <Highlight text={ca.tone} query={logSearch} />
-                          </span>
-                        ) : <span className="text-zinc-700">—</span>}
-                      </td>
-                      {/* Placement Text */}
-                      <td className="px-3 py-3 max-w-[260px]">
-                        {ca?.placementText ? (
-                          <div>
-                            <div className={`text-zinc-500 leading-snug ${isExpanded ? '' : 'line-clamp-2'}`}>
-                              <Highlight text={isExpanded ? ca.placementText : ca.placementText.slice(0, 200)} query={logSearch} />
-                              {!isExpanded && ca.placementText.length > 200 && '…'}
-                            </div>
-                            {ca.placementText.length > 200 && (
-                              <button onClick={toggleExpand} className="text-[11px] text-cyan-600 hover:text-cyan-400 mt-0.5 transition-colors">
-                                {isExpanded ? 'Collapse' : 'Read more'}
-                              </button>
-                            )}
-                          </div>
-                        ) : <span className="text-zinc-700">—</span>}
-                      </td>
-                      <td className="px-3 py-3 text-right font-mono text-zinc-200">{row.spend > 0 ? fmtC(row.spend) : '—'}</td>
-                      <td className="px-3 py-3 text-right font-mono text-zinc-200">{row.fundedDollars > 0 ? fmtC(row.fundedDollars) : '—'}</td>
-                      <td className={`px-3 py-3 text-right font-mono font-semibold ${isStrong ? 'text-emerald-400' : isWeak ? 'text-red-400' : 'text-zinc-300'}`}>
-                        {row.roas > 0 ? fmtP(row.roas) : '—'}
+                      <td className="px-3 py-3 text-right font-mono text-zinc-200">{fmtC(row.spend)}</td>
+                      <td className="px-3 py-3 text-right font-mono text-zinc-200">{fmtC(row.fundedDollars)}</td>
+                      <td className={`px-3 py-3 text-right font-mono font-semibold ${isStrong ? 'text-emerald-400' : 'text-red-400'}`}>
+                        {fmtP(row.roas)}
                       </td>
                       <td className="px-3 py-3 text-center">
                         {row.previewUrl ? (
@@ -731,7 +717,7 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
 
         {/* Bottom scroll mirror */}
         <div ref={botScrollRef} className="overflow-x-auto overflow-y-hidden bg-zinc-800/30 border-t border-zinc-700/50" style={{ height: '10px' }}>
-          <div style={{ width: '1600px', height: '1px' }} />
+          <div style={{ width: '760px', height: '1px' }} />
         </div>
       </div>
 

@@ -10,28 +10,26 @@ import { AD_ACCOUNTS } from '@/lib/accounts';
 import { parseAPIResponse } from '@/lib/parseData';
 import TestTracker from '@/components/TestTracker';
 import IvanBot from '@/components/IvanBot';
-import ClientHub from '@/components/ClientHub';
+import FloatingDocUpload from '@/components/FloatingDocUpload';
 import PacingTab from '@/components/PacingTab';
 import SnapshotTab, { type SnapshotSavedState } from '@/components/SnapshotTab';
 import PartnershipsTab from '@/components/PartnershipsTab';
 import DISTab, { type DISView } from '@/components/DISTab';
 
 type NavMode = 'morpheus' | 'dis';
-type Tab = 'pacing' | 'partnerships' | 'ivanbot' | 'clienthub';
+type Tab = 'pacing' | 'partnerships' | 'ivanbot';
 type PacingSubView = 'cross-channel' | 'meta-ads-tracker' | 'snapshot';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'pacing',       label: 'Pacing' },
   { id: 'partnerships', label: 'Partnerships' },
   { id: 'ivanbot',      label: 'Agents' },
-  { id: 'clienthub',    label: 'Settings' },
 ];
 
 const DIS_TABS: { id: DISView; label: string }[] = [
-  { id: 'library',         label: 'Newsletter Library' },
-  { id: 'issuer-match',    label: 'Issuer Match' },
-  { id: 'publisher-match', label: 'Publisher Match' },
-  { id: 'content-repo',    label: 'Content Repository' },
+  { id: 'library',      label: 'Newsletter Library' },
+  { id: 'matchmaker',   label: 'Matchmaker' },
+  { id: 'content-repo', label: 'Content Repository' },
 ];
 
 const DATE_OPTIONS = [
@@ -509,13 +507,12 @@ export default function Home() {
             customEnd={customEnd}
           />
         )}
-        {navMode === 'morpheus' && activeTab === 'clienthub' && (
-          <ClientHub
-            data={appData}
-            accounts={accounts}
-          />
-        )}
       </main>
+
+      {/* Floating document upload button */}
+      {navMode === 'morpheus' && (
+        <FloatingDocUpload accountId={selectedAccountId} />
+      )}
 
       {/* Footer */}
       <footer className="border-t border-zinc-800 mt-12">

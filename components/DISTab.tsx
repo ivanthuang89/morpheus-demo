@@ -6,7 +6,7 @@ import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-export type DISView = 'library' | 'issuer-match' | 'publisher-match' | 'content-repo';
+export type DISView = 'library' | 'matchmaker' | 'content-repo';
 
 type ConfidenceTier = 'Emerging' | 'Promising' | 'Reliable' | 'Proven';
 
@@ -472,14 +472,21 @@ function DowBars({ rows }: { rows: DisRow[] }) {
 
 // ── Sort header cell ──────────────────────────────────────────────────────────
 
-function Th({ label, col, sortKey, sortDir, onSort }: {
-  label: string; col: SortKey; sortKey: SortKey; sortDir: 'asc' | 'desc'; onSort: (k: SortKey) => void;
+function Th({ label, col, sortKey, sortDir, onSort, tooltip }: {
+  label: string; col: SortKey; sortKey: SortKey; sortDir: 'asc' | 'desc'; onSort: (k: SortKey) => void; tooltip?: string;
 }) {
   const active = sortKey === col;
   return (
     <th onClick={() => onSort(col)} className="px-3 py-2.5 text-left text-xs font-medium text-zinc-400 hover:text-zinc-200 cursor-pointer select-none whitespace-nowrap">
       <span className="flex items-center gap-1">
-        {label}
+        {tooltip ? (
+          <span className="relative group/thcol">
+            {label}
+            <span className="absolute bottom-full left-0 mb-1.5 z-50 invisible group-hover/thcol:visible opacity-0 group-hover/thcol:opacity-100 transition-opacity duration-150 pointer-events-none whitespace-nowrap bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-[11px] text-zinc-200 shadow-xl font-normal normal-case">
+              {tooltip}
+            </span>
+          </span>
+        ) : label}
         <span className={`text-[10px] ${active ? 'text-cyan-400' : 'text-zinc-600'}`}>
           {active ? (sortDir === 'desc' ? '↓' : '↑') : '↕'}
         </span>
@@ -1895,6 +1902,51 @@ function PublisherMatchView({
   );
 }
 
+// ── Matchmaker (combines Issuer Match + Publisher Match) ──────────────────────
+
+function MatchmakerView({
+  rows, clients, publishers, onViewPublisher, initialState, ageMatchData,
+}: {
+  rows: DisRow[];
+  clients: string[];
+  publishers: string[];
+  onViewPublisher: (pub: string, state: SavedIssuerState) => void;
+  initialState?: SavedIssuerState;
+  ageMatchData: AgeMatchData | null;
+}) {
+  const [mode, setMode] = useState<'issuer' | 'publisher'>(initialState ? 'issuer' : 'issuer');
+  return (
+    <div className="space-y-4">
+      <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-4 py-3 flex items-center gap-2">
+        <button
+          onClick={() => setMode('issuer')}
+          className={`text-sm px-3 py-1.5 rounded-lg transition-colors ${mode === 'issuer' ? 'bg-cyan-500/10 text-cyan-300 border border-cyan-500/30' : 'text-zinc-400 hover:text-zinc-200 border border-transparent'}`}
+        >
+          Find Publishers for an Issuer
+        </button>
+        <button
+          onClick={() => setMode('publisher')}
+          className={`text-sm px-3 py-1.5 rounded-lg transition-colors ${mode === 'publisher' ? 'bg-cyan-500/10 text-cyan-300 border border-cyan-500/30' : 'text-zinc-400 hover:text-zinc-200 border border-transparent'}`}
+        >
+          Find Issuers for a Publisher
+        </button>
+      </div>
+      {mode === 'issuer' && (
+        <IssuerMatchView
+          rows={rows}
+          clients={clients}
+          onViewPublisher={onViewPublisher}
+          initialState={initialState}
+          ageMatchData={ageMatchData}
+        />
+      )}
+      {mode === 'publisher' && (
+        <PublisherMatchView rows={rows} publishers={publishers} ageMatchData={ageMatchData} />
+      )}
+    </div>
+  );
+}
+
 // ── Main DISTab component ─────────────────────────────────────────────────────
 
 export default function DISTab({
@@ -2140,8 +2192,7 @@ export default function DISTab({
               })()}</p>
             <p className="text-xs text-zinc-600 mt-0.5">
               {view === 'library' && 'Research publishers before you buy'}
-              {view === 'issuer-match' && 'Find the best publishers for a new issuer'}
-              {view === 'publisher-match' && 'Find the best issuers for an available placement'}
+              {view === 'matchmaker' && 'Match issuers to publishers or publishers to issuers'}
               {view === 'content-repo' && 'Search 2,400+ placements by keyword, publisher, or issuer'}
             </p>
           </div>
@@ -2161,20 +2212,16 @@ export default function DISTab({
         )}
       </div>
 
-      {/* Issuer Match view */}
-      {view === 'issuer-match' && (
-        <IssuerMatchView
+      {/* Matchmaker view */}
+      {view === 'matchmaker' && (
+        <MatchmakerView
           rows={data?.rows ?? []}
           clients={data?.clients ?? []}
+          publishers={data?.publishers ?? []}
           onViewPublisher={handleViewPublisher}
           initialState={savedIssuerState ?? undefined}
           ageMatchData={ageMatchData}
         />
-      )}
-
-      {/* Publisher Match view */}
-      {view === 'publisher-match' && (
-        <PublisherMatchView rows={data?.rows ?? []} publishers={data?.publishers ?? []} ageMatchData={ageMatchData} />
       )}
 
       {/* Content Repository view */}
@@ -2186,25 +2233,13 @@ export default function DISTab({
           {/* Filters */}
           <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-5 py-4">
             <div className="flex gap-3 flex-wrap">
-              <div className="relative flex-1 min-w-[200px]">
-                <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-500 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                </svg>
-                <input
-                  type="text"
-                  value={publisherSearch}
-                  onChange={e => { setPublisherSearch(e.target.value); setSelectedPublisher(null); }}
-                  placeholder="Search publishers…"
-                  className="w-full bg-zinc-800 border border-zinc-700 rounded-lg pl-8 pr-7 py-2 text-sm text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-cyan-500"
-                />
-                {publisherSearch && (
-                  <button
-                    onClick={() => { setPublisherSearch(''); setSelectedPublisher(null); }}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 transition-colors"
-                    aria-label="Clear search"
-                  >×</button>
-                )}
-              </div>
+              <SearchableSelect
+                options={data?.publishers ?? []}
+                value={publisherSearch}
+                onChange={v => { setPublisherSearch(v); setSelectedPublisher(null); }}
+                placeholder="Search publishers…"
+                className="flex-1 min-w-[200px]"
+              />
               <SearchableSelect
                 options={data?.clients ?? []}
                 value={selectedClient}
@@ -2250,7 +2285,7 @@ export default function DISTab({
                 onClose={() => { setSelectedPublisher(null); setSavedIssuerState(null); }}
                 onBackToIssuerMatch={savedIssuerState ? () => {
                   setSelectedPublisher(null);
-                  onViewChange('issuer-match');
+                  onViewChange('matchmaker');
                 } : undefined}
                 ageMatchData={ageMatchData}
               />
@@ -2275,8 +2310,8 @@ export default function DISTab({
                       <Th label="Avg Cost per Funded"  col="cpa"                sortKey={sortKey} sortDir={sortDir} onSort={handleSort} />
                       <Th label="Total Funded $"       col="totalFundedDollars" sortKey={sortKey} sortDir={sortDir} onSort={handleSort} />
                       <Th label="Funded Investors"     col="totalFunded"        sortKey={sortKey} sortDir={sortDir} onSort={handleSort} />
-                      <Th label="Best Client"          col="bestClient"         sortKey={sortKey} sortDir={sortDir} onSort={handleSort} />
-                      <Th label="Best Urgency Lift"    col="bestUrgencyLift"    sortKey={sortKey} sortDir={sortDir} onSort={handleSort} />
+                      <Th label="Best Client"          col="bestClient"         sortKey={sortKey} sortDir={sortDir} onSort={handleSort} tooltip="Issuer with highest avg ROAS for this publisher" />
+                      <Th label="Best Urgency Lift"    col="bestUrgencyLift"    sortKey={sortKey} sortDir={sortDir} onSort={handleSort} tooltip="% difference in avg ROAS between urgency vs Evergreen sends" />
                     </tr>
                   </thead>
                   <tbody>

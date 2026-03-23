@@ -183,11 +183,17 @@ function parseFullSheet(rawRows: string[][], accountId = ''): SheetRow[] {
 
   console.log(`[sheets:daily] accountId="${accountId}" skipped ${skippedCount} non-date rows (totals/headers)`);
 
-  // Log active channels (spend > 0 across all parsed rows)
-  const activeChannels = Object.entries(channelSpendTotals)
-    .filter(([, s]) => s > 0)
-    .map(([ch]) => ch);
-  console.log(`[sheets:daily] accountId="${accountId}" — ${results.length} data rows parsed, ${activeChannels.length} channels with spend > 0: [${activeChannels.join(', ')}]`);
+  // Log every detected channel with its MTD spend so we can spot miscategorization
+  const allChannelEntries = Object.entries(channelSpendTotals).sort(([, a], [, b]) => b - a);
+  console.log(`[sheets:daily] accountId="${accountId}" — ${results.length} data rows parsed, ${allChannelEntries.length} channels detected:`);
+  for (const [ch, spend] of allChannelEntries) {
+    console.log(`  [sheets:daily]   channel="${ch}"  MTD spend=$${spend.toFixed(2)}`);
+  }
+
+  // Log how fixed-column actuals/totals row[1..7] map vs channel sums — helps catch double-counting
+  const fixedTotalsSpend  = results.reduce((s, r) => s + r.actuals.spend, 0);
+  const channelSumSpend   = results.reduce((s, r) => s + Object.values(r.channels).reduce((cs, m) => cs + m.spend, 0), 0);
+  console.log(`[sheets:daily] accountId="${accountId}" — fixed-col actuals spend total=$${fixedTotalsSpend.toFixed(2)}, sum-of-channels spend total=$${channelSumSpend.toFixed(2)}, diff=$${(channelSumSpend - fixedTotalsSpend).toFixed(2)}`);
 
   return results;
 }

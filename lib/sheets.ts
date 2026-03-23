@@ -355,8 +355,12 @@ ${weakHeadlines.length > 0 ? `\nUnderperforming headlines (ROAS < 50%, spend > $
 }
 
 export async function fetchSheetsData(sheetId: string): Promise<{ daily: SheetRow[]; forecast: SheetRow[] }> {
+  console.log(`[sheets] fetchSheetsData called with sheetId="${sheetId}"`);
   const cached = caches.get(sheetId);
-  if (cached && Date.now() - cached.ts < CACHE_TTL) return cached.data;
+  if (cached && Date.now() - cached.ts < CACHE_TTL) {
+    console.log(`[sheets] returning cached data for sheetId="${sheetId}"`);
+    return cached.data;
+  }
 
   const credentials = {
     client_email: 'morpheus-sheets@morpheus-490203.iam.gserviceaccount.com',

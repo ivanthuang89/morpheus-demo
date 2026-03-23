@@ -1,14 +1,32 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { fetchSheetsData } from '@/lib/sheets';
+import { fetchSheetsData, buildAccountsList } from '@/lib/sheets';
 import { AD_ACCOUNTS } from '@/lib/accounts';
 
-const DEFAULT_SHEET_ID = '16ODUD7ZuXzVjZW4cFGBbNZVnuxUs-lTtYEz-0mNd_nM';
+export const runtime = 'nodejs';
 
 export async function GET(req: NextRequest) {
   try {
-    const accountId = req.nextUrl.searchParams.get('accountId');
-    const account = AD_ACCOUNTS.find(a => a.id === accountId);
-    const sheetId = account?.sheetId ?? DEFAULT_SHEET_ID;
+    const accountId = req.nextUrl.searchParams.get('accountId') ?? '';
+
+    // 1. Check hardcoded accounts first (fast path)
+    let sheetId = AD_ACCOUNTS.find(a => a.id === accountId)?.sheetId;
+
+    // 2. If not found there, check the master accounts sheet (covers dynamically-added accounts)
+    if (!sheetId) {
+      const masterAccounts = await buildAccountsList();
+      sheetId = masterAccounts.find(a => a.id === accountId)?.sheetId;
+    }
+
+    console.log(`[sheets/route] incoming accountId="${accountId}" resolved sheetId="${sheetId ?? 'NOT FOUND'}"`);
+
+    // 3. No sheet ID found — return an error instead of falling back to another account's data
+    if (!sheetId) {
+      console.error(`[sheets/route] no sheetId for accountId="${accountId}" — refusing to fall back`);
+      return NextResponse.json(
+        { error: `No sheet configured for account "${accountId}"` },
+        { status: 404 }
+      );
+    }
 
     const data = await fetchSheetsData(sheetId);
     return NextResponse.json(data, {

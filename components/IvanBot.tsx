@@ -503,8 +503,8 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
         body: JSON.stringify({
           adSets: [],
           thresholds: {},
-          systemPromptOverride: 'Return ONLY a JSON array of exactly 3 short follow-up question strings. Max 8 words each. No explanation, no preamble, no markdown. Output nothing except the JSON array. Example: ["Question one?","Question two?","Question three?"]',
-          messages: [{ role: 'user', content: `Suggest 3 follow-up questions a media buyer might ask based on this response:\n\n${lastResponse.slice(0, 600)}` }],
+          systemPrompt: 'Return ONLY a valid JSON array of exactly 3 short follow-up question strings. No explanation, no preamble, no markdown, no code fences. Output nothing except the raw JSON array. Example: ["Question one?","Question two?","Question three?"]',
+          messages: [{ role: 'user', content: `Generate 3 specific follow-up questions a media buyer might ask based on this response:\n\n${lastResponse.slice(0, 800)}` }],
         }),
       });
       console.log('[followups] response status:', res.status, res.ok);
@@ -538,7 +538,7 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
           } catch { /* unparseable */ }
         }
       }
-      chips = chips.filter((s: unknown) => typeof s === 'string').slice(0, 3);
+      chips = chips.filter((s: unknown) => typeof s === 'string' && (s as string).trim().length > 0).slice(0, 3);
       console.log('[followups] result:', chips);
       if (chips.length > 0) setFollowUps(chips);
     } catch (err) {

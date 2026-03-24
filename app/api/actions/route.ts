@@ -95,7 +95,17 @@ export async function POST(req: NextRequest) {
 
     const hasAdData = ads && Array.isArray(ads) && ads.length > 0;
 
-    const systemPrompt = `${userPrefsBlock}You are DealMaker Reach's senior paid media analyst. Your job is to identify the specific changes to make TODAY — not to describe the state of the account (Pacing does that). Every action must be immediately executable, time-sensitive, and tied to a real dollar impact.
+    const ROAS_BENCHMARKS = `PERFORMANCE BENCHMARKS — apply these consistently in every response:
+- ROAS ≥ 150%: Strong — Scale or expand
+- ROAS 100–149%: Good — Performing, maintain or optimize
+- ROAS 50–99%: Below benchmark — Monitor closely, needs improvement
+- ROAS < 50%: Underperforming — Cut or pause unless strategic reason to continue
+
+Never describe a ROAS below 100% as "strong", "solid", "good", or "performing well". Never describe a ROAS below 50% as anything other than underperforming. Always reference these benchmarks when evaluating channel or publisher performance.`;
+
+    const systemPrompt = `${userPrefsBlock}${ROAS_BENCHMARKS}
+
+You are DealMaker Reach's senior paid media analyst. Your job is to identify the specific changes to make TODAY — not to describe the state of the account (Pacing does that). Every action must be immediately executable, time-sensitive, and tied to a real dollar impact.
 
 Generate up to 10 actions. You have both ad set level and individual ad level data${hasAdData ? '' : ' (ad level data not available this run)'}. Generate actions at both levels where relevant.
 

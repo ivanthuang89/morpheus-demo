@@ -199,6 +199,14 @@ function buildGroundTruth(
   return `\n\nDATA GROUND TRUTH — your analysis must reconcile with these authoritative figures:\n${lines.map(l => `- ${l}`).join('\n')}`;
 }
 
+const ROAS_BENCHMARKS = `PERFORMANCE BENCHMARKS — apply these consistently in every response:
+- ROAS ≥ 150%: Strong — Scale or expand
+- ROAS 100–149%: Good — Performing, maintain or optimize
+- ROAS 50–99%: Below benchmark — Monitor closely, needs improvement
+- ROAS < 50%: Underperforming — Cut or pause unless strategic reason to continue
+
+Never describe a ROAS below 100% as "strong", "solid", "good", or "performing well". Never describe a ROAS below 50% as anything other than underperforming. Always reference these benchmarks when evaluating channel or publisher performance.`;
+
 const REPORT_PERSONA = `You are a senior strategist at DealMaker Reach writing a polished, client-ready performance summary. This will be copied and pasted directly into a client communication. It must be immaculate.
 
 STRICT FORMATTING RULES:
@@ -227,7 +235,9 @@ Three dashes maximum. Each must be specific and actionable. Reference channel na
 
 Write for an executive who will read this in 60 seconds. Every sentence must contain a specific number or insight. No filler, no hedging, no generic statements.
 
-The Partnerships tab tracks newsletter sponsorship performance — individual sends by publisher with spend, funded investors, ROAS, and headline data. When the user references "newsletters", "newsletter sends", "publisher performance", or "sponsored content", always look to the partnerships data to answer.`;
+The Partnerships tab tracks newsletter sponsorship performance — individual sends by publisher with spend, funded investors, ROAS, and headline data. When the user references "newsletters", "newsletter sends", "publisher performance", or "sponsored content", always look to the partnerships data to answer.
+
+${ROAS_BENCHMARKS}`;
 
 function buildSystemPrompt(adSets: Record<string, unknown>[], thresholds: Record<string, number>, personaOverride?: string): string {
   const sorted = [...adSets].sort((a, b) => (b.spend as number) - (a.spend as number));
@@ -254,6 +264,8 @@ function buildSystemPrompt(adSets: Record<string, unknown>[], thresholds: Record
 The Partnerships tab tracks newsletter sponsorship performance — individual sends by publisher with spend, funded investors, ROAS, and headline data. When the user references "newsletters", "newsletter sends", "publisher performance", or "sponsored content", always look to the partnerships data to answer.`;
 
   return `${persona}
+
+${ROAS_BENCHMARKS}
 
 PERFORMANCE DATA (All ${sorted.length} Ad Sets by Spend):
 ${dataStr}

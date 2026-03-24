@@ -58,39 +58,24 @@ function metricField(raw: string): keyof SheetMetrics | null {
   return null;
 }
 
-// Build column → {channel, metric} map from the header rows.
+// Build column → {channel, metric} map from the two header rows.
 // Fill-forward channel names (merged cells appear once, then blank).
-// Row 2 (secondaryRow) takes priority when it has an explicit value — it is the
-// more specific sub-header and correctly names channels like "Partnerships" that
-// sit inside a broader row-1 group ("Prospecting"). Without this, fill-forward
-// from row 1 would absorb Partnerships columns into the Prospecting channel.
 // For each channel, take only the first occurrence of each metric (= actuals cols).
 function buildColMap(
   channelRow: string[],
-  secondaryRow: string[],
   metricRow: string[],
 ): Record<number, { channel: string; metric: keyof SheetMetrics }> {
   const map: Record<number, { channel: string; metric: keyof SheetMetrics }> = {};
-  const len = Math.max(channelRow.length, secondaryRow.length, metricRow.length);
+  const len = Math.max(channelRow.length, metricRow.length);
 
-  // Fill-forward, row 2 wins over row 1 when it has an explicit value.
-  // Priority: row2 explicit > row1 explicit > fill-forward.
+  // Fill-forward channel names
   const channels: string[] = [];
   let current = '';
   for (let i = 0; i < len; i++) {
-    const ch1 = channelRow[i]?.trim() ?? '';
-    const ch2 = secondaryRow[i]?.trim() ?? '';
-    if (ch2) {
-      current = ch2; // row 2 is more specific — always wins when present
-    } else if (ch1) {
-      current = ch1; // row 1 starts a new group
-    }
-    // else: fill-forward (keep current)
+    const ch = channelRow[i]?.trim() ?? '';
+    if (ch) current = ch;
     channels[i] = current;
   }
-
-  // Metadata column headers that are not real channel names — skip entirely
-  const EXCLUDED_CHANNELS = new Set(['Platform', 'Tag', 'Campaign', 'Type', 'Label']);
 
   // Map columns, taking only the first occurrence of each metric per channel
   const seen: Record<string, Set<keyof SheetMetrics>> = {};
@@ -98,7 +83,6 @@ function buildColMap(
     const ch = channels[i];
     const mf = metricField(metricRow[i] ?? '');
     if (!ch || !mf) continue;
-    if (EXCLUDED_CHANNELS.has(ch)) continue; // skip metadata columns
 
     if (!seen[ch]) seen[ch] = new Set();
     if (!seen[ch].has(mf)) {
@@ -111,72 +95,45 @@ function buildColMap(
 }
 
 function isSkippableDate(date: string): boolean {
-  if (!date) return true;
-  // Must contain "total", "sum", or start with a non-digit letter
-  if (/\b(total|totals|sum)\b/i.test(date)) return true;
-  if (/^[a-z]/i.test(date.charAt(0)) && !/^\d/.test(date)) return true;
-  // Must be a valid date: M/D/YY or M/D/YYYY (after normalizeDate has run)
-  if (!/^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(date)) return true;
-  return false;
+  return /total/i.test(date) || (/^[a-z]/i.test(date.charAt(0)) && !/^\d/.test(date));
 }
 
 // Full Daily tab parser — expects the raw sheet starting from row 1 (A1:UV200).
 // Row 1 (index 0) = channel headers, Row 3 (index 2) = metric headers,
 // Row 4 (index 3) = all-time totals (skip), Row 5+ (index 4+) = daily data.
-// Channel detection is fully dynamic: channel names and metric sub-columns are
-// derived entirely from the header rows — no hardcoded channel names or column letters.
-function parseFullSheet(rawRows: string[][], accountId = ''): SheetRow[] {
+function parseFullSheet(rawRows: string[][]): SheetRow[] {
   if (rawRows.length < 5) return [];
 
-  const channelRow    = rawRows[0]; // row 1: channel group headers (fill-forward for merged cells)
-  const secondaryRow  = rawRows[1]; // row 2: secondary channel names (e.g. "Partnerships" only in row 2)
-  const metricRow     = rawRows[2]; // row 3: metric sub-column headers (Spend, Traffic, …)
-  // rawRows[3] = row 4 = all-time totals row — explicitly excluded by slice(4)
-  const dataRows      = rawRows.slice(4); // row 5+: daily data
+  const channelRow = rawRows[0]; // row 1: channel group headers
+  const metricRow  = rawRows[2]; // row 3: metric headers (Spend, Traffic, etc.)
+  // rawRows[3] = row 4 = all-time totals row — skip
+  const dataRows   = rawRows.slice(4); // row 5+
 
-  // Build column → {channel, metric} map from header rows
-  // secondaryRow is checked when row 1 is blank so channels like "Partnerships"
-  // that only appear in row 2 don't get absorbed into the preceding group
-  const colMap = buildColMap(channelRow, secondaryRow, metricRow);
+  const colMap = buildColMap(channelRow, metricRow);
 
-  // Diagnostic: log the first 20 columns of each header row and the resulting colMap
-  console.error(`[sheets:daily:headers] accountId="${accountId}" row1 cols 0-19: ${JSON.stringify(channelRow.slice(0, 20))}`);
-  console.error(`[sheets:daily:headers] accountId="${accountId}" row2 cols 0-19: ${JSON.stringify(secondaryRow.slice(0, 20))}`);
-  console.error(`[sheets:daily:headers] accountId="${accountId}" row3(metrics) cols 0-19: ${JSON.stringify(metricRow.slice(0, 20))}`);
-  const colMapPreview = Object.entries(colMap).filter(([c]) => Number(c) < 20).map(([c, v]) => `col${c}=${v.channel}/${v.metric}`).join(', ');
-  console.error(`[sheets:daily:headers] accountId="${accountId}" colMap cols 0-19: ${colMapPreview}`);
+  // DIAGNOSTIC
+  console.log(`[sheets] total raw rows returned: ${rawRows.length}`);
+  console.log(`[sheets] data rows (after slice(4)): ${dataRows.length}`);
+  console.log('[sheets] col A values for raw rows 5–30 (indices 4–29):');
+  for (let i = 4; i < Math.min(30, rawRows.length); i++) {
+    const raw = rawRows[i]?.[0] ?? '(empty)';
+    const normalized = normalizeDate(raw.trim());
+    const skipped = !normalized || isSkippableDate(normalized);
+    console.log(`  rawRows[${i}] (sheet row ${i + 1}): raw="${raw}" → "${normalized}" skipped=${skipped}`);
+  }
+  // END DIAGNOSTIC
 
   const results: SheetRow[] = [];
-  // Accumulate per-channel spend across all rows so we can log active channels once
-  const channelSpendTotals: Record<string, number> = {};
-  let skippedCount = 0;
-  let firstRowLogged = false;
-
   for (const r of dataRows) {
     const date = normalizeDate(r[0]?.trim() ?? '');
-    if (isSkippableDate(date)) { skippedCount++; continue; }
+    if (!date || isSkippableDate(date)) continue;
 
-    // Diagnostic: log raw columns B–E (indices 1–4) for the first data row
-    if (!firstRowLogged) {
-      firstRowLogged = true;
-      console.error(`[sheets:daily:firstrow] accountId="${accountId}" date="${date}" colB(1)="${r[1]}" colC(2)="${r[2]}" colD(3)="${r[3]}" colE(4)="${r[4]}" colF(5)="${r[5]}" colG(6)="${r[6]}" colH(7)="${r[7]}"`);
-    }
-
-    // Dynamic channel breakdown — derived purely from colMap (no hardcoded names)
+    // Dynamic channel breakdown
     const channels: Record<string, SheetMetrics> = {};
     for (const [colStr, { channel, metric }] of Object.entries(colMap)) {
       const col = Number(colStr);
       if (!channels[channel]) channels[channel] = emptyMetrics();
       channels[channel][metric] = parseNum(r[col]);
-      // Diagnostic: log every write to Prospecting spend so we can see which column(s) contribute
-      if (channel === 'Prospecting' && metric === 'spend') {
-        console.error(`[sheets:daily:prospecting] accountId="${accountId}" date="${date}" col=${col} raw="${r[col]}" parsed=${parseNum(r[col])} — colMap entry: channel="${channel}" metric="${metric}"`);
-      }
-    }
-
-    // Track spend per channel for the summary log below
-    for (const [ch, m] of Object.entries(channels)) {
-      channelSpendTotals[ch] = (channelSpendTotals[ch] ?? 0) + m.spend;
     }
 
     // Backward-compat fixed columns for Totals (A–W)
@@ -216,27 +173,10 @@ function parseFullSheet(rawRows: string[][], accountId = ''): SheetRow[] {
       channels,
     });
   }
-
-  console.log(`[sheets:daily] accountId="${accountId}" skipped ${skippedCount} non-date rows (totals/headers)`);
-
-  // Log every detected channel with its MTD spend so we can spot miscategorization
-  const allChannelEntries = Object.entries(channelSpendTotals).sort(([, a], [, b]) => b - a);
-  console.log(`[sheets:daily] accountId="${accountId}" — ${results.length} data rows parsed, ${allChannelEntries.length} channels detected:`);
-  for (const [ch, spend] of allChannelEntries) {
-    console.log(`  [sheets:daily]   channel="${ch}"  MTD spend=$${spend.toFixed(2)}`);
-  }
-
-  // Log how fixed-column actuals/totals row[1..7] map vs channel sums — helps catch double-counting
-  const fixedTotalsSpend  = results.reduce((s, r) => s + r.actuals.spend, 0);
-  const channelSumSpend   = results.reduce((s, r) => s + Object.values(r.channels).reduce((cs, m) => cs + m.spend, 0), 0);
-  console.log(`[sheets:daily] accountId="${accountId}" — fixed-col actuals spend total=$${fixedTotalsSpend.toFixed(2)}, sum-of-channels spend total=$${channelSumSpend.toFixed(2)}, diff=$${(channelSumSpend - fixedTotalsSpend).toFixed(2)}`);
-
   return results;
 }
 
 // Simple parser for the Forecast (Daily) tab — reads A3:W, no channel breakdown needed.
-// Uses fixed column positions (template is standardised — no header detection required).
-// Date = col A, Actuals = B–H, Forecast/delta = I–O, Snapshot/targets = Q–W.
 function parseRows(rawRows: string[][]): SheetRow[] {
   const results: SheetRow[] = [];
   for (const r of rawRows) {
@@ -406,12 +346,8 @@ ${weakHeadlines.length > 0 ? `\nUnderperforming headlines (ROAS < 50%, spend > $
 }
 
 export async function fetchSheetsData(sheetId: string): Promise<{ daily: SheetRow[]; forecast: SheetRow[] }> {
-  console.log(`[sheets] fetchSheetsData called with sheetId="${sheetId}"`);
   const cached = caches.get(sheetId);
-  if (cached && Date.now() - cached.ts < CACHE_TTL) {
-    console.log(`[sheets] returning cached data for sheetId="${sheetId}"`);
-    return cached.data;
-  }
+  if (cached && Date.now() - cached.ts < CACHE_TTL) return cached.data;
 
   const credentials = {
     client_email: 'morpheus-sheets@morpheus-490203.iam.gserviceaccount.com',
@@ -436,7 +372,7 @@ export async function fetchSheetsData(sheetId: string): Promise<{ daily: SheetRo
 
   const [dailyRange, forecastRange] = res.data.valueRanges ?? [];
 
-  const daily    = parseFullSheet((dailyRange?.values   ?? []) as string[][], sheetId);
+  const daily    = parseFullSheet((dailyRange?.values   ?? []) as string[][]);
   const forecast = parseRows((forecastRange?.values ?? []) as string[][]);
 
   const data = { daily, forecast };

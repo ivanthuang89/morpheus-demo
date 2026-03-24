@@ -2001,6 +2001,9 @@ export default function DISTab({
   const [savedIssuerState, setSavedIssuerState] = useState<SavedIssuerState | null>(null);
   const [sortKey, setSortKey] = useState<SortKey>('avgRoas');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [dateFilter, setDateFilter] = useState<'all' | '2024' | '2025' | '2026' | 'custom'>('all');
+  const [customStart, setCustomStart] = useState('');
+  const [customEnd, setCustomEnd] = useState('');
 
   // Library-level AI insight
   const [libraryInsight, setLibraryInsight] = useState('');
@@ -2072,7 +2075,7 @@ export default function DISTab({
   useEffect(() => {
     if (!selectedPublisher || !data) { setPublisherInsight(''); return; }
 
-    const pubRows = clientFilteredRows.filter(r => r.publisher === selectedPublisher);
+    const pubRows = dateFilteredRows.filter(r => r.publisher === selectedPublisher);
     if (pubRows.length === 0) return;
 
     if (publisherAbortRef.current) publisherAbortRef.current.abort();
@@ -2091,7 +2094,7 @@ export default function DISTab({
     ).then(() => setPublisherInsightLoading(false)).catch(() => setPublisherInsightLoading(false));
 
     return () => { publisherAbortRef.current?.abort(); };
-  }, [selectedPublisher, selectedClient]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedPublisher, selectedClient, dateFilter, customStart, customEnd]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Computed ─────────────────────────────────────────────────────────────────
   const clientFilteredRows = useMemo(() => {
@@ -2099,8 +2102,25 @@ export default function DISTab({
     return selectedClient ? data.rows.filter(r => r.client === selectedClient) : data.rows;
   }, [data, selectedClient]);
 
+  const dateFilteredRows = useMemo(() => {
+    if (dateFilter === 'all') return clientFilteredRows;
+    if (dateFilter === 'custom') {
+      const start = customStart ? parseDisDate(customStart) : null;
+      const end = customEnd ? parseDisDate(customEnd) : null;
+      return clientFilteredRows.filter(r => {
+        const d = parseDisDate(r.date);
+        if (!d) return true;
+        if (start && d < start) return false;
+        if (end && d > end) return false;
+        return true;
+      });
+    }
+    const year = parseInt(dateFilter);
+    return clientFilteredRows.filter(r => parseInt(r.year) === year);
+  }, [clientFilteredRows, dateFilter, customStart, customEnd]);
+
   const summary = useMemo(() => {
-    const rows = clientFilteredRows;
+    const rows = dateFilteredRows;
     const totalSpend = rows.reduce((s, r) => s + r.spend, 0);
     const totalFundedDollars = rows.reduce((s, r) => s + r.fundedDollars, 0);
     const totalFunded = rows.reduce((s, r) => s + r.funded, 0);
@@ -2116,7 +2136,7 @@ export default function DISTab({
 
   const publisherStats = useMemo((): PublisherStat[] => {
     const map = new Map<string, DisRow[]>();
-    for (const r of clientFilteredRows) {
+    for (const r of dateFilteredRows) {
       if (!r.publisher) continue;
       if (!map.has(r.publisher)) map.set(r.publisher, []);
       map.get(r.publisher)!.push(r);
@@ -2144,8 +2164,8 @@ export default function DISTab({
 
   const detailRows = useMemo(() => {
     if (!selectedPublisher) return [];
-    return clientFilteredRows.filter(r => r.publisher === selectedPublisher);
-  }, [clientFilteredRows, selectedPublisher]);
+    return dateFilteredRows.filter(r => r.publisher === selectedPublisher);
+  }, [dateFilteredRows, selectedPublisher]);
 
   const handleSort = (col: SortKey) => {
     if (col === sortKey) setSortDir(d => d === 'desc' ? 'asc' : 'desc');
@@ -2160,7 +2180,7 @@ export default function DISTab({
 
   const handleRefreshPublisherInsight = () => {
     if (!selectedPublisher || !data) return;
-    const pubRows = clientFilteredRows.filter(r => r.publisher === selectedPublisher);
+    const pubRows = dateFilteredRows.filter(r => r.publisher === selectedPublisher);
     if (pubRows.length === 0) return;
     if (publisherAbortRef.current) publisherAbortRef.current.abort();
     publisherAbortRef.current = new AbortController();
@@ -2273,6 +2293,38 @@ export default function DISTab({
         <>
           {/* Filters — sticky below nav */}
           <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-5 py-4 sticky top-14 z-20 shadow-[0_4px_16px_rgba(0,0,0,0.5)]">
+            <div className="flex gap-3 flex-wrap items-center mb-3">
+              {(['all', '2024', '2025', '2026', 'custom'] as const).map(f => (
+                <button
+                  key={f}
+                  onClick={() => { setDateFilter(f); setSelectedPublisher(null); }}
+                  className={`text-xs px-2.5 py-1 rounded-md transition-colors font-medium ${
+                    dateFilter === f
+                      ? 'bg-amber-600 text-white'
+                      : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200 border border-zinc-700'
+                  }`}
+                >
+                  {f === 'all' ? 'All Time' : f === 'custom' ? 'Custom' : f}
+                </button>
+              ))}
+              {dateFilter === 'custom' && (
+                <>
+                  <input
+                    type="date"
+                    value={customStart}
+                    onChange={e => { setCustomStart(e.target.value); setSelectedPublisher(null); }}
+                    className="bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1 text-xs text-zinc-200 focus:outline-none focus:border-amber-500 [color-scheme:dark]"
+                  />
+                  <span className="text-zinc-600 text-xs">to</span>
+                  <input
+                    type="date"
+                    value={customEnd}
+                    onChange={e => { setCustomEnd(e.target.value); setSelectedPublisher(null); }}
+                    className="bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1 text-xs text-zinc-200 focus:outline-none focus:border-amber-500 [color-scheme:dark]"
+                  />
+                </>
+              )}
+            </div>
             <div className="flex gap-3 flex-wrap">
               <SearchableSelect
                 options={data?.publishers ?? []}
@@ -2339,6 +2391,13 @@ export default function DISTab({
                   {publisherSearch.trim() || selectedClient
                     ? `Showing ${displayedStats.length} of ${publisherStats.length} publishers`
                     : `${displayedStats.length} publishers`}
+                  {dateFilter !== 'all' && (
+                    <span className="ml-1.5 text-amber-600/80">
+                      · {dateFilter === 'custom'
+                        ? `${customStart || '?'} – ${customEnd || '?'}`
+                        : `${dateFilter} only`} ({dateFilteredRows.length.toLocaleString('en-US')} sends)
+                    </span>
+                  )}
                 </span>
               </div>
               <div className="overflow-auto">

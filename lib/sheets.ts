@@ -89,12 +89,16 @@ function buildColMap(
     channels[i] = current;
   }
 
+  // Metadata column headers that are not real channel names — skip entirely
+  const EXCLUDED_CHANNELS = new Set(['Platform', 'Tag', 'Campaign', 'Type', 'Label']);
+
   // Map columns, taking only the first occurrence of each metric per channel
   const seen: Record<string, Set<keyof SheetMetrics>> = {};
   for (let i = 1; i < len; i++) { // col 0 is always date
     const ch = channels[i];
     const mf = metricField(metricRow[i] ?? '');
     if (!ch || !mf) continue;
+    if (EXCLUDED_CHANNELS.has(ch)) continue; // skip metadata columns
 
     if (!seen[ch]) seen[ch] = new Set();
     if (!seen[ch].has(mf)) {

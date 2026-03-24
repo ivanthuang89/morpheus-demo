@@ -2297,7 +2297,7 @@ export default function DISTab({
               {(['all', '2024', '2025', '2026', 'custom'] as const).map(f => (
                 <button
                   key={f}
-                  onClick={() => { setDateFilter(f); setSelectedPublisher(null); }}
+                  onClick={() => { setDateFilter(f); }}
                   className={`text-xs px-2.5 py-1 rounded-md transition-colors font-medium ${
                     dateFilter === f
                       ? 'bg-amber-600 text-white'
@@ -2312,14 +2312,14 @@ export default function DISTab({
                   <input
                     type="date"
                     value={customStart}
-                    onChange={e => { setCustomStart(e.target.value); setSelectedPublisher(null); }}
+                    onChange={e => { setCustomStart(e.target.value); }}
                     className="bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1 text-xs text-zinc-200 focus:outline-none focus:border-amber-500 [color-scheme:dark]"
                   />
                   <span className="text-zinc-600 text-xs">to</span>
                   <input
                     type="date"
                     value={customEnd}
-                    onChange={e => { setCustomEnd(e.target.value); setSelectedPublisher(null); }}
+                    onChange={e => { setCustomEnd(e.target.value); }}
                     className="bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1 text-xs text-zinc-200 focus:outline-none focus:border-amber-500 [color-scheme:dark]"
                   />
                 </>
@@ -2329,7 +2329,7 @@ export default function DISTab({
               <SearchableSelect
                 options={data?.publishers ?? []}
                 value={publisherSearch}
-                onChange={v => { setPublisherSearch(v); setSelectedPublisher(null); }}
+                onChange={v => { setPublisherSearch(v); if (v) setSelectedPublisher(v); else setSelectedPublisher(null); }}
                 placeholder="Search publishers…"
                 className="flex-1 min-w-[200px]"
               />

@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
 import { AD_ACCOUNTS, KeyDates } from '@/lib/accounts';
 import { parseAdSetName } from '@/lib/parseData';
-import { fetchSheetsData, buildSheetsContext, buildPartnershipsData, buildPartnershipsContext, type SheetRow, type PartnershipRow } from '@/lib/sheets';
+import { fetchSheetsData, buildSheetsContext, buildGeoContext, buildAgeContext, buildPartnershipsData, buildPartnershipsContext, type SheetRow, type PartnershipRow } from '@/lib/sheets';
 import { fetchDISRows, buildDISContext } from '@/lib/dis';
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
@@ -324,11 +324,15 @@ export async function POST(req: NextRequest) {
     // Cross-channel Google Sheets context — FULL dataset, unfiltered
     let dailyRows: SheetRow[] = [];
     let sheetsContext = '';
+    let geoContext = '';
+    let ageContext = '';
     try {
       const sheetsData = await fetchSheetsData(resolvedSheetId);
       dailyRows = sheetsData.daily;
       console.log(`[analyze] sheets rows (full dataset): ${dailyRows.length}`);
       sheetsContext = buildSheetsContext(dailyRows);
+      geoContext  = buildGeoContext(sheetsData.geo);
+      ageContext  = buildAgeContext(sheetsData.age);
     } catch {
       // Sheets unavailable — continue without it
     }
@@ -404,7 +408,7 @@ export async function POST(req: NextRequest) {
     const recommendedActionsBlock = recommendedActions
       ? `\n\nRECOMMENDED ACTIONS (top priorities — Next Steps must align with these):\n${recommendedActions}`
       : '';
-    const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, dateRangeContext, sheetsContext, dualPartnershipsContext, partnershipsContext, disContext, clientContext, recommendedActionsBlock].filter(Boolean).join('');
+    const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, dateRangeContext, sheetsContext, geoContext, ageContext, dualPartnershipsContext, partnershipsContext, disContext, clientContext, recommendedActionsBlock].filter(Boolean).join('');
 
     try {
       const stream = await anthropic.messages.stream({

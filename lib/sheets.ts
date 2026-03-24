@@ -19,8 +19,28 @@ export interface SheetRow {
   channels: Record<string, SheetMetrics>; // keyed by raw channel name from row 1
 }
 
+export interface GeoRow {
+  state: string;
+  abbr: string;
+  tofu: number;
+  funded: number;
+  fundedDollars: number;
+  fundedPct: number;         // conversion rate %
+  fundedPctOfTotal: number;  // % of all funded investors
+  vsDmAvg: number;           // vs DealMaker average %
+}
+
+export interface AgeRow {
+  age: string;
+  tofu: number;
+  funded: number;
+  fundedDollars: number;
+  fundedPct: number;         // conversion rate %
+  avgFundedDollars: number;  // average investment size
+}
+
 interface CacheEntry {
-  data: { daily: SheetRow[]; forecast: SheetRow[] };
+  data: { daily: SheetRow[]; forecast: SheetRow[]; geo: GeoRow[]; age: AgeRow[] };
   ts: number;
 }
 
@@ -360,7 +380,115 @@ ${strongHeadlines.length > 0 ? `\nTop-performing headlines (ROAS > 100%):\n${str
 ${weakHeadlines.length > 0 ? `\nUnderperforming headlines (ROAS < 50%, spend > $200):\n${weakHeadlines.map(h => `  - ${h}`).join('\n')}` : ''}`;
 }
 
-export async function fetchSheetsData(sheetId: string): Promise<{ daily: SheetRow[]; forecast: SheetRow[] }> {
+// ── Geo tab parser ─────────────────────────────────────────────────────────────
+// Finds the header row containing "State name", then reads one row per state.
+function parseGeoSheet(rawRows: string[][]): GeoRow[] {
+  // Locate header row
+  let headerIdx = -1;
+  for (let i = 0; i < rawRows.length; i++) {
+    if (rawRows[i].some(c => /state\s*name/i.test(c?.trim() ?? ''))) { headerIdx = i; break; }
+  }
+  if (headerIdx < 0) return [];
+
+  const hdrs = rawRows[headerIdx].map(c => c?.trim().toLowerCase() ?? '');
+  const col = (test: RegExp) => hdrs.findIndex(h => test.test(h));
+
+  const stateCol   = col(/state\s*name/i);
+  const abbrCol    = col(/^(state\s*)?abbr(eviation)?$|^abbr$/i);
+  const tofuCol    = col(/^tofu$/i);
+  // "funded" count only — exclude "funded $" and "funded %" columns
+  const fundedCol       = hdrs.findIndex(h => /^funded$/.test(h));
+  const fundedDollarsCol = col(/^funded\s*\$$|^funded\$$|^funded\s*dollars$/i);
+  const fundedPctCol    = hdrs.findIndex(h => /funded\s*%/.test(h) && !/total|avg|average/i.test(h));
+  const fundedPctOfTotalCol = col(/funded.*%.*total|%.*total/i);
+  const vsDmAvgCol      = col(/vs.*dm|vs.*avg|dm.*avg/i);
+
+  const results: GeoRow[] = [];
+  for (let i = headerIdx + 1; i < rawRows.length; i++) {
+    const r = rawRows[i];
+    const state = stateCol >= 0 ? r[stateCol]?.trim() ?? '' : '';
+    if (!state || /^(total|average|avg|grand)/i.test(state)) continue;
+    results.push({
+      state,
+      abbr:             abbrCol >= 0 ? r[abbrCol]?.trim() ?? '' : '',
+      tofu:             tofuCol >= 0 ? parseNum(r[tofuCol]) : 0,
+      funded:           fundedCol >= 0 ? parseNum(r[fundedCol]) : 0,
+      fundedDollars:    fundedDollarsCol >= 0 ? parseNum(r[fundedDollarsCol]) : 0,
+      fundedPct:        fundedPctCol >= 0 ? parseNum(r[fundedPctCol]) : 0,
+      fundedPctOfTotal: fundedPctOfTotalCol >= 0 ? parseNum(r[fundedPctOfTotalCol]) : 0,
+      vsDmAvg:          vsDmAvgCol >= 0 ? parseNum(r[vsDmAvgCol]) : 0,
+    });
+  }
+  return results;
+}
+
+// ── Age tab parser ──────────────────────────────────────────────────────────────
+// Finds the header row containing "Age", then reads one row per age bracket.
+function parseAgeSheet(rawRows: string[][]): AgeRow[] {
+  let headerIdx = -1;
+  for (let i = 0; i < rawRows.length; i++) {
+    if (rawRows[i].some(c => /^age$/i.test(c?.trim() ?? ''))) { headerIdx = i; break; }
+  }
+  if (headerIdx < 0) return [];
+
+  const hdrs = rawRows[headerIdx].map(c => c?.trim().toLowerCase() ?? '');
+  const col = (test: RegExp) => hdrs.findIndex(h => test.test(h));
+
+  const ageCol             = col(/^age$/i);
+  const tofuCol            = col(/^tofu$/i);
+  const fundedCol          = hdrs.findIndex(h => /^funded$/.test(h));
+  const fundedDollarsCol   = col(/^funded\s*\$$|^funded\$$|^funded\s*dollars$/i);
+  const fundedPctCol       = hdrs.findIndex(h => /funded\s*%/.test(h) && !/avg|average/i.test(h));
+  const avgFundedCol       = col(/avg.*funded|average.*funded/i);
+
+  const results: AgeRow[] = [];
+  for (let i = headerIdx + 1; i < rawRows.length; i++) {
+    const r = rawRows[i];
+    const age = ageCol >= 0 ? r[ageCol]?.trim() ?? '' : '';
+    if (!age || /^(total|average|avg|grand)/i.test(age)) continue;
+    results.push({
+      age,
+      tofu:             tofuCol >= 0 ? parseNum(r[tofuCol]) : 0,
+      funded:           fundedCol >= 0 ? parseNum(r[fundedCol]) : 0,
+      fundedDollars:    fundedDollarsCol >= 0 ? parseNum(r[fundedDollarsCol]) : 0,
+      fundedPct:        fundedPctCol >= 0 ? parseNum(r[fundedPctCol]) : 0,
+      avgFundedDollars: avgFundedCol >= 0 ? parseNum(r[avgFundedCol]) : 0,
+    });
+  }
+  return results;
+}
+
+export function buildGeoContext(geo: GeoRow[]): string {
+  if (geo.length === 0) return '';
+  const fmt = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
+  const sign = (n: number) => (n >= 0 ? '+' : '') + n.toFixed(1) + '%';
+
+  const byFunded = [...geo].filter(r => r.funded > 0).sort((a, b) => b.fundedDollars - a.fundedDollars);
+  const top5 = byFunded.slice(0, 5).map(r =>
+    `${r.abbr || r.state}: ${r.funded} funded (${fmt(r.fundedDollars)}, ${r.fundedPctOfTotal.toFixed(1)}% of total, ${sign(r.vsDmAvg)} vs DM avg)`
+  );
+  const bottom3 = [...geo]
+    .filter(r => r.funded >= 3 && !byFunded.slice(0, 5).includes(r))
+    .sort((a, b) => a.vsDmAvg - b.vsDmAvg)
+    .slice(0, 3)
+    .map(r => `${r.abbr || r.state}: ${r.funded} funded (${sign(r.vsDmAvg)} vs DM avg)`);
+
+  return `\n\nGEO PERFORMANCE (${geo.length} states):
+Top 5 by Funded $: ${top5.join(' | ')}${bottom3.length > 0 ? `\nUnderperforming vs DM avg: ${bottom3.join(' | ')}` : ''}`;
+}
+
+export function buildAgeContext(age: AgeRow[]): string {
+  if (age.length === 0) return '';
+  const fmt = (n: number) => `$${Math.round(n / 1000)}K`;
+
+  const sorted = [...age].filter(r => r.funded > 0).sort((a, b) => b.funded - a.funded);
+  const lines = sorted.map(r =>
+    `${r.age}: ${r.funded} funded (${fmt(r.fundedDollars)}, ${r.fundedPct.toFixed(0)}% conv rate${r.avgFundedDollars > 0 ? `, avg ${fmt(r.avgFundedDollars)}` : ''})`
+  );
+  return `\n\nAUDIENCE AGE BREAKDOWN: ${lines.join(' | ')}`;
+}
+
+export async function fetchSheetsData(sheetId: string): Promise<{ daily: SheetRow[]; forecast: SheetRow[]; geo: GeoRow[]; age: AgeRow[] }> {
   const cached = caches.get(sheetId);
   if (cached && Date.now() - cached.ts < CACHE_TTL) return cached.data;
 
@@ -390,7 +518,23 @@ export async function fetchSheetsData(sheetId: string): Promise<{ daily: SheetRo
   const daily    = parseFullSheet((dailyRange?.values   ?? []) as string[][]);
   const forecast = parseRows((forecastRange?.values ?? []) as string[][]);
 
-  const data = { daily, forecast };
+  // Geo and Age tabs are optional — not all accounts have them, so fetch separately
+  // and fall back to empty arrays without affecting the primary daily/forecast data.
+  let geo: GeoRow[] = [];
+  let age: AgeRow[] = [];
+  try {
+    const geoAgeRes = await sheets.spreadsheets.values.batchGet({
+      spreadsheetId: SHEET_ID,
+      ranges: ['Geo!A:Z', 'Age!A:Z'],
+    });
+    const [geoRange, ageRange] = geoAgeRes.data.valueRanges ?? [];
+    geo = parseGeoSheet((geoRange?.values  ?? []) as string[][]);
+    age = parseAgeSheet((ageRange?.values ?? []) as string[][]);
+  } catch {
+    // Geo/Age tabs may not exist for this account — continue with empty arrays
+  }
+
+  const data = { daily, forecast, geo, age };
   caches.set(sheetId, { data, ts: Date.now() });
   return data;
 }

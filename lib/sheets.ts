@@ -58,9 +58,31 @@ function metricField(raw: string): keyof SheetMetrics | null {
   return null;
 }
 
-// Build column → {channel, metric} map from the two header rows.
-// Fill-forward channel names (merged cells appear once, then blank).
-// For each channel, take only the first occurrence of each metric (= actuals cols).
+// Confirmed sheet structure for ALL accounts (Miso, EnergyX, etc.):
+//   row 1 (rawRows[0]): channel group names  — Totals, Prospecting, Retargeting, Partnerships,
+//                        Facebook Prospecting, Facebook Retargeting, Google NonBranded Search, …
+//   row 2 (rawRows[1]): metadata             — Platform, Tag, Campaign values  ← skip entirely
+//   row 3 (rawRows[2]): metric sub-headers   — Spend, Traffic, Starts, TOFU, TOFU$, Funded, Funded$…
+//   row 4 (rawRows[3]): all-time totals row  ← skip
+//   row 5+ (rawRows[4+]): daily data rows
+
+// Channel taxonomy for downstream consumers:
+//   Subtotals  (read directly from their column, never sum child channels):
+//     Totals, Prospecting, Retargeting
+//   Standalone (display as own card, never roll into subtotals):
+//     Partnerships, Email Campaigns, Flows, SMS, Referral, Homepage, KB (IR TAG), Direct Mail, TV
+//   Individual paid: everything else (Facebook Prospecting, Google NBSearch, TikTok, etc.)
+
+// Column headers that are metadata, not real channel names — skip any column whose
+// row-1 name resolves (via fill-forward) to one of these.
+const METADATA_CHANNEL_NAMES = new Set([
+  'Platform', 'Tag', 'Campaign', 'Type', 'Label', 'Notes',
+]);
+
+// Build column → {channel, metric} map from row 1 (channel names) and row 3 (metric names).
+// Row 1 uses merged cells — fill-forward so every column knows its parent channel.
+// For each channel, take only the FIRST occurrence of each metric (= actuals columns;
+// duplicate metrics further right are forecast/delta columns — ignored here).
 function buildColMap(
   channelRow: string[],
   metricRow: string[],
@@ -68,7 +90,7 @@ function buildColMap(
   const map: Record<number, { channel: string; metric: keyof SheetMetrics }> = {};
   const len = Math.max(channelRow.length, metricRow.length);
 
-  // Fill-forward channel names
+  // Fill-forward channel names from row 1
   const channels: string[] = [];
   let current = '';
   for (let i = 0; i < len; i++) {
@@ -77,12 +99,13 @@ function buildColMap(
     channels[i] = current;
   }
 
-  // Map columns, taking only the first occurrence of each metric per channel
+  // Map columns — first occurrence of each metric per channel only
   const seen: Record<string, Set<keyof SheetMetrics>> = {};
   for (let i = 1; i < len; i++) { // col 0 is always date
     const ch = channels[i];
     const mf = metricField(metricRow[i] ?? '');
     if (!ch || !mf) continue;
+    if (METADATA_CHANNEL_NAMES.has(ch)) continue; // skip metadata columns
 
     if (!seen[ch]) seen[ch] = new Set();
     if (!seen[ch].has(mf)) {
@@ -98,37 +121,29 @@ function isSkippableDate(date: string): boolean {
   return /total/i.test(date) || (/^[a-z]/i.test(date.charAt(0)) && !/^\d/.test(date));
 }
 
-// Full Daily tab parser — expects the raw sheet starting from row 1 (A1:UV200).
-// Row 1 (index 0) = channel headers, Row 3 (index 2) = metric headers,
-// Row 4 (index 3) = all-time totals (skip), Row 5+ (index 4+) = daily data.
+// Daily tab parser — see row/channel taxonomy comment above buildColMap.
+// Fetches A1:UV200 so all header rows are available.
 function parseFullSheet(rawRows: string[][]): SheetRow[] {
   if (rawRows.length < 5) return [];
 
-  const channelRow = rawRows[0]; // row 1: channel group headers
-  const metricRow  = rawRows[2]; // row 3: metric headers (Spend, Traffic, etc.)
-  // rawRows[3] = row 4 = all-time totals row — skip
-  const dataRows   = rawRows.slice(4); // row 5+
+  const channelRow = rawRows[0]; // row 1: real channel names (fill-forward for merged cells)
+  // rawRows[1] = row 2: metadata (Platform/Tag/Campaign) — intentionally skipped
+  const metricRow  = rawRows[2]; // row 3: metric names within each channel group
+  // rawRows[3] = row 4: all-time totals — skipped by slice(4)
+  const dataRows   = rawRows.slice(4); // row 5+: daily data
 
+  // colMap derived purely from row 1 + row 3; row 2 metadata is never read.
+  // Subtotal channels (Totals, Prospecting, Retargeting) are mapped to their own
+  // dedicated column — never calculated by summing child channels.
   const colMap = buildColMap(channelRow, metricRow);
-
-  // DIAGNOSTIC
-  console.log(`[sheets] total raw rows returned: ${rawRows.length}`);
-  console.log(`[sheets] data rows (after slice(4)): ${dataRows.length}`);
-  console.log('[sheets] col A values for raw rows 5–30 (indices 4–29):');
-  for (let i = 4; i < Math.min(30, rawRows.length); i++) {
-    const raw = rawRows[i]?.[0] ?? '(empty)';
-    const normalized = normalizeDate(raw.trim());
-    const skipped = !normalized || isSkippableDate(normalized);
-    console.log(`  rawRows[${i}] (sheet row ${i + 1}): raw="${raw}" → "${normalized}" skipped=${skipped}`);
-  }
-  // END DIAGNOSTIC
 
   const results: SheetRow[] = [];
   for (const r of dataRows) {
     const date = normalizeDate(r[0]?.trim() ?? '');
     if (!date || isSkippableDate(date)) continue;
 
-    // Dynamic channel breakdown
+    // Per-channel metrics read directly from sheet columns via colMap.
+    // Each channel (subtotal or individual) gets its value from its own column.
     const channels: Record<string, SheetMetrics> = {};
     for (const [colStr, { channel, metric }] of Object.entries(colMap)) {
       const col = Number(colStr);

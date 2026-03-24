@@ -1994,6 +1994,13 @@ export default function DISTab({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  // Digest generator state
+  const [digestOpen, setDigestOpen] = useState(false);
+  const [digestRange, setDigestRange] = useState<'7d' | '30d' | 'custom'>('7d');
+  const [digestStart, setDigestStart] = useState('');
+  const [digestEnd, setDigestEnd] = useState('');
+  const [digestLoading, setDigestLoading] = useState(false);
+
   // Library view state
   const [publisherSearch, setPublisherSearch] = useState('');
   const [selectedClient, setSelectedClient] = useState('');
@@ -2215,6 +2222,35 @@ export default function DISTab({
     }).catch(() => setLibraryInsightLoading(false));
   };
 
+  const handleGenerateDigest = async () => {
+    setDigestLoading(true);
+    try {
+      const params = new URLSearchParams({ dateRange: digestRange });
+      if (digestRange === 'custom') {
+        params.set('startDate', digestStart);
+        params.set('endDate', digestEnd);
+      }
+      const res = await fetch(`/api/digest?${params.toString()}`);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ error: 'Failed to generate digest' }));
+        alert(err.error ?? 'Failed to generate digest');
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Creative_Intelligence_Digest_${new Date().toISOString().slice(0, 10)}.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setDigestOpen(false);
+    } catch {
+      alert('Failed to generate digest. Please try again.');
+    } finally {
+      setDigestLoading(false);
+    }
+  };
+
   // ── Loading / error states ────────────────────────────────────────────────
   if (loading) {
     return (
@@ -2257,9 +2293,73 @@ export default function DISTab({
               {view === 'content-repo' && 'Search 2,400+ placements by keyword, publisher, or issuer'}
             </p>
           </div>
-          <span className="text-xs text-zinc-600 bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1.5">
-            Historical data only · Airtable integration pending
-          </span>
+          <div className="flex flex-col items-end gap-2">
+            <span className="text-xs text-zinc-600 bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1.5">
+              Historical data only · Airtable integration pending
+            </span>
+            <div className="relative">
+              <button
+                onClick={() => setDigestOpen(o => !o)}
+                className="flex items-center gap-2 text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white px-3 py-1.5 rounded-lg transition-colors"
+              >
+                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                </svg>
+                Generate Digest
+              </button>
+              {digestOpen && (
+                <div className="absolute right-0 top-9 z-50 bg-zinc-900 border border-zinc-700 rounded-xl p-4 shadow-2xl w-64">
+                  <p className="text-xs font-semibold text-white mb-3">Creative Intelligence Digest</p>
+                  <div className="flex gap-1.5 mb-3">
+                    {(['7d', '30d', 'custom'] as const).map(r => (
+                      <button
+                        key={r}
+                        onClick={() => setDigestRange(r)}
+                        className={`flex-1 text-xs py-1 rounded-md transition-colors font-medium ${
+                          digestRange === r
+                            ? 'bg-amber-600 text-white'
+                            : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200 border border-zinc-700'
+                        }`}
+                      >
+                        {r === '7d' ? 'Last 7 Days' : r === '30d' ? 'Last 30 Days' : 'Custom'}
+                      </button>
+                    ))}
+                  </div>
+                  {digestRange === 'custom' && (
+                    <div className="flex flex-col gap-2 mb-3">
+                      <input
+                        type="date"
+                        value={digestStart}
+                        onChange={e => setDigestStart(e.target.value)}
+                        className="bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-amber-500 [color-scheme:dark] w-full"
+                      />
+                      <input
+                        type="date"
+                        value={digestEnd}
+                        onChange={e => setDigestEnd(e.target.value)}
+                        className="bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-amber-500 [color-scheme:dark] w-full"
+                      />
+                    </div>
+                  )}
+                  <button
+                    onClick={handleGenerateDigest}
+                    disabled={digestLoading || (digestRange === 'custom' && (!digestStart || !digestEnd))}
+                    className="w-full bg-amber-600 hover:bg-amber-500 disabled:bg-zinc-700 disabled:text-zinc-500 text-white text-xs font-semibold py-2 rounded-lg transition-colors flex items-center justify-center gap-2"
+                  >
+                    {digestLoading ? (
+                      <>
+                        <svg className="animate-spin w-3 h-3" fill="none" viewBox="0 0 24 24">
+                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                        </svg>
+                        Generating…
+                      </>
+                    ) : 'Download PDF'}
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
         {caStats && (
           <div className="mt-3 pt-3 border-t border-zinc-800 flex items-center gap-2 flex-wrap">

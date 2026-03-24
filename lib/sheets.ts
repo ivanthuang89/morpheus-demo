@@ -60,9 +60,10 @@ function metricField(raw: string): keyof SheetMetrics | null {
 
 // Build column → {channel, metric} map from the header rows.
 // Fill-forward channel names (merged cells appear once, then blank).
-// Row 2 (secondaryRow) is checked when row 1 is blank — this catches channels like
-// "Partnerships" that only have a name in row 2, preventing them from being
-// absorbed into the preceding channel group via fill-forward.
+// Row 2 (secondaryRow) takes priority when it has an explicit value — it is the
+// more specific sub-header and correctly names channels like "Partnerships" that
+// sit inside a broader row-1 group ("Prospecting"). Without this, fill-forward
+// from row 1 would absorb Partnerships columns into the Prospecting channel.
 // For each channel, take only the first occurrence of each metric (= actuals cols).
 function buildColMap(
   channelRow: string[],
@@ -72,19 +73,19 @@ function buildColMap(
   const map: Record<number, { channel: string; metric: keyof SheetMetrics }> = {};
   const len = Math.max(channelRow.length, secondaryRow.length, metricRow.length);
 
-  // Fill-forward channel names from row 1.
-  // When row 1 is blank but row 2 has a value, use row 2 — this breaks the
-  // fill-forward so the new channel doesn't inherit the previous group's name.
+  // Fill-forward, row 2 wins over row 1 when it has an explicit value.
+  // Priority: row2 explicit > row1 explicit > fill-forward.
   const channels: string[] = [];
   let current = '';
   for (let i = 0; i < len; i++) {
     const ch1 = channelRow[i]?.trim() ?? '';
     const ch2 = secondaryRow[i]?.trim() ?? '';
-    if (ch1) {
-      current = ch1;
-    } else if (ch2) {
-      current = ch2; // row 2 signals a new channel group — break fill-forward
+    if (ch2) {
+      current = ch2; // row 2 is more specific — always wins when present
+    } else if (ch1) {
+      current = ch1; // row 1 starts a new group
     }
+    // else: fill-forward (keep current)
     channels[i] = current;
   }
 

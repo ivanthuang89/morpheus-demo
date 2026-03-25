@@ -609,7 +609,7 @@ function buildHTML(issuers: IssuerDigest[], dateLabel: string, generatedDate: st
 <body>
 
 <div class="print-btn-bar no-print">
-  <span style="color:#ccc;font-size:12px;font-weight:600">Partnerships Creative Digest &nbsp;·&nbsp; ${esc(dateLabel)}</span>
+  <span style="color:#c8d8e4;font-size:12px;font-weight:600">Partnerships Creative Digest &nbsp;·&nbsp; ${esc(dateLabel)}</span>
   <div style="display:flex;gap:8px;align-items:center">
     <button class="print-btn" onclick="window.print()">Print / Save as PDF</button>
     <button class="dismiss-btn" onclick="window.close()">Close</button>

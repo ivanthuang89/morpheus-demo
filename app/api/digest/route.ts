@@ -80,6 +80,7 @@ interface PlacementStat {
   funded: number;
   fundedDollars: number;
   roas: number;
+  pdfUrl?: string;
 }
 
 interface PublisherStat {
@@ -139,18 +140,20 @@ function buildIssuerDigest(
   const totalFunded = dis.reduce((s, r) => s + r.funded, 0);
   const roas = totalSpend > 0 ? (totalFundedDollars / totalSpend) * 100 : 0;
 
-  const placementMap = new Map<string, { publisher: string; date: string; spend: number; funded: number; fundedDollars: number }>();
+  const placementMap = new Map<string, { publisher: string; date: string; spend: number; funded: number; fundedDollars: number; pdfUrl?: string }>();
   for (const r of dis) {
     const key = `${r.placement}||${r.publisher}||${r.date}`;
-    if (!placementMap.has(key)) placementMap.set(key, { publisher: r.publisher, date: r.date, spend: 0, funded: 0, fundedDollars: 0 });
+    if (!placementMap.has(key)) placementMap.set(key, { publisher: r.publisher, date: r.date, spend: 0, funded: 0, fundedDollars: 0, pdfUrl: r.pdfUrl });
     const p = placementMap.get(key)!;
     p.spend += r.spend; p.funded += r.funded; p.fundedDollars += r.fundedDollars;
+    if (!p.pdfUrl && r.pdfUrl) p.pdfUrl = r.pdfUrl;
   }
   const topPlacements = Array.from(placementMap.entries())
     .map(([key, d]) => ({
       placement: key.split('||')[0], publisher: d.publisher, date: d.date,
       spend: d.spend, funded: d.funded, fundedDollars: d.fundedDollars,
       roas: d.spend > 0 ? (d.fundedDollars / d.spend) * 100 : 0,
+      pdfUrl: d.pdfUrl,
     }))
     .filter(p => p.roas > 0)
     .sort((a, b) => b.roas - a.roas)
@@ -365,7 +368,7 @@ function buildHTML(issuers: IssuerDigest[], dateLabel: string, generatedDate: st
     const n = narratives?.issuers?.[iss.issuer] ?? null;
     const placementRows = iss.topPlacements.map(p => `
       <tr>
-        <td>${esc(p.placement)}</td>
+        <td>${esc(p.placement)}${p.pdfUrl ? `<br><a href="${esc(p.pdfUrl)}" target="_blank" rel="noopener noreferrer" style="font-size:9px;color:#b45309;text-decoration:none;">View PDF →</a>` : ''}</td>
         <td>${esc(p.publisher)}</td>
         <td class="num">${fmtCurrency(p.spend)}</td>
         <td class="num">${p.funded}</td>

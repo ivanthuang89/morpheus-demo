@@ -1999,7 +1999,9 @@ export default function DISTab({
   const [digestRange, setDigestRange] = useState<'7d' | '30d' | 'custom'>('7d');
   const [digestStart, setDigestStart] = useState('');
   const [digestEnd, setDigestEnd] = useState('');
-  const [digestLoading, setDigestLoading] = useState(false);
+  const [digestStatus, setDigestStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [digestHtmlUrl, setDigestHtmlUrl] = useState<string | null>(null);
+  const [digestError, setDigestError] = useState('');
 
   // Library view state
   const [publisherSearch, setPublisherSearch] = useState('');
@@ -2223,7 +2225,11 @@ export default function DISTab({
   };
 
   const handleGenerateDigest = async () => {
-    setDigestLoading(true);
+    setDigestOpen(false); // close modal immediately
+    setDigestStatus('loading');
+    setDigestError('');
+    if (digestHtmlUrl) URL.revokeObjectURL(digestHtmlUrl);
+    setDigestHtmlUrl(null);
     try {
       const params = new URLSearchParams({ dateRange: digestRange });
       if (digestRange === 'custom') {
@@ -2233,21 +2239,18 @@ export default function DISTab({
       const res = await fetch(`/api/digest?${params.toString()}`);
       if (!res.ok) {
         const err = await res.json().catch(() => ({ error: 'Failed to generate digest' }));
-        alert(err.error ?? 'Failed to generate digest');
+        setDigestError(err.error ?? 'Failed to generate digest');
+        setDigestStatus('error');
         return;
       }
-      const blob = await res.blob();
+      const html = await res.text();
+      const blob = new Blob([html], { type: 'text/html' });
       const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `Creative_Intelligence_Digest_${new Date().toISOString().slice(0, 10)}.pdf`;
-      a.click();
-      URL.revokeObjectURL(url);
-      setDigestOpen(false);
+      setDigestHtmlUrl(url);
+      setDigestStatus('ready');
     } catch {
-      alert('Failed to generate digest. Please try again.');
-    } finally {
-      setDigestLoading(false);
+      setDigestError('Failed to generate digest. Please try again.');
+      setDigestStatus('error');
     }
   };
 
@@ -2315,13 +2318,13 @@ export default function DISTab({
                       <button
                         key={r}
                         onClick={() => setDigestRange(r)}
-                        className={`flex-1 text-xs py-1 rounded-md transition-colors font-medium ${
+                        className={`flex-1 text-xs px-2 py-2.5 rounded-md transition-colors font-medium text-center whitespace-normal leading-tight min-h-[42px] flex items-center justify-center ${
                           digestRange === r
                             ? 'bg-amber-600 text-white'
                             : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200 border border-zinc-700'
                         }`}
                       >
-                        {r === '7d' ? 'Last 7 Days' : r === '30d' ? 'Last 30 Days' : 'Custom'}
+                        {r === '7d' ? 'Last 7 Days' : r === '30d' ? 'Last 30 Days' : 'Custom Range'}
                       </button>
                     ))}
                   </div>
@@ -2343,18 +2346,10 @@ export default function DISTab({
                   )}
                   <button
                     onClick={handleGenerateDigest}
-                    disabled={digestLoading || (digestRange === 'custom' && (!digestStart || !digestEnd))}
-                    className="w-full bg-amber-600 hover:bg-amber-500 disabled:bg-zinc-700 disabled:text-zinc-500 text-white text-xs font-semibold py-2 rounded-lg transition-colors flex items-center justify-center gap-2"
+                    disabled={digestRange === 'custom' && (!digestStart || !digestEnd)}
+                    className="w-full bg-amber-600 hover:bg-amber-500 disabled:bg-zinc-700 disabled:text-zinc-500 text-white text-xs font-semibold py-2 rounded-lg transition-colors"
                   >
-                    {digestLoading ? (
-                      <>
-                        <svg className="animate-spin w-3 h-3" fill="none" viewBox="0 0 24 24">
-                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                        </svg>
-                        Generating…
-                      </>
-                    ) : 'Download PDF'}
+                    Generate Digest
                   </button>
                 </div>
               )}
@@ -2372,6 +2367,49 @@ export default function DISTab({
           </div>
         )}
       </div>
+
+      {/* Digest status banner */}
+      {digestStatus !== 'idle' && (
+        <div className={`flex items-center justify-between px-4 py-2.5 rounded-xl border text-xs ${
+          digestStatus === 'error'
+            ? 'bg-red-950/40 border-red-800/50'
+            : 'bg-amber-950/40 border-amber-800/50'
+        }`}>
+          {digestStatus === 'loading' && (
+            <div className="flex items-center gap-2">
+              <svg className="animate-spin w-3.5 h-3.5 text-amber-400 shrink-0" fill="none" viewBox="0 0 24 24">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+              </svg>
+              <span className="text-amber-200">Generating digest… this may take 30–60 seconds.</span>
+            </div>
+          )}
+          {digestStatus === 'ready' && (
+            <span className="text-amber-200">Digest ready — opens in a new tab with a print dialog.</span>
+          )}
+          {digestStatus === 'error' && (
+            <span className="text-red-300">{digestError}</span>
+          )}
+          <div className="flex items-center gap-2 ml-4 shrink-0">
+            {digestStatus === 'ready' && digestHtmlUrl && (
+              <button
+                onClick={() => window.open(digestHtmlUrl, '_blank')}
+                className="bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors"
+              >
+                Open Digest
+              </button>
+            )}
+            {digestStatus !== 'loading' && (
+              <button
+                onClick={() => { setDigestStatus('idle'); if (digestHtmlUrl) { URL.revokeObjectURL(digestHtmlUrl); setDigestHtmlUrl(null); } }}
+                className="text-zinc-500 hover:text-zinc-300 transition-colors"
+              >
+                Dismiss
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Matchmaker view */}
       {view === 'matchmaker' && (

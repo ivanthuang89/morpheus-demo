@@ -4,8 +4,6 @@ import { google } from 'googleapis';
 import { fetchDISRows, getDisAuth } from '@/lib/dis';
 import type { DisRow } from '@/lib/dis';
 import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const PDFDocument = require('pdfkit');
 
 export const runtime = 'nodejs';
 
@@ -38,7 +36,7 @@ function fmtRoas(n: number): string {
   return Math.round(n) + '%';
 }
 
-// ── Content Analysis fetch (fresh, no UI cache) ───────────────────────────────
+// ── Content Analysis fetch ────────────────────────────────────────────────────
 
 async function fetchContentAnalysisRows(): Promise<ContentAnalysisRow[]> {
   const sheetId = process.env.CONTENT_ANALYSIS_SHEET_ID;
@@ -141,7 +139,6 @@ function buildIssuerDigest(
   const totalFunded = dis.reduce((s, r) => s + r.funded, 0);
   const roas = totalSpend > 0 ? (totalFundedDollars / totalSpend) * 100 : 0;
 
-  // Top 3 placements by ROAS
   const placementMap = new Map<string, { publisher: string; date: string; spend: number; funded: number; fundedDollars: number }>();
   for (const r of dis) {
     const key = `${r.placement}||${r.publisher}||${r.date}`;
@@ -151,19 +148,14 @@ function buildIssuerDigest(
   }
   const topPlacements = Array.from(placementMap.entries())
     .map(([key, d]) => ({
-      placement: key.split('||')[0],
-      publisher: d.publisher,
-      date: d.date,
-      spend: d.spend,
-      funded: d.funded,
-      fundedDollars: d.fundedDollars,
+      placement: key.split('||')[0], publisher: d.publisher, date: d.date,
+      spend: d.spend, funded: d.funded, fundedDollars: d.fundedDollars,
       roas: d.spend > 0 ? (d.fundedDollars / d.spend) * 100 : 0,
     }))
     .filter(p => p.roas > 0)
     .sort((a, b) => b.roas - a.roas)
     .slice(0, 3);
 
-  // Publisher performance
   const pubMap = new Map<string, { sends: number; spend: number; funded: number; fundedDollars: number }>();
   for (const r of dis) {
     if (!r.publisher) continue;
@@ -178,7 +170,6 @@ function buildIssuerDigest(
     }))
     .sort((a, b) => b.roas - a.roas);
 
-  // Angle performance (from Content Analysis)
   const angleMap = new Map<string, { roasSum: number; sends: number }>();
   for (const r of ca) {
     if (!r.angle) continue;
@@ -238,7 +229,7 @@ ${issuerSummaries}`;
     const start = clean.indexOf('[');
     const end = clean.lastIndexOf(']');
     if (start !== -1 && end > start) aiResults = JSON.parse(clean.substring(start, end + 1));
-  } catch { /* fall through — empty insights */ }
+  } catch { /* fall through */ }
 
   const aiMap = new Map(aiResults.map(r => [r.issuer, r]));
   return issuers.map(iss => ({
@@ -248,264 +239,281 @@ ${issuerSummaries}`;
   }));
 }
 
-// ── PDF builder ───────────────────────────────────────────────────────────────
+// ── HTML builder ──────────────────────────────────────────────────────────────
 
-const BRAND_AMBER = '#F59E0B';
-const DARK_BG = '#18181B';
-const CARD_BG = '#27272A';
-const TEXT_WHITE = '#F4F4F5';
-const TEXT_MUTED = '#A1A1AA';
-const TEXT_DIM = '#71717A';
-const BORDER = '#3F3F46';
-const GREEN = '#34D399';
-const RED = '#F87171';
+function esc(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
 
-function buildPDF(
-  issuers: IssuerDigest[],
-  dateLabel: string,
-  generatedDate: string,
-): Buffer {
-  const doc = new PDFDocument({ size: 'A4', margin: 0, autoFirstPage: false });
-  const buffers: Buffer[] = [];
-  doc.on('data', (chunk: Buffer) => buffers.push(chunk));
+function roasColor(r: number): string {
+  return r >= 150 ? '#16a34a' : r >= 100 ? '#d97706' : '#dc2626';
+}
 
-  const W = 595.28;
-  const H = 841.89;
-  const PAD = 36;
-  const COL = W - PAD * 2;
-
-  function addPage() {
-    doc.addPage();
-    // Dark background
-    doc.rect(0, 0, W, H).fill(DARK_BG);
-    return { y: PAD };
-  }
-
-  function drawHeader(ctx: { y: number }, title: string, subtitle?: string) {
-    doc.fontSize(18).fillColor(TEXT_WHITE).font('Helvetica-Bold').text(title, PAD, ctx.y, { width: COL });
-    ctx.y += 26;
-    if (subtitle) {
-      doc.fontSize(10).fillColor(TEXT_MUTED).font('Helvetica').text(subtitle, PAD, ctx.y, { width: COL });
-      ctx.y += 16;
-    }
-    // Amber divider line
-    doc.rect(PAD, ctx.y, COL, 1.5).fill(BRAND_AMBER);
-    ctx.y += 10;
-  }
-
-  function drawLabel(ctx: { y: number }, label: string, value: string, x: number, colW: number, valueColor?: string) {
-    doc.fontSize(8).fillColor(TEXT_MUTED).font('Helvetica').text(label, x, ctx.y, { width: colW });
-    doc.fontSize(13).fillColor(valueColor ?? TEXT_WHITE).font('Helvetica-Bold').text(value, x, ctx.y + 11, { width: colW });
-    return ctx.y + 32;
-  }
-
-  function drawSectionTitle(ctx: { y: number }, title: string) {
-    doc.fontSize(9).fillColor(BRAND_AMBER).font('Helvetica-Bold').text(title.toUpperCase(), PAD, ctx.y, { width: COL, characterSpacing: 0.8 });
-    ctx.y += 14;
-    doc.rect(PAD, ctx.y, COL, 0.5).fill(BORDER);
-    ctx.y += 8;
-  }
-
-  function roasColor(r: number) { return r >= 150 ? GREEN : r >= 100 ? BRAND_AMBER : RED; }
-
-  // ── Cover page ──────────────────────────────────────────────────────────────
-  const cv = addPage();
-
-  // Amber accent stripe at top
-  doc.rect(0, 0, W, 6).fill(BRAND_AMBER);
-
-  cv.y = 160;
-  doc.fontSize(10).fillColor(BRAND_AMBER).font('Helvetica-Bold')
-    .text('DEALMAKER REACH', PAD, cv.y, { width: COL, align: 'center', characterSpacing: 2 });
-  cv.y += 20;
-  doc.fontSize(28).fillColor(TEXT_WHITE).font('Helvetica-Bold')
-    .text('Creative Intelligence Digest', PAD, cv.y, { width: COL, align: 'center' });
-  cv.y += 40;
-  doc.fontSize(14).fillColor(TEXT_MUTED).font('Helvetica')
-    .text(dateLabel, PAD, cv.y, { width: COL, align: 'center' });
-  cv.y += 60;
-
-  // Stats row
+function buildHTML(issuers: IssuerDigest[], dateLabel: string, generatedDate: string): string {
   const totalSpend = issuers.reduce((s, i) => s + i.spend, 0);
   const totalFundedDollars = issuers.reduce((s, i) => s + i.fundedDollars, 0);
   const totalFunded = issuers.reduce((s, i) => s + i.funded, 0);
   const totalSends = issuers.reduce((s, i) => s + i.sends, 0);
   const overallRoas = totalSpend > 0 ? (totalFundedDollars / totalSpend) * 100 : 0;
 
-  const statsW = (COL - 12) / 4;
-  const statLabels = [
-    { label: 'Issuers', value: issuers.length.toString() },
-    { label: 'Total Sends', value: totalSends.toString() },
-    { label: 'Total Spend', value: fmtCurrency(totalSpend) },
-    { label: 'Overall ROAS', value: fmtRoas(overallRoas) },
-  ];
-  statLabels.forEach((s, i) => {
-    const x = PAD + i * (statsW + 4);
-    doc.rect(x, cv.y, statsW, 56).fill(CARD_BG);
-    doc.fontSize(8).fillColor(TEXT_MUTED).font('Helvetica').text(s.label, x + 8, cv.y + 10, { width: statsW - 16 });
-    doc.fontSize(16).fillColor(TEXT_WHITE).font('Helvetica-Bold').text(s.value, x + 8, cv.y + 24, { width: statsW - 16 });
-  });
-  cv.y += 72;
+  const sorted = [...issuers].sort((a, b) => b.spend - a.spend);
 
-  doc.fontSize(9).fillColor(TEXT_DIM).font('Helvetica')
-    .text(`Generated ${generatedDate}`, PAD, cv.y, { width: COL, align: 'center' });
+  const overviewRows = sorted.map(iss => `
+    <tr>
+      <td>${esc(iss.issuer)}</td>
+      <td class="num">${iss.sends}</td>
+      <td class="num">${fmtCurrency(iss.spend)}</td>
+      <td class="num">${fmtCurrency(iss.fundedDollars)}</td>
+      <td class="num">${iss.funded}</td>
+      <td class="num" style="color:${roasColor(iss.roas)};font-weight:700">${fmtRoas(iss.roas)}</td>
+      <td>${esc(iss.publishers[0]?.publisher ?? '—')}</td>
+    </tr>`).join('');
 
-  // ── Portfolio overview page ─────────────────────────────────────────────────
-  const ov = addPage();
-  drawHeader(ov, 'Portfolio Overview', `${issuers.length} issuers · ${dateLabel}`);
+  const issuerPages = sorted.map(iss => {
+    const placementRows = iss.topPlacements.map(p => `
+      <tr>
+        <td>${esc(p.placement)}</td>
+        <td>${esc(p.publisher)}</td>
+        <td class="num">${fmtCurrency(p.spend)}</td>
+        <td class="num">${p.funded}</td>
+        <td class="num" style="color:${roasColor(p.roas)};font-weight:700">${fmtRoas(p.roas)}</td>
+      </tr>`).join('');
 
-  // Table header
-  const cols = [
-    { label: 'Issuer', x: PAD, w: 140 },
-    { label: 'Sends', x: PAD + 140, w: 45 },
-    { label: 'Spend', x: PAD + 185, w: 70 },
-    { label: 'Funded $', x: PAD + 255, w: 70 },
-    { label: 'Funded Inv.', x: PAD + 325, w: 60 },
-    { label: 'ROAS', x: PAD + 385, w: 55 },
-    { label: 'Top Publisher', x: PAD + 440, w: 83 },
-  ];
+    const angleCards = iss.angles.slice(0, 4).map(a => `
+      <div class="angle-card">
+        <div class="angle-label">${esc(a.angle)}</div>
+        <div class="angle-roas" style="color:${roasColor(a.avgRoas)}">${fmtRoas(a.avgRoas)}</div>
+        <div class="angle-sends">${a.sends} send${a.sends !== 1 ? 's' : ''}</div>
+      </div>`).join('');
 
-  doc.rect(PAD, ov.y, COL, 18).fill(CARD_BG);
-  cols.forEach(c => {
-    doc.fontSize(8).fillColor(TEXT_MUTED).font('Helvetica-Bold').text(c.label, c.x + 4, ov.y + 5, { width: c.w - 4 });
-  });
-  ov.y += 18;
+    const pubRows = iss.publishers.slice(0, 5).map(p => `
+      <tr>
+        <td>${esc(p.publisher)}</td>
+        <td class="num">${p.sends}</td>
+        <td class="num">${fmtCurrency(p.spend)}</td>
+        <td class="num">${fmtCurrency(p.fundedDollars)}</td>
+        <td class="num" style="color:${roasColor(p.roas)};font-weight:700">${fmtRoas(p.roas)}</td>
+      </tr>`).join('');
 
-  const sorted = [...issuers].sort((a, b) => b.roas - a.roas);
-  sorted.forEach((iss, idx) => {
-    if (ov.y > H - 60) { Object.assign(ov, addPage()); }
-    const rowH = 20;
-    if (idx % 2 === 0) doc.rect(PAD, ov.y, COL, rowH).fill('#1F1F22');
-    doc.rect(PAD, ov.y + rowH - 0.5, COL, 0.5).fill(BORDER);
+    const recs = iss.aiRecommendations.map((r, i) => `
+      <div class="rec-item">
+        <span class="rec-num">${i + 1}</span>
+        <span>${esc(r)}</span>
+      </div>`).join('');
 
-    const topPub = iss.publishers[0]?.publisher ?? '—';
-    const rowData = [
-      { x: PAD, w: 140, val: iss.issuer, color: TEXT_WHITE },
-      { x: PAD + 140, w: 45, val: iss.sends.toString(), color: TEXT_MUTED },
-      { x: PAD + 185, w: 70, val: fmtCurrency(iss.spend), color: TEXT_MUTED },
-      { x: PAD + 255, w: 70, val: fmtCurrency(iss.fundedDollars), color: TEXT_WHITE },
-      { x: PAD + 325, w: 60, val: iss.funded.toString(), color: TEXT_WHITE },
-      { x: PAD + 385, w: 55, val: fmtRoas(iss.roas), color: roasColor(iss.roas) },
-      { x: PAD + 440, w: 83, val: topPub, color: TEXT_MUTED },
-    ];
-    rowData.forEach(d => {
-      doc.fontSize(8).fillColor(d.color).font('Helvetica').text(d.val, d.x + 4, ov.y + 6, { width: d.w - 4, lineBreak: false });
-    });
-    ov.y += rowH;
-  });
+    return `
+    <div class="issuer-page page-break">
+      <div class="issuer-header">
+        <div>
+          <h2>${esc(iss.issuer)}</h2>
+          <p class="sub">${iss.sends} sends · ${dateLabel}</p>
+        </div>
+      </div>
 
-  // ── One page per issuer ─────────────────────────────────────────────────────
-  for (const iss of sorted) {
-    const pg = addPage();
+      <div class="scorecard">
+        <div class="sc-card">
+          <div class="sc-label">Total Spend</div>
+          <div class="sc-value">${fmtCurrency(iss.spend)}</div>
+        </div>
+        <div class="sc-card">
+          <div class="sc-label">Funded $</div>
+          <div class="sc-value">${fmtCurrency(iss.fundedDollars)}</div>
+        </div>
+        <div class="sc-card">
+          <div class="sc-label">Funded Investors</div>
+          <div class="sc-value">${iss.funded}</div>
+        </div>
+        <div class="sc-card">
+          <div class="sc-label">Funded ROAS</div>
+          <div class="sc-value" style="color:${roasColor(iss.roas)}">${fmtRoas(iss.roas)}</div>
+        </div>
+      </div>
 
-    // Issuer name header
-    doc.rect(0, 0, W, 6).fill(BRAND_AMBER);
-    drawHeader(pg, iss.issuer, `${iss.sends} sends · ${dateLabel}`);
+      ${iss.aiInsight ? `<div class="insight-bar"><span class="insight-label">AI INSIGHT</span> ${esc(iss.aiInsight)}</div>` : ''}
 
-    // Scorecard
-    const scW = (COL - 12) / 4;
-    const scorecards = [
-      { label: 'Total Spend', value: fmtCurrency(iss.spend) },
-      { label: 'Funded $', value: fmtCurrency(iss.fundedDollars) },
-      { label: 'Funded Investors', value: iss.funded.toString() },
-      { label: 'Funded ROAS', value: fmtRoas(iss.roas), color: roasColor(iss.roas) },
-    ];
-    scorecards.forEach((s, i) => {
-      const x = PAD + i * (scW + 4);
-      doc.rect(x, pg.y, scW, 52).fill(CARD_BG);
-      doc.fontSize(8).fillColor(TEXT_MUTED).font('Helvetica').text(s.label, x + 8, pg.y + 8, { width: scW - 16 });
-      doc.fontSize(15).fillColor(s.color ?? TEXT_WHITE).font('Helvetica-Bold').text(s.value, x + 8, pg.y + 22, { width: scW - 16 });
-    });
-    pg.y += 62;
+      ${iss.topPlacements.length > 0 ? `
+      <div class="section">
+        <h3>Top Placements by ROAS</h3>
+        <table>
+          <thead><tr><th>Placement</th><th>Publisher</th><th class="num">Spend</th><th class="num">Funded</th><th class="num">ROAS</th></tr></thead>
+          <tbody>${placementRows}</tbody>
+        </table>
+      </div>` : ''}
 
-    // AI Insight
-    if (iss.aiInsight) {
-      doc.rect(PAD, pg.y, COL, 36).fill('#1C1917');
-      doc.rect(PAD, pg.y, 3, 36).fill(BRAND_AMBER);
-      doc.fontSize(8).fillColor(BRAND_AMBER).font('Helvetica-Bold').text('AI INSIGHT', PAD + 10, pg.y + 6, { width: COL - 20 });
-      doc.fontSize(9).fillColor(TEXT_WHITE).font('Helvetica').text(iss.aiInsight, PAD + 10, pg.y + 18, { width: COL - 20, lineBreak: false });
-      pg.y += 44;
-    }
+      ${iss.angles.length > 0 ? `
+      <div class="section">
+        <h3>Angle Performance</h3>
+        <div class="angle-grid">${angleCards}</div>
+      </div>` : ''}
 
-    // Top placements
-    if (iss.topPlacements.length > 0) {
-      drawSectionTitle(pg, 'Top Placements by ROAS');
-      iss.topPlacements.forEach((p, i) => {
-        doc.rect(PAD, pg.y, COL, 22).fill(i % 2 === 0 ? CARD_BG : '#1F1F22');
-        doc.fontSize(8).fillColor(TEXT_WHITE).font('Helvetica-Bold').text(p.placement, PAD + 6, pg.y + 4, { width: 220, lineBreak: false });
-        doc.fontSize(8).fillColor(TEXT_MUTED).font('Helvetica').text(p.publisher, PAD + 6, pg.y + 13, { width: 220, lineBreak: false });
-        doc.fontSize(8).fillColor(TEXT_MUTED).font('Helvetica').text(fmtCurrency(p.spend), PAD + 230, pg.y + 4, { width: 70, lineBreak: false });
-        doc.fontSize(8).fillColor(TEXT_WHITE).font('Helvetica').text(`${p.funded} funded`, PAD + 310, pg.y + 4, { width: 70, lineBreak: false });
-        doc.fontSize(10).fillColor(roasColor(p.roas)).font('Helvetica-Bold').text(fmtRoas(p.roas), PAD + 390, pg.y + 6, { width: 80, lineBreak: false });
-        pg.y += 22;
-      });
-      pg.y += 8;
-    }
+      ${iss.publishers.length > 0 ? `
+      <div class="section">
+        <h3>Publisher Performance</h3>
+        <table>
+          <thead><tr><th>Publisher</th><th class="num">Sends</th><th class="num">Spend</th><th class="num">Funded $</th><th class="num">ROAS</th></tr></thead>
+          <tbody>${pubRows}</tbody>
+        </table>
+      </div>` : ''}
 
-    // Angle performance (top 4)
-    if (iss.angles.length > 0) {
-      drawSectionTitle(pg, 'Angle Performance');
-      const top4 = iss.angles.slice(0, 4);
-      const colW2 = COL / top4.length - 4;
-      top4.forEach((a, i) => {
-        const x = PAD + i * (colW2 + 4);
-        doc.rect(x, pg.y, colW2, 44).fill(CARD_BG);
-        const label = a.angle.length > 22 ? a.angle.slice(0, 20) + '…' : a.angle;
-        doc.fontSize(7).fillColor(TEXT_MUTED).font('Helvetica').text(label, x + 6, pg.y + 6, { width: colW2 - 12 });
-        doc.fontSize(13).fillColor(roasColor(a.avgRoas)).font('Helvetica-Bold').text(fmtRoas(a.avgRoas), x + 6, pg.y + 18, { width: colW2 - 12 });
-        doc.fontSize(7).fillColor(TEXT_DIM).font('Helvetica').text(`${a.sends} send${a.sends !== 1 ? 's' : ''}`, x + 6, pg.y + 34, { width: colW2 - 12 });
-      });
-      pg.y += 54;
-    }
+      ${iss.aiRecommendations.length > 0 ? `
+      <div class="section">
+        <h3>Recommendations</h3>
+        <div class="recs">${recs}</div>
+      </div>` : ''}
+    </div>`;
+  }).join('');
 
-    // Publisher table (top 5)
-    if (iss.publishers.length > 0) {
-      drawSectionTitle(pg, 'Publisher Performance');
-      const pubCols = [
-        { label: 'Publisher', x: PAD, w: 180 },
-        { label: 'Sends', x: PAD + 180, w: 50 },
-        { label: 'Spend', x: PAD + 230, w: 80 },
-        { label: 'Funded $', x: PAD + 310, w: 80 },
-        { label: 'ROAS', x: PAD + 390, w: 133 },
-      ];
-      doc.rect(PAD, pg.y, COL, 16).fill(CARD_BG);
-      pubCols.forEach(c => {
-        doc.fontSize(7).fillColor(TEXT_MUTED).font('Helvetica-Bold').text(c.label, c.x + 4, pg.y + 5, { width: c.w - 4, lineBreak: false });
-      });
-      pg.y += 16;
-      iss.publishers.slice(0, 5).forEach((p, i) => {
-        if (i % 2 !== 0) doc.rect(PAD, pg.y, COL, 18).fill('#1F1F22');
-        pubCols.forEach(c => {
-          let val = '—'; let color = TEXT_MUTED;
-          if (c.label === 'Publisher') { val = p.publisher; color = TEXT_WHITE; }
-          else if (c.label === 'Sends') val = p.sends.toString();
-          else if (c.label === 'Spend') val = fmtCurrency(p.spend);
-          else if (c.label === 'Funded $') { val = fmtCurrency(p.fundedDollars); color = TEXT_WHITE; }
-          else if (c.label === 'ROAS') { val = fmtRoas(p.roas); color = roasColor(p.roas); }
-          doc.fontSize(8).fillColor(color).font('Helvetica').text(val, c.x + 4, pg.y + 5, { width: c.w - 4, lineBreak: false });
-        });
-        pg.y += 18;
-      });
-      pg.y += 8;
-    }
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Creative Intelligence Digest — ${esc(dateLabel)}</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
 
-    // AI Recommendations
-    if (iss.aiRecommendations.length > 0) {
-      if (pg.y > H - 120) { Object.assign(pg, addPage()); }
-      drawSectionTitle(pg, 'Recommendations');
-      iss.aiRecommendations.forEach((rec, i) => {
-        doc.rect(PAD, pg.y, 3, 28).fill(BRAND_AMBER);
-        doc.fontSize(8).fillColor(BRAND_AMBER).font('Helvetica-Bold').text(`${i + 1}.`, PAD + 10, pg.y + 2);
-        doc.fontSize(8).fillColor(TEXT_WHITE).font('Helvetica').text(rec, PAD + 24, pg.y + 2, { width: COL - 28 });
-        pg.y += doc.heightOfString(rec, { width: COL - 28 }) + 12;
-      });
-    }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-size: 11px;
+    background: #f9f9f9;
+    color: #111;
+    line-height: 1.45;
   }
 
-  doc.end();
+  /* ── Screen: centre pages with card look ─────────────────────── */
+  @media screen {
+    .page { max-width: 820px; margin: 24px auto; background: #fff; border-radius: 8px; box-shadow: 0 2px 16px rgba(0,0,0,.12); overflow: hidden; }
+  }
 
-  const buf = Buffer.concat(buffers);
-  return buf;
+  /* ── Print layout ─────────────────────────────────────────────── */
+  @media print {
+    body { background: #fff; font-size: 10px; }
+    .page { margin: 0; box-shadow: none; border-radius: 0; }
+    .page-break { page-break-before: always; }
+    .no-print { display: none !important; }
+    a { text-decoration: none; color: inherit; }
+  }
+
+  /* ── Shared page wrapper ─────────────────────────────────────── */
+  .page { padding: 36px 40px; }
+
+  /* ── Cover page ──────────────────────────────────────────────── */
+  .cover { text-align: center; padding-top: 80px; padding-bottom: 80px; border-top: 6px solid #f59e0b; }
+  .cover .brand { font-size: 10px; font-weight: 700; letter-spacing: .18em; color: #f59e0b; text-transform: uppercase; margin-bottom: 14px; }
+  .cover h1 { font-size: 28px; font-weight: 800; color: #111; margin-bottom: 10px; }
+  .cover .date-label { font-size: 14px; color: #555; margin-bottom: 40px; }
+  .cover .stats-row { display: flex; gap: 16px; justify-content: center; margin-bottom: 40px; flex-wrap: wrap; }
+  .cover .stat { background: #f4f4f5; border-radius: 8px; padding: 14px 20px; min-width: 110px; }
+  .cover .stat-label { font-size: 9px; color: #888; text-transform: uppercase; letter-spacing: .08em; }
+  .cover .stat-value { font-size: 20px; font-weight: 800; color: #111; margin-top: 4px; }
+  .cover .generated { font-size: 10px; color: #aaa; }
+
+  /* ── Section headers ─────────────────────────────────────────── */
+  .section-header { border-bottom: 2px solid #f59e0b; padding-bottom: 8px; margin-bottom: 16px; }
+  .section-header h2 { font-size: 18px; font-weight: 700; color: #111; }
+  .section-header .sub { font-size: 11px; color: #666; margin-top: 2px; }
+
+  /* ── Overview table ──────────────────────────────────────────── */
+  table { width: 100%; border-collapse: collapse; margin-bottom: 0; }
+  thead tr { background: #f4f4f5; }
+  th { padding: 6px 8px; text-align: left; font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #666; }
+  td { padding: 6px 8px; border-bottom: 1px solid #eee; font-size: 10px; color: #222; }
+  tr:last-child td { border-bottom: none; }
+  tr:nth-child(even) td { background: #fafafa; }
+  td.num, th.num { text-align: right; }
+
+  /* ── Issuer page ─────────────────────────────────────────────── */
+  .issuer-header { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 18px; border-top: 4px solid #f59e0b; padding-top: 16px; }
+  .issuer-header h2 { font-size: 20px; font-weight: 800; color: #111; }
+  .issuer-header .sub { font-size: 11px; color: #888; margin-top: 3px; }
+
+  /* ── Scorecard ───────────────────────────────────────────────── */
+  .scorecard { display: flex; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
+  .sc-card { flex: 1; min-width: 100px; background: #f4f4f5; border-radius: 6px; padding: 12px 14px; }
+  .sc-label { font-size: 9px; color: #888; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 4px; }
+  .sc-value { font-size: 16px; font-weight: 800; color: #111; }
+
+  /* ── AI insight bar ──────────────────────────────────────────── */
+  .insight-bar { background: #fffbeb; border-left: 3px solid #f59e0b; padding: 10px 14px; margin-bottom: 18px; font-size: 10.5px; color: #333; border-radius: 0 4px 4px 0; }
+  .insight-label { font-weight: 700; color: #b45309; font-size: 9px; text-transform: uppercase; letter-spacing: .08em; margin-right: 6px; }
+
+  /* ── Section ─────────────────────────────────────────────────── */
+  .section { margin-bottom: 20px; }
+  .section h3 { font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; color: #b45309; margin-bottom: 8px; padding-bottom: 4px; border-bottom: 1px solid #e5e7eb; }
+
+  /* ── Angle grid ──────────────────────────────────────────────── */
+  .angle-grid { display: flex; gap: 10px; flex-wrap: wrap; }
+  .angle-card { flex: 1; min-width: 110px; background: #f4f4f5; border-radius: 6px; padding: 10px 12px; }
+  .angle-label { font-size: 9px; color: #666; margin-bottom: 4px; line-height: 1.3; }
+  .angle-roas { font-size: 18px; font-weight: 800; }
+  .angle-sends { font-size: 9px; color: #aaa; margin-top: 3px; }
+
+  /* ── Recommendations ─────────────────────────────────────────── */
+  .recs { display: flex; flex-direction: column; gap: 8px; }
+  .rec-item { display: flex; gap: 10px; align-items: flex-start; background: #f9f9f9; border-radius: 4px; padding: 8px 10px; font-size: 10.5px; }
+  .rec-num { font-weight: 800; color: #f59e0b; min-width: 14px; }
+
+  /* ── Print button (screen only) ──────────────────────────────── */
+  .print-btn-bar { position: sticky; top: 0; z-index: 100; background: #111; padding: 10px 20px; display: flex; align-items: center; justify-content: space-between; }
+  @media print { .print-btn-bar { display: none; } }
+  .print-btn { background: #f59e0b; color: #111; border: none; border-radius: 6px; padding: 7px 18px; font-size: 12px; font-weight: 700; cursor: pointer; }
+  .print-btn:hover { background: #fbbf24; }
+  .dismiss-btn { background: none; border: none; color: #888; font-size: 11px; cursor: pointer; padding: 4px 8px; }
+  .dismiss-btn:hover { color: #ccc; }
+</style>
+</head>
+<body>
+
+<div class="print-btn-bar no-print">
+  <span style="color:#ccc;font-size:12px;font-weight:600">Creative Intelligence Digest &nbsp;·&nbsp; ${esc(dateLabel)}</span>
+  <div style="display:flex;gap:8px;align-items:center">
+    <button class="print-btn" onclick="window.print()">Print / Save as PDF</button>
+    <button class="dismiss-btn" onclick="window.close()">Close</button>
+  </div>
+</div>
+
+<!-- Cover page -->
+<div class="page cover">
+  <div class="brand">DealMaker Reach</div>
+  <h1>Creative Intelligence Digest</h1>
+  <p class="date-label">${esc(dateLabel)}</p>
+  <div class="stats-row">
+    <div class="stat"><div class="stat-label">Issuers</div><div class="stat-value">${issuers.length}</div></div>
+    <div class="stat"><div class="stat-label">Total Sends</div><div class="stat-value">${totalSends}</div></div>
+    <div class="stat"><div class="stat-label">Total Spend</div><div class="stat-value">${fmtCurrency(totalSpend)}</div></div>
+    <div class="stat"><div class="stat-label">Total Funded $</div><div class="stat-value">${fmtCurrency(totalFundedDollars)}</div></div>
+    <div class="stat"><div class="stat-label">Overall ROAS</div><div class="stat-value" style="color:${roasColor(overallRoas)}">${fmtRoas(overallRoas)}</div></div>
+  </div>
+  <p class="generated">Generated ${esc(generatedDate)}</p>
+</div>
+
+<!-- Portfolio overview -->
+<div class="page page-break">
+  <div class="section-header">
+    <h2>Portfolio Overview</h2>
+    <p class="sub">${issuers.length} issuers · ${esc(dateLabel)}</p>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>Issuer</th>
+        <th class="num">Sends</th>
+        <th class="num">Spend</th>
+        <th class="num">Funded $</th>
+        <th class="num">Funded Inv.</th>
+        <th class="num">ROAS</th>
+        <th>Top Publisher</th>
+      </tr>
+    </thead>
+    <tbody>${overviewRows}</tbody>
+  </table>
+</div>
+
+<!-- Per-issuer pages -->
+${issuerPages}
+
+</body>
+</html>`;
 }
 
 // ── Route handler ─────────────────────────────────────────────────────────────
@@ -517,7 +525,6 @@ export async function GET(req: NextRequest) {
     const startParam = params.get('startDate') ?? '';
     const endParam = params.get('endDate') ?? '';
 
-    // Resolve date range
     const today = new Date();
     today.setHours(23, 59, 59, 999);
     let startDate: Date;
@@ -532,18 +539,15 @@ export async function GET(req: NextRequest) {
       endDate = parseDate(endParam) ?? today; endDate.setHours(23, 59, 59, 999);
       dateLabel = `${fmtDate(startDate)} – ${fmtDate(endDate)}`;
     } else {
-      // default: 7d
       startDate = new Date(today); startDate.setDate(today.getDate() - 7); startDate.setHours(0, 0, 0, 0);
       dateLabel = `Last 7 Days (${fmtDate(startDate)} – ${fmtDate(today)})`;
     }
 
-    // Fetch data
     const [allDisRows, allCaRows] = await Promise.all([
       fetchDISRows(),
       fetchContentAnalysisRows(),
     ]);
 
-    // Filter by date range
     const disRows = allDisRows.filter(r => inRange(r.date, startDate, endDate));
     const caRows = allCaRows.filter(r => inRange(r.date, startDate, endDate));
 
@@ -551,14 +555,12 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'No data found for the selected date range.' }, { status: 404 });
     }
 
-    // Group + aggregate
     const groups = groupByIssuer(disRows, caRows);
     const baseDigests = Array.from(groups.entries())
       .map(([issuer, { dis, ca }]) => buildIssuerDigest(issuer, dis, ca))
       .filter(d => d.sends > 0)
       .sort((a, b) => b.spend - a.spend);
 
-    // AI enrichment (only if key present)
     let digests: IssuerDigest[];
     if (process.env.ANTHROPIC_API_KEY && baseDigests.length > 0) {
       digests = await enrichWithAI(baseDigests, dateLabel);
@@ -566,16 +568,13 @@ export async function GET(req: NextRequest) {
       digests = baseDigests.map(d => ({ ...d, aiInsight: '', aiRecommendations: [] }));
     }
 
-    // Build PDF
     const generatedDate = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-    const pdfBuffer = buildPDF(digests, dateLabel, generatedDate);
+    const html = buildHTML(digests, dateLabel, generatedDate);
 
-    const filename = `Creative_Intelligence_Digest_${new Date().toISOString().slice(0, 10)}.pdf`;
-    return new Response(new Uint8Array(pdfBuffer), {
+    return new Response(html, {
       headers: {
-        'Content-Type': 'application/pdf',
-        'Content-Disposition': `attachment; filename="${filename}"`,
-        'Content-Length': pdfBuffer.length.toString(),
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store',
       },
     });
   } catch (error) {

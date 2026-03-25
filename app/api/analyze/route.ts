@@ -217,7 +217,21 @@ interface CaRow {
   placementText: string;
 }
 
-async function fetchContentAnalysisRows(issuerName: string): Promise<CaRow[]> {
+function parseDateStr(s: string): Date | null {
+  if (!s) return null;
+  // M/D/YYYY or M/D/YY
+  const mdy = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+  if (mdy) {
+    const yr = parseInt(mdy[3]) < 100 ? 2000 + parseInt(mdy[3]) : parseInt(mdy[3]);
+    return new Date(yr, parseInt(mdy[1]) - 1, parseInt(mdy[2]));
+  }
+  // YYYY-MM-DD
+  const ymd = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (ymd) return new Date(parseInt(ymd[1]), parseInt(ymd[2]) - 1, parseInt(ymd[3]));
+  return null;
+}
+
+async function fetchContentAnalysisRows(issuerName: string, effectiveStart: string, effectiveEnd: string): Promise<CaRow[]> {
   if (!issuerName) return [];
   const auth = getDisAuth(['https://www.googleapis.com/auth/spreadsheets.readonly']);
   const sheets = google.sheets({ version: 'v4', auth });
@@ -227,6 +241,8 @@ async function fetchContentAnalysisRows(issuerName: string): Promise<CaRow[]> {
   });
   const SKIP = new Set(['unavailable', 'analysis_failed', '']);
   const issuerLower = issuerName.toLowerCase();
+  const rangeStart = new Date(effectiveStart + 'T00:00:00');
+  const rangeEnd   = new Date(effectiveEnd   + 'T23:59:59');
   return (res.data.values ?? []).slice(1)
     .map(r => ({
       date: r[0]?.toString().trim() ?? '',
@@ -245,6 +261,8 @@ async function fetchContentAnalysisRows(issuerName: string): Promise<CaRow[]> {
       if (!rIssuer.includes(issuerLower) && !issuerLower.includes(rIssuer)) return false;
       if (SKIP.has(r.angle.toLowerCase())) return false;
       if (!r.placementText) return false;
+      const d = parseDateStr(r.date);
+      if (d && (d < rangeStart || d > rangeEnd)) return false;
       return true;
     })
     .sort((a, b) => b.roas - a.roas)
@@ -404,7 +422,7 @@ export async function POST(req: NextRequest) {
       fetchSheetsData(resolvedSheetId),
       buildPartnershipsData(resolvedPartnershipsSheetId),
       fetchDISRows(),
-      fetchContentAnalysisRows(accountName ?? ''),
+      fetchContentAnalysisRows(accountName ?? '', effectiveStart, effectiveEnd),
     ]);
 
     // Cross-channel Google Sheets context — FULL dataset, unfiltered
@@ -420,14 +438,21 @@ export async function POST(req: NextRequest) {
       ageContext  = buildAgeContext(sheetsResult.value.age);
     }
 
-    // Partnerships context — FULL dataset, unfiltered (per-publisher send detail)
+    // Partnerships context — filtered to selected date range (per-publisher send detail)
     let rawPartnershipRows: PartnershipRow[] = [];
     let partnershipsContext = '';
     if (partnershipsResult.status === 'fulfilled') {
       rawPartnershipRows = partnershipsResult.value;
       if (rawPartnershipRows.length > 0) {
+        const pStart = new Date(effectiveStart + 'T00:00:00');
+        const pEnd   = new Date(effectiveEnd   + 'T23:59:59');
+        const filteredPartnershipRows = rawPartnershipRows.filter(r => {
+          const d = parsePartnershipDate(r.date);
+          return d && d >= pStart && d <= pEnd;
+        });
+        const rowsForContext = filteredPartnershipRows.length > 0 ? filteredPartnershipRows : rawPartnershipRows;
         const terminologyNote = `\n\nNote: "Newsletters" and "Partnerships" refer to the same channel. When the user asks about newsletter performance, publisher performance, or sponsored sends, reference the partnerships data below.`;
-        partnershipsContext = terminologyNote + buildPartnershipsContext(rawPartnershipRows);
+        partnershipsContext = terminologyNote + buildPartnershipsContext(rowsForContext);
       }
     }
 
@@ -484,8 +509,9 @@ export async function POST(req: NextRequest) {
       ? `\n\nUser communication preferences — follow these instructions for every response: ${userPreferences.trim()}`
       : '';
 
-    // Date range context — agent sees full dataset but defaults analysis to the current view
-    const dateRangeContext = `\n\nIMPORTANT: The user is currently viewing ${effectiveStart} to ${effectiveEnd} — use this as your default for analysis. However you have access to the full dataset going back to January 2026. If the user asks about a specific date or period outside the current view, reference the full dataset to answer accurately. Do not restrict your answers to the current view window when the user asks about other periods.`;
+    // Date range context — makes the active period explicit; all injected context is filtered to it
+    const activeDateLabel = dateLabel ?? `${effectiveStart} to ${effectiveEnd}`;
+    const dateRangeContext = `\n\nACTIVE DATE RANGE: ${activeDateLabel} (${effectiveStart} – ${effectiveEnd}). All partnerships and content analysis data injected below reflects this period. The pacing/sheets data covers the full campaign dataset — use the active date range as your default when answering questions, but if the user asks about a different time period (e.g. "how about February" or "last 7 days"), use that period instead.`;
 
     const basePrompt = systemPromptOverride ?? (reportMode
       ? buildSystemPrompt(adSets, thresholds, REPORT_PERSONA)

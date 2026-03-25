@@ -328,8 +328,8 @@ export async function buildPartnershipsData(sheetId: string): Promise<Partnershi
     const fundedDollars = parseNum(fundedRaw);
     const roas          = parseNum(roasRaw);
 
-    // Skip rows where all spend/funded/roas are zero — future placeholders with no actuals yet
-    if (spend === 0 && fundedDollars === 0 && roas === 0) continue;
+    // Skip truly empty rows — make-good/AV placements with $0 spend are valid and should be included
+    if (!publisher || !dateRaw) continue;
     // Skip totals rows
     if (/total/i.test(publisher) || /total/i.test(dateRaw)) continue;
 

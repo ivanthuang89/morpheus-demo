@@ -319,7 +319,7 @@ export default function Home() {
                       : 'bg-zinc-800 text-zinc-500 hover:text-zinc-300'
                   }`}
                 >
-                  morpheus
+                  Paid Media
                 </button>
                 <button
                   onClick={() => setNavMode('dis')}

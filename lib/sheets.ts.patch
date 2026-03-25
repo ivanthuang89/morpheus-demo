@@ -1,0 +1,1 @@
+Replace the fetchSheetsData function's second batchGet with a Promise.race timeout

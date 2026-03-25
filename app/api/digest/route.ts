@@ -239,6 +239,83 @@ ${issuerSummaries}`;
   }));
 }
 
+// ── Narrative generation ──────────────────────────────────────────────────────
+
+interface Narratives {
+  week_summary: string;
+  issuers: Record<string, {
+    performance_narrative: string;
+    angle_narrative: string;
+    publisher_narrative: string;
+  }>;
+}
+
+async function generateNarratives(
+  digests: Omit<IssuerDigest, 'aiInsight' | 'aiRecommendations'>[],
+  dateLabel: string,
+): Promise<Narratives | null> {
+  const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+
+  const digestData = digests.map(iss => ({
+    issuer: iss.issuer,
+    sends: iss.sends,
+    spend: Math.round(iss.spend),
+    fundedDollars: Math.round(iss.fundedDollars),
+    funded: iss.funded,
+    roas: Math.round(iss.roas),
+    topPlacements: iss.topPlacements.map(p => ({
+      placement: p.placement,
+      publisher: p.publisher,
+      roas: Math.round(p.roas),
+      funded: p.funded,
+    })),
+    angles: iss.angles.map(a => ({ angle: a.angle, avgRoas: Math.round(a.avgRoas), sends: a.sends })),
+    publishers: iss.publishers.slice(0, 5).map(p => ({
+      publisher: p.publisher,
+      sends: p.sends,
+      roas: Math.round(p.roas),
+      funded: p.funded,
+    })),
+  }));
+
+  const userContent = `Here is this week's partnerships performance data across all active issuers: ${JSON.stringify(digestData)}
+
+Write the following sections. Each section should be 2-4 sentences. Be specific — use publisher names, angle names, and ROAS numbers.
+
+1. WEEK_SUMMARY: One paragraph covering the most important thing that happened this week across the portfolio. What's the headline?
+
+2. For each issuer, write:
+   - PERFORMANCE_NARRATIVE: 2-3 sentences on what the numbers mean. Not what they are — what they mean.
+   - ANGLE_NARRATIVE: 2-3 sentences on what the creative angle data is telling us. Which frameworks are earning trust and which are losing it, and why.
+   - PUBLISHER_NARRATIVE: 2-3 sentences on publisher trends. Any surprises, consistency patterns, or audience fit observations.
+
+Return as JSON only, no markdown:
+{
+  "week_summary": "...",
+  "issuers": {
+    "[issuer name]": {
+      "performance_narrative": "...",
+      "angle_narrative": "...",
+      "publisher_narrative": "..."
+    }
+  }
+}`;
+
+  const response = await client.messages.create({
+    model: 'claude-sonnet-4-20250514',
+    max_tokens: 1000,
+    system: `You are a senior partnerships strategist at DealMaker Reach writing the weekly Partnerships Creative Digest. You write like a sharp analyst — specific, direct, no fluff. You reference real numbers. You make a point of view clear. You write in short punchy paragraphs, not bullet points. You never say "it's worth noting" or "overall" or "in conclusion". You always lead with the most important insight first.`,
+    messages: [{ role: 'user', content: userContent }],
+  });
+
+  const text = response.content[0].type === 'text' ? response.content[0].text.trim() : '';
+  const clean = text.replace(/```json\n?/gi, '').replace(/```\n?/gi, '').trim();
+  const start = clean.indexOf('{');
+  const end = clean.lastIndexOf('}');
+  if (start === -1 || end <= start) return null;
+  return JSON.parse(clean.substring(start, end + 1)) as Narratives;
+}
+
 // ── HTML builder ──────────────────────────────────────────────────────────────
 
 function esc(s: string): string {
@@ -249,7 +326,7 @@ function roasColor(r: number): string {
   return r >= 150 ? '#16a34a' : r >= 100 ? '#d97706' : '#dc2626';
 }
 
-function buildHTML(issuers: IssuerDigest[], dateLabel: string, generatedDate: string): string {
+function buildHTML(issuers: IssuerDigest[], dateLabel: string, generatedDate: string, narratives: Narratives | null): string {
   const totalSpend = issuers.reduce((s, i) => s + i.spend, 0);
   const totalFundedDollars = issuers.reduce((s, i) => s + i.fundedDollars, 0);
   const totalFunded = issuers.reduce((s, i) => s + i.funded, 0);
@@ -270,6 +347,7 @@ function buildHTML(issuers: IssuerDigest[], dateLabel: string, generatedDate: st
     </tr>`).join('');
 
   const issuerPages = sorted.map(iss => {
+    const n = narratives?.issuers?.[iss.issuer];
     const placementRows = iss.topPlacements.map(p => `
       <tr>
         <td>${esc(p.placement)}</td>
@@ -331,6 +409,8 @@ function buildHTML(issuers: IssuerDigest[], dateLabel: string, generatedDate: st
 
       ${iss.aiInsight ? `<div class="insight-bar"><span class="insight-label">AI INSIGHT</span> ${esc(iss.aiInsight)}</div>` : ''}
 
+      ${n?.performance_narrative ? `<p class="narrative">${esc(n.performance_narrative)}</p>` : ''}
+
       ${iss.topPlacements.length > 0 ? `
       <div class="section">
         <h3>Top Placements by ROAS</h3>
@@ -344,6 +424,7 @@ function buildHTML(issuers: IssuerDigest[], dateLabel: string, generatedDate: st
       <div class="section">
         <h3>Angle Performance</h3>
         <div class="angle-grid">${angleCards}</div>
+        ${n?.angle_narrative ? `<p class="narrative" style="margin-top:12px">${esc(n.angle_narrative)}</p>` : ''}
       </div>` : ''}
 
       ${iss.publishers.length > 0 ? `
@@ -353,6 +434,7 @@ function buildHTML(issuers: IssuerDigest[], dateLabel: string, generatedDate: st
           <thead><tr><th>Publisher</th><th class="num">Sends</th><th class="num">Spend</th><th class="num">Funded $</th><th class="num">ROAS</th></tr></thead>
           <tbody>${pubRows}</tbody>
         </table>
+        ${n?.publisher_narrative ? `<p class="narrative" style="margin-top:12px">${esc(n.publisher_narrative)}</p>` : ''}
       </div>` : ''}
 
       ${iss.aiRecommendations.length > 0 ? `
@@ -449,6 +531,13 @@ function buildHTML(issuers: IssuerDigest[], dateLabel: string, generatedDate: st
   .angle-roas { font-size: 18px; font-weight: 800; }
   .angle-sends { font-size: 9px; color: #aaa; margin-top: 3px; }
 
+  /* ── Narrative commentary ────────────────────────────────────── */
+  .narrative { font-size: 11px; color: #4a4a4a; line-height: 1.75; margin: 0; }
+
+  /* ── This Week summary block ─────────────────────────────────── */
+  .this-week { margin-top: 22px; padding-top: 18px; border-top: 1px solid #e5e7eb; }
+  .this-week-label { font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .12em; color: #b45309; margin-bottom: 8px; }
+
   /* ── Recommendations ─────────────────────────────────────────── */
   .recs { display: flex; flex-direction: column; gap: 8px; }
   .rec-item { display: flex; gap: 10px; align-items: flex-start; background: #f9f9f9; border-radius: 4px; padding: 8px 10px; font-size: 10.5px; }
@@ -508,6 +597,11 @@ function buildHTML(issuers: IssuerDigest[], dateLabel: string, generatedDate: st
     </thead>
     <tbody>${overviewRows}</tbody>
   </table>
+  ${narratives?.week_summary ? `
+  <div class="this-week">
+    <div class="this-week-label">This Week</div>
+    <p class="narrative">${esc(narratives.week_summary)}</p>
+  </div>` : ''}
 </div>
 
 <!-- Per-issuer pages -->
@@ -563,14 +657,25 @@ export async function GET(req: NextRequest) {
       .sort((a, b) => b.spend - a.spend);
 
     let digests: IssuerDigest[];
+    let narratives: Narratives | null = null;
+
     if (process.env.ANTHROPIC_API_KEY && baseDigests.length > 0) {
-      digests = await enrichWithAI(baseDigests, dateLabel);
+      const [enrichResult, narrativeResult] = await Promise.allSettled([
+        enrichWithAI(baseDigests, dateLabel),
+        generateNarratives(baseDigests, dateLabel),
+      ]);
+      digests = enrichResult.status === 'fulfilled'
+        ? enrichResult.value
+        : baseDigests.map(d => ({ ...d, aiInsight: '', aiRecommendations: [] }));
+      if (enrichResult.status === 'rejected') console.error('[digest] enrichWithAI failed:', enrichResult.reason);
+      if (narrativeResult.status === 'fulfilled') narratives = narrativeResult.value;
+      else console.error('[digest] generateNarratives failed:', narrativeResult.reason);
     } else {
       digests = baseDigests.map(d => ({ ...d, aiInsight: '', aiRecommendations: [] }));
     }
 
     const generatedDate = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-    const html = buildHTML(digests, dateLabel, generatedDate);
+    const html = buildHTML(digests, dateLabel, generatedDate, narratives);
 
     return new Response(html, {
       headers: {

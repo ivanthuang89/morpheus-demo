@@ -368,7 +368,7 @@ function buildHTML(issuers: IssuerDigest[], dateLabel: string, generatedDate: st
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Creative Intelligence Digest — ${esc(dateLabel)}</title>
+<title>Partnerships Creative Digest — ${esc(dateLabel)}</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -386,6 +386,7 @@ function buildHTML(issuers: IssuerDigest[], dateLabel: string, generatedDate: st
   }
 
   /* ── Print layout ─────────────────────────────────────────────── */
+  @page { size: landscape; }
   @media print {
     body { background: #fff; font-size: 10px; }
     .page { margin: 0; box-shadow: none; border-radius: 0; }
@@ -465,7 +466,7 @@ function buildHTML(issuers: IssuerDigest[], dateLabel: string, generatedDate: st
 <body>
 
 <div class="print-btn-bar no-print">
-  <span style="color:#ccc;font-size:12px;font-weight:600">Creative Intelligence Digest &nbsp;·&nbsp; ${esc(dateLabel)}</span>
+  <span style="color:#ccc;font-size:12px;font-weight:600">Partnerships Creative Digest &nbsp;·&nbsp; ${esc(dateLabel)}</span>
   <div style="display:flex;gap:8px;align-items:center">
     <button class="print-btn" onclick="window.print()">Print / Save as PDF</button>
     <button class="dismiss-btn" onclick="window.close()">Close</button>
@@ -475,7 +476,7 @@ function buildHTML(issuers: IssuerDigest[], dateLabel: string, generatedDate: st
 <!-- Cover page -->
 <div class="page cover">
   <div class="brand">DealMaker Reach</div>
-  <h1>Creative Intelligence Digest</h1>
+  <h1>Partnerships Creative Digest</h1>
   <p class="date-label">${esc(dateLabel)}</p>
   <div class="stats-row">
     <div class="stat"><div class="stat-label">Issuers</div><div class="stat-value">${issuers.length}</div></div>

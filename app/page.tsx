@@ -30,7 +30,7 @@ const TABS: { id: Tab; label: string }[] = [
 
 const DIS_TABS: { id: DISView; label: string }[] = [
   { id: 'library',      label: 'Newsletter Library' },
-  { id: 'matchmaker',   label: 'Matchmaker' },
+  { id: 'matchmaker',   label: 'Dynamic Inventory System' },
   { id: 'content-repo', label: 'Content Repository' },
 ];
 
@@ -313,7 +313,7 @@ export default function Home() {
                 <button
                   onClick={() => setNavMode('morpheus')}
                   onMouseDown={e => e.preventDefault()}
-                  className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${
+                  className={`px-5 py-2 text-xs font-bold rounded-lg transition-all whitespace-nowrap ${
                     navMode === 'morpheus'
                       ? 'bg-cyan-500 text-zinc-950 shadow'
                       : 'bg-zinc-800 text-zinc-500 hover:text-zinc-300'
@@ -324,21 +324,21 @@ export default function Home() {
                 <button
                   onClick={() => setNavMode('dis')}
                   onMouseDown={e => e.preventDefault()}
-                  className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${
+                  className={`px-5 py-2 text-xs font-bold rounded-lg transition-all whitespace-nowrap ${
                     navMode === 'dis'
                       ? 'bg-amber-500 text-zinc-950 shadow'
                       : 'bg-zinc-800 text-zinc-500 hover:text-zinc-300'
                   }`}
                 >
-                  DIS
+                  Ad Network
                 </button>
               </div>
               <div className="w-px bg-zinc-800 self-stretch mx-3" />
             </div>
 
-            {/* Center: Tabs — morpheus or DIS */}
-            <nav className="flex-1 flex items-center">
-              <div className="flex items-center">
+            {/* Center: Tabs — morpheus or Ad Network */}
+            <nav className="flex-1 flex items-center min-w-0">
+              <div className={`flex items-center ${navMode === 'dis' ? 'overflow-x-auto' : ''}`}>
                 {navMode === 'morpheus' ? (
                   TABS.map(tab => (
                     <button
@@ -360,7 +360,7 @@ export default function Home() {
                       key={tab.id}
                       onClick={() => { setDisView(tab.id); if (tab.id === 'library') setDisLibraryResetKey(k => k + 1); }}
                       onMouseDown={e => e.preventDefault()}
-                      className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+                      className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
                         disView === tab.id
                           ? 'text-white bg-zinc-800'
                           : 'text-zinc-500 hover:text-zinc-300'

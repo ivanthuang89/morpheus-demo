@@ -2298,7 +2298,7 @@ export default function DISTab({
           <div>
             <h2 className="text-lg font-semibold text-white flex items-center gap-2">
               <span className="w-2 h-2 bg-amber-400 rounded-full"></span>
-              DIS — Dynamic Inventory System
+              Ad Network — Dynamic Inventory System
             </h2>
             <p className="text-sm text-zinc-500 mt-0.5">Newsletter Library · {data?.rows.length.toLocaleString('en-US')} sends · {(() => {
                 if (!data?.rows.length) return '2021–2024';
@@ -2308,7 +2308,7 @@ export default function DISTab({
               })()}</p>
             <p className="text-xs text-zinc-600 mt-0.5">
               {view === 'library' && 'Research publishers before you buy'}
-              {view === 'matchmaker' && 'Match issuers to publishers or publishers to issuers'}
+              {view === 'matchmaker' && 'Dynamic Inventory System — match issuers to publishers or publishers to issuers'}
               {view === 'content-repo' && 'Search 2,400+ placements by keyword, publisher, or issuer'}
             </p>
           </div>

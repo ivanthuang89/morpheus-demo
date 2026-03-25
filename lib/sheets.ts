@@ -268,7 +268,7 @@ export interface PartnershipRow {
 }
 
 const partnershipsCaches = new Map<string, { data: PartnershipRow[]; ts: number }>();
-const PARTNERSHIPS_CACHE_TTL = 30 * 60 * 1000;
+const PARTNERSHIPS_CACHE_TTL = 0; // temporarily disabled to diagnose stale cache issue
 
 export async function buildPartnershipsData(sheetId: string): Promise<PartnershipRow[]> {
   if (!sheetId) return [];

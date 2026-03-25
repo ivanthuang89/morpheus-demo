@@ -760,26 +760,21 @@ function PublisherDetail({
   return (
     <div className="space-y-4">
       <div>
-        <div className="flex items-center gap-1 mb-2" style={{ fontSize: '13px' }}>
+        <div className="flex items-center gap-2 mb-3">
           <button
             onClick={onClose}
-            style={{ color: '#2d8fa5', fontWeight: 500, cursor: 'pointer', borderRadius: '6px', padding: '3px 8px', transition: 'background 150ms' }}
-            onMouseEnter={e => (e.currentTarget.style.background = 'rgba(45,143,165,0.12)')}
-            onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
+            style={{ color: '#2d8fa5', fontWeight: 500, fontSize: '13px', cursor: 'pointer', border: '1px solid #2d8fa5', borderRadius: '6px', padding: '4px 10px', background: 'rgba(45,143,165,0.1)', transition: 'background 150ms' }}
+            onMouseEnter={e => (e.currentTarget.style.background = 'rgba(45,143,165,0.2)')}
+            onMouseLeave={e => (e.currentTarget.style.background = 'rgba(45,143,165,0.1)')}
           >‹ Newsletter Library</button>
           {onBackToIssuerMatch && (
-            <>
-              <span className="text-zinc-600">›</span>
-              <button
-                onClick={onBackToIssuerMatch}
-                style={{ color: '#2d8fa5', fontWeight: 500, cursor: 'pointer', borderRadius: '6px', padding: '3px 8px', transition: 'background 150ms' }}
-                onMouseEnter={e => (e.currentTarget.style.background = 'rgba(45,143,165,0.12)')}
-                onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
-              >Issuer Match</button>
-            </>
+            <button
+              onClick={onBackToIssuerMatch}
+              style={{ color: '#2d8fa5', fontWeight: 500, fontSize: '13px', cursor: 'pointer', border: '1px solid #2d8fa5', borderRadius: '6px', padding: '4px 10px', background: 'rgba(45,143,165,0.1)', transition: 'background 150ms' }}
+              onMouseEnter={e => (e.currentTarget.style.background = 'rgba(45,143,165,0.2)')}
+              onMouseLeave={e => (e.currentTarget.style.background = 'rgba(45,143,165,0.1)')}
+            >‹ Issuer Match</button>
           )}
-          <span className="text-zinc-600">›</span>
-          <span className="text-zinc-500">{publisher}</span>
         </div>
         <div className="flex items-center justify-between">
           <div>

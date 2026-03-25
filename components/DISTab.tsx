@@ -1981,12 +1981,13 @@ function MatchmakerView({
 // ── Main DISTab component ─────────────────────────────────────────────────────
 
 export default function DISTab({
-  view, onViewChange, initialPublisher, onInitialPublisherConsumed,
+  view, onViewChange, initialPublisher, onInitialPublisherConsumed, libraryResetKey,
 }: {
   view: DISView;
   onViewChange: (v: DISView) => void;
   initialPublisher?: string | null;
   onInitialPublisherConsumed?: () => void;
+  libraryResetKey?: number;
 }) {
   const [data, setData] = useState<{ rows: DisRow[]; publishers: string[]; clients: string[] } | null>(null);
   const [ageMatchData, setAgeMatchData] = useState<AgeMatchData | null>(null);
@@ -2031,6 +2032,13 @@ export default function DISTab({
     setSelectedPublisher(initialPublisher);
     onInitialPublisherConsumed?.();
   }, [initialPublisher]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── Reset publisher panel when "Newsletter Library" nav is clicked ────────────
+  useEffect(() => {
+    if (!libraryResetKey) return;
+    setSelectedPublisher(null);
+    setPublisherSearch('');
+  }, [libraryResetKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Fetch data ───────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -2303,6 +2311,7 @@ export default function DISTab({
             <div className="relative">
               <button
                 onClick={() => setDigestOpen(o => !o)}
+                title="Generate a Partnerships Creative Digest — a printable weekly report with AI-powered performance narratives, angle breakdowns, and creative briefs for each issuer."
                 className="flex items-center gap-2 text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white px-3 py-1.5 rounded-lg transition-colors"
               >
                 <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>

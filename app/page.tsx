@@ -186,6 +186,7 @@ function KeyDateCountdown({ accountId }: { accountId: string }) {
 export default function Home() {
   const [navMode, setNavMode] = useState<NavMode>('morpheus');
   const [disView, setDisView] = useState<DISView>('library');
+  const [disLibraryResetKey, setDisLibraryResetKey] = useState(0);
   const [disInitialPublisher, setDisInitialPublisher] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>('overview');
   const [pacingSubView, setPacingSubView] = useState<PacingSubView>('cross-channel');
@@ -357,7 +358,7 @@ export default function Home() {
                   DIS_TABS.map(tab => (
                     <button
                       key={tab.id}
-                      onClick={() => setDisView(tab.id)}
+                      onClick={() => { setDisView(tab.id); if (tab.id === 'library') setDisLibraryResetKey(k => k + 1); }}
                       onMouseDown={e => e.preventDefault()}
                       className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
                         disView === tab.id
@@ -426,6 +427,7 @@ export default function Home() {
             onViewChange={setDisView}
             initialPublisher={disInitialPublisher}
             onInitialPublisherConsumed={() => setDisInitialPublisher(null)}
+            libraryResetKey={disLibraryResetKey}
           />
         )}
 

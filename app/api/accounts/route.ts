@@ -7,6 +7,9 @@ export const runtime = 'nodejs';
 export async function GET() {
   try {
     const accounts = await buildAccountsList();
+    console.log('[accounts/route] master list returned:', JSON.stringify(
+      accounts.map(a => ({ name: a.name, id: a.id, sheetId: a.sheetId, endDate: a.keyDates?.endDate }))
+    ));
     if (accounts.length > 0) {
       return NextResponse.json(accounts, {
         headers: { 'Cache-Control': 'private, max-age=30, must-revalidate' },

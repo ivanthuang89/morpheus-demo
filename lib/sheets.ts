@@ -627,15 +627,23 @@ export async function buildAccountsList(): Promise<AccountConfig[]> {
     });
 
     const rows = (res.data.values ?? []).slice(1); // skip header row
+    console.log(`[accounts] master sheet returned ${rows.length} rows`);
     const accounts: AccountConfig[] = rows
       .filter(r => {
         const name = r[0]?.toString().trim() ?? '';
         const id = r[1]?.toString().trim() ?? '';
         const nameLower = name.toLowerCase();
+        // Log every row that mentions EnergyX regardless of outcome
+        if (name.toLowerCase().includes('energyx') || name.toLowerCase().includes('energy x')) {
+          console.log('[accounts] EnergyX row raw:', JSON.stringify({
+            name: r[0], id: r[1], sheetId: r[2], partnershipsSheetId: r[3],
+            endDate: r[4], period1: r[5], period2: r[6], period3: r[7],
+          }));
+        }
         if (!name || !id) { console.log('[accounts] skipping row (empty):', name); return false; }
         if (nameLower === 'account name') { console.log('[accounts] skipping row:', name); return false; }
         if (nameLower === 'account') { console.log('[accounts] skipping row:', name); return false; }
-        if (!id.startsWith('act_')) { console.log('[accounts] skipping row:', name); return false; }
+        if (!id.startsWith('act_')) { console.log('[accounts] skipping row (bad id):', name, id); return false; }
         return true;
       })
       .map(r => ({

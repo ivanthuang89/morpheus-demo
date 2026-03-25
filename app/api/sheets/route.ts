@@ -17,6 +17,17 @@ export async function GET(req: NextRequest) {
       sheetId = masterAccounts.find(a => a.id === accountId)?.sheetId;
     }
 
+    // Log master accounts list when resolving a dynamic account
+    if (!AD_ACCOUNTS.find(a => a.id === accountId)) {
+      const masterAccounts = await buildAccountsList();
+      const match = masterAccounts.find(a => a.id === accountId);
+      console.log(`[sheets/route] master accounts for "${accountId}":`, JSON.stringify(
+        masterAccounts.map(a => ({ name: a.name, id: a.id, sheetId: a.sheetId, endDate: a.keyDates?.endDate }))
+      ));
+      console.log(`[sheets/route] match found:`, match ? JSON.stringify({ name: match.name, sheetId: match.sheetId }) : 'NONE');
+      sheetId = match?.sheetId;
+    }
+
     console.log(`[sheets/route] incoming accountId="${accountId}" resolved sheetId="${sheetId ?? 'NOT FOUND'}"`);
 
     // 3. No sheet ID found — return an error instead of falling back to another account's data
@@ -28,7 +39,14 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const data = await fetchSheetsData(sheetId);
+    console.log(`[sheets/route] calling fetchSheetsData for accountId="${accountId}" sheetId="${sheetId}"`);
+    let data;
+    try {
+      data = await fetchSheetsData(sheetId);
+    } catch (fetchErr) {
+      console.error(`[sheets/route] fetchSheetsData FAILED for accountId="${accountId}" sheetId="${sheetId}":`, fetchErr);
+      throw fetchErr;
+    }
     return NextResponse.json(data, {
       headers: {
         'Cache-Control': 'public, s-maxage=1800, stale-while-revalidate=300',

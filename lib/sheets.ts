@@ -506,12 +506,17 @@ export async function fetchSheetsData(sheetId: string): Promise<{ daily: SheetRo
 
   const sheets = google.sheets({ version: 'v4', auth });
 
-  const res = await sheets.spreadsheets.values.batchGet({
-    spreadsheetId: SHEET_ID,
-    // Daily: full range from row 1 so we can read header rows dynamically
-    // Forecast (Daily): only needs A3:W (forward-looking projections, no channel breakdown)
-    ranges: ['Daily!A1:UV200', 'Forecast (Daily)!A3:W'],
-  });
+  const res = await Promise.race([
+    sheets.spreadsheets.values.batchGet({
+      spreadsheetId: SHEET_ID,
+      // Daily: full range from row 1 so we can read header rows dynamically
+      // Forecast (Daily): only needs A3:W (forward-looking projections, no channel breakdown)
+      ranges: ['Daily!A1:UV200', 'Forecast (Daily)!A3:W'],
+    }),
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('Primary sheets fetch timeout after 25s')), 25000)
+    ),
+  ]);
 
   const [dailyRange, forecastRange] = res.data.valueRanges ?? [];
 
@@ -523,10 +528,15 @@ export async function fetchSheetsData(sheetId: string): Promise<{ daily: SheetRo
   let geo: GeoRow[] = [];
   let age: AgeRow[] = [];
   try {
-    const geoAgeRes = await sheets.spreadsheets.values.batchGet({
-      spreadsheetId: SHEET_ID,
-      ranges: ['Geo!A:Z', 'Age!A:Z'],
-    });
+    const geoAgeRes = await Promise.race([
+      sheets.spreadsheets.values.batchGet({
+        spreadsheetId: SHEET_ID,
+        ranges: ['Geo!A:Z', 'Age!A:Z'],
+      }),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('Geo/Age fetch timeout')), 10000)
+      ),
+    ]);
     const [geoRange, ageRange] = geoAgeRes.data.valueRanges ?? [];
     geo = parseGeoSheet((geoRange?.values  ?? []) as string[][]);
     age = parseAgeSheet((ageRange?.values ?? []) as string[][]);

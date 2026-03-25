@@ -760,16 +760,26 @@ function PublisherDetail({
   return (
     <div className="space-y-4">
       <div>
-        <div className="flex items-center gap-1 mb-2 text-[12px]">
-          <button onClick={onClose} className="text-cyan-400 hover:underline transition-colors">← Newsletter Library</button>
+        <div className="flex items-center gap-1 mb-2" style={{ fontSize: '13px' }}>
+          <button
+            onClick={onClose}
+            style={{ color: '#2d8fa5', fontWeight: 500, cursor: 'pointer', borderRadius: '6px', padding: '3px 8px', transition: 'background 150ms' }}
+            onMouseEnter={e => (e.currentTarget.style.background = 'rgba(45,143,165,0.12)')}
+            onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
+          >‹ Newsletter Library</button>
           {onBackToIssuerMatch && (
             <>
-              <span className="text-zinc-600"> › </span>
-              <button onClick={onBackToIssuerMatch} className="text-cyan-400 hover:underline transition-colors">Issuer Match</button>
+              <span className="text-zinc-600">›</span>
+              <button
+                onClick={onBackToIssuerMatch}
+                style={{ color: '#2d8fa5', fontWeight: 500, cursor: 'pointer', borderRadius: '6px', padding: '3px 8px', transition: 'background 150ms' }}
+                onMouseEnter={e => (e.currentTarget.style.background = 'rgba(45,143,165,0.12)')}
+                onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
+              >Issuer Match</button>
             </>
           )}
-          <span className="text-zinc-600"> › </span>
-          <span className="text-zinc-200 font-medium">{publisher}</span>
+          <span className="text-zinc-600">›</span>
+          <span className="text-zinc-500">{publisher}</span>
         </div>
         <div className="flex items-center justify-between">
           <div>

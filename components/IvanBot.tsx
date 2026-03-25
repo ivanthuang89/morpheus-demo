@@ -393,6 +393,25 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
   useEffect(() => { activeAgentIdRef.current = activeAgentId; }, [activeAgentId]);
   useEffect(() => { messagesRef.current = messages; }, [messages]);
 
+  // Reset all conversation state when the account changes
+  useEffect(() => {
+    abortRef.current?.abort();
+    followUpAbortRef.current?.abort();
+    reportAbortRef.current?.abort();
+    setMessages(loadChat(data.accountId, activeAgentId));
+    setChatLogs(loadChatLogs(data.accountId, activeAgentId));
+    setInput('');
+    setStreaming(false);
+    setError('');
+    setFollowUps([]);
+    setFollowUpsLoading(false);
+    setReport('');
+    setReportLoading(false);
+    setViewingLog(null);
+    setShowLogsDropdown(false);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.accountId]);
+
   // Scroll to bottom only on new messages/streaming — never on initial mount or agent switch
   useEffect(() => {
     // Skip the very first run (initial mount / history hydration)

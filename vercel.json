@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/api/cron/refresh-content-analysis",
+      "schedule": "0 11 * * 1"
+    }
+  ]
+}

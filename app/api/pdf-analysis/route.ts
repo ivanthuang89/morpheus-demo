@@ -64,7 +64,7 @@ async function extractTextFromPdf(base64Data: string): Promise<string | null> {
   }
 }
 
-async function fetchContentWithTimeout(url: string, timeoutMs: number): Promise<FetchResult> {
+export async function fetchContentWithTimeout(url: string, timeoutMs: number): Promise<FetchResult> {
   let timeoutId: ReturnType<typeof setTimeout>;
   const timeoutPromise = new Promise<FetchResult>(resolve => {
     timeoutId = setTimeout(() => {
@@ -212,7 +212,7 @@ async function callClaudeWithContent(messageContent: ContentBlockParam[], prompt
   return JSON.parse(clean.substring(start, end + 1)) as ClaudeAnalysis;
 }
 
-async function analyzeWithClaude(
+export async function analyzeWithClaude(
   fetched: { type: 'pdf'; data: string } | { type: 'html'; content: string },
   issuer: string,
   publisher: string,
@@ -358,14 +358,14 @@ Find the sponsored placement and return ONLY the full verbatim text of that plac
 
 const HEADERS = ['Date', 'Publisher', 'Issuer', 'Placement', 'ROAS', 'Converted', 'Angle', 'Proof Points', 'CTA Framing', 'Tone', 'PDF URL', 'Placement Text'];
 
-async function getContentAnalysisSheets() {
+export async function getContentAnalysisSheets() {
   const sheetId = process.env.CONTENT_ANALYSIS_SHEET_ID;
   if (!sheetId) return null;
   const auth = getDisAuth(['https://www.googleapis.com/auth/spreadsheets']);
   return { sheets: google.sheets({ version: 'v4', auth }), sheetId };
 }
 
-async function ensureTabExists(sheets: ReturnType<typeof google.sheets>, sheetId: string): Promise<boolean> {
+export async function ensureTabExists(sheets: ReturnType<typeof google.sheets>, sheetId: string): Promise<boolean> {
   try {
     const meta = await sheets.spreadsheets.get({ spreadsheetId: sheetId });
     const exists = meta.data.sheets?.some(s => s.properties?.title === 'Content Analysis');
@@ -403,7 +403,7 @@ async function getCompletedPdfUrls(): Promise<Set<string>> {
   }
 }
 
-const MAX_PLACEMENT_TEXT = 50_000;
+export const MAX_PLACEMENT_TEXT = 50_000;
 
 interface ContentRow {
   date: string; publisher: string; issuer: string; placement: string;

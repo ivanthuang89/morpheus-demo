@@ -759,20 +759,23 @@ function PublisherDetail({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h3 className="text-lg font-semibold text-white">{publisher}</h3>
-          <p className="text-xs text-zinc-500 mt-0.5">{agg.totalSends} total sends · {agg.sendsWithConversions} with funded investors</p>
-        </div>
-        <div className="flex items-center gap-2">
+      <div>
+        <div className="flex items-center gap-1 mb-2 text-[12px]">
+          <button onClick={onClose} className="text-cyan-400 hover:underline transition-colors">← Newsletter Library</button>
           {onBackToIssuerMatch && (
-            <button onClick={onBackToIssuerMatch} className="flex items-center gap-1.5 text-xs text-cyan-400 hover:text-cyan-300 bg-cyan-950/40 hover:bg-cyan-900/50 border border-cyan-800 px-3 py-1.5 rounded-lg transition-colors">
-              ← Issuer Match
-            </button>
+            <>
+              <span className="text-zinc-600"> › </span>
+              <button onClick={onBackToIssuerMatch} className="text-cyan-400 hover:underline transition-colors">Issuer Match</button>
+            </>
           )}
-          <button onClick={onClose} className="flex items-center gap-1.5 text-xs text-zinc-400 hover:text-white bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 px-3 py-1.5 rounded-lg transition-colors">
-            ← All Publishers
-          </button>
+          <span className="text-zinc-600"> › </span>
+          <span className="text-zinc-200 font-medium">{publisher}</span>
+        </div>
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-lg font-semibold text-white">{publisher}</h3>
+            <p className="text-xs text-zinc-500 mt-0.5">{agg.totalSends} total sends · {agg.sendsWithConversions} with funded investors</p>
+          </div>
         </div>
       </div>
 

@@ -1,9 +1,10 @@
 import { NextRequest } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
+import { google } from 'googleapis';
 import { AD_ACCOUNTS, KeyDates } from '@/lib/accounts';
 import { parseAdSetName } from '@/lib/parseData';
 import { fetchSheetsData, buildSheetsContext, buildGeoContext, buildAgeContext, buildPartnershipsData, buildPartnershipsContext, type SheetRow, type PartnershipRow } from '@/lib/sheets';
-import { fetchDISRows, buildDISContext } from '@/lib/dis';
+import { fetchDISRows, buildDISContext, getDisAuth } from '@/lib/dis';
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
@@ -199,6 +200,83 @@ function buildGroundTruth(
   return `\n\nDATA GROUND TRUTH — your analysis must reconcile with these authoritative figures:\n${lines.map(l => `- ${l}`).join('\n')}`;
 }
 
+// ── Content Analysis fetch ────────────────────────────────────────────────────
+
+const CA_SHEET_ID = '1hrApvNnLcRGQ3QeewRg9uKtwc270Rv1w5Q1tk22IeEw';
+
+interface CaRow {
+  date: string;
+  publisher: string;
+  issuer: string;
+  placement: string;
+  roas: number;
+  angle: string;
+  proofPoints: string;
+  ctaFraming: string;
+  tone: string;
+  placementText: string;
+}
+
+async function fetchContentAnalysisRows(issuerName: string): Promise<CaRow[]> {
+  if (!issuerName) return [];
+  const auth = getDisAuth(['https://www.googleapis.com/auth/spreadsheets.readonly']);
+  const sheets = google.sheets({ version: 'v4', auth });
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId: CA_SHEET_ID,
+    range: 'Content Analysis!A:L',
+  });
+  const SKIP = new Set(['unavailable', 'analysis_failed', '']);
+  const issuerLower = issuerName.toLowerCase();
+  return (res.data.values ?? []).slice(1)
+    .map(r => ({
+      date: r[0]?.toString().trim() ?? '',
+      publisher: r[1]?.toString().trim() ?? '',
+      issuer: r[2]?.toString().trim() ?? '',
+      placement: r[3]?.toString().trim() ?? '',
+      roas: parseFloat(r[4]?.toString() ?? '0') || 0,
+      angle: r[6]?.toString().trim() ?? '',
+      proofPoints: r[7]?.toString().trim() ?? '',
+      ctaFraming: r[8]?.toString().trim() ?? '',
+      tone: r[9]?.toString().trim() ?? '',
+      placementText: r[11]?.toString().trim() ?? '',
+    }))
+    .filter(r => {
+      const rIssuer = r.issuer.toLowerCase();
+      if (!rIssuer.includes(issuerLower) && !issuerLower.includes(rIssuer)) return false;
+      if (SKIP.has(r.angle.toLowerCase())) return false;
+      if (!r.placementText) return false;
+      return true;
+    })
+    .sort((a, b) => b.roas - a.roas)
+    .slice(0, 40);
+}
+
+function buildContentAnalysisContext(rows: CaRow[]): string {
+  if (rows.length === 0) return '';
+
+  // Group by angle, preserving ROAS-descending order within each group
+  const byAngle = new Map<string, CaRow[]>();
+  for (const r of rows) {
+    if (!byAngle.has(r.angle)) byAngle.set(r.angle, []);
+    byAngle.get(r.angle)!.push(r);
+  }
+
+  const sections: string[] = [];
+  for (const [angle, angleRows] of byAngle) {
+    const avgRoas = angleRows.reduce((s, r) => s + r.roas, 0) / angleRows.length;
+    const entries = angleRows.map(r =>
+      `  [${r.date}] ${r.publisher} | ROAS: ${r.roas}%
+  Proof Points: ${r.proofPoints}
+  CTA Framing: ${r.ctaFraming}
+  Tone: ${r.tone}
+  Placement Text: ${r.placementText.slice(0, 400)}${r.placementText.length > 400 ? '...' : ''}`
+    ).join('\n\n');
+    sections.push(`Angle: ${angle} (avg ROAS: ${avgRoas.toFixed(0)}%, ${angleRows.length} send${angleRows.length !== 1 ? 's' : ''})\n${entries}`);
+  }
+
+  return `\n\nCONTENT ANALYSIS — NEWSLETTER PLACEMENT INTELLIGENCE (actual article copy, angles, and proof points from recent sends)\n\n${sections.join('\n\n---\n\n')}`;
+}
+
 const ROAS_BENCHMARKS = `PERFORMANCE BENCHMARKS — apply these consistently in every response:
 - ROAS ≥ 150%: Strong — Scale or expand
 - ROAS 100–149%: Good — Performing, maintain or optimize
@@ -321,33 +399,36 @@ export async function POST(req: NextRequest) {
     const resolvedSheetId = account?.sheetId ?? AD_ACCOUNTS[0].sheetId ?? '';
     const resolvedPartnershipsSheetId = account?.partnershipsSheetId ?? AD_ACCOUNTS[0].partnershipsSheetId ?? '';
 
+    // Run all external fetches in parallel
+    const [sheetsResult, partnershipsResult, disResult, caResult] = await Promise.allSettled([
+      fetchSheetsData(resolvedSheetId),
+      buildPartnershipsData(resolvedPartnershipsSheetId),
+      fetchDISRows(),
+      fetchContentAnalysisRows(accountName ?? ''),
+    ]);
+
     // Cross-channel Google Sheets context — FULL dataset, unfiltered
     let dailyRows: SheetRow[] = [];
     let sheetsContext = '';
     let geoContext = '';
     let ageContext = '';
-    try {
-      const sheetsData = await fetchSheetsData(resolvedSheetId);
-      dailyRows = sheetsData.daily;
+    if (sheetsResult.status === 'fulfilled') {
+      dailyRows = sheetsResult.value.daily;
       console.log(`[analyze] sheets rows (full dataset): ${dailyRows.length}`);
       sheetsContext = buildSheetsContext(dailyRows);
-      geoContext  = buildGeoContext(sheetsData.geo);
-      ageContext  = buildAgeContext(sheetsData.age);
-    } catch {
-      // Sheets unavailable — continue without it
+      geoContext  = buildGeoContext(sheetsResult.value.geo);
+      ageContext  = buildAgeContext(sheetsResult.value.age);
     }
 
     // Partnerships context — FULL dataset, unfiltered (per-publisher send detail)
     let rawPartnershipRows: PartnershipRow[] = [];
     let partnershipsContext = '';
-    try {
-      rawPartnershipRows = await buildPartnershipsData(resolvedPartnershipsSheetId);
+    if (partnershipsResult.status === 'fulfilled') {
+      rawPartnershipRows = partnershipsResult.value;
       if (rawPartnershipRows.length > 0) {
         const terminologyNote = `\n\nNote: "Newsletters" and "Partnerships" refer to the same channel. When the user asks about newsletter performance, publisher performance, or sponsored sends, reference the partnerships data below.`;
         partnershipsContext = terminologyNote + buildPartnershipsContext(rawPartnershipRows);
       }
-    } catch {
-      // Partnerships data unavailable — continue without it
     }
 
     // Dual partnerships context — period-filtered summary of both views
@@ -360,11 +441,15 @@ export async function POST(req: NextRequest) {
 
     // Publisher intelligence from historical DIS dataset
     let disContext = '';
-    try {
-      const disRows = await fetchDISRows();
-      disContext = buildDISContext(disRows);
-    } catch {
-      // DIS data unavailable — continue without it
+    if (disResult.status === 'fulfilled') {
+      disContext = buildDISContext(disResult.value);
+    }
+
+    // Content Analysis — newsletter placement intelligence (Creative Director + Paid Media Expert only)
+    let contentAnalysisContext = '';
+    if (!reportMode && caResult.status === 'fulfilled') {
+      contentAnalysisContext = buildContentAnalysisContext(caResult.value);
+      console.log(`[analyze] content analysis rows: ${caResult.value.length}`);
     }
 
     // Ground truth — always injected so totals are never ambiguous
@@ -408,7 +493,7 @@ export async function POST(req: NextRequest) {
     const recommendedActionsBlock = recommendedActions
       ? `\n\nRECOMMENDED ACTIONS (top priorities — Next Steps must align with these):\n${recommendedActions}`
       : '';
-    const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, dateRangeContext, sheetsContext, geoContext, ageContext, dualPartnershipsContext, partnershipsContext, disContext, clientContext, recommendedActionsBlock].filter(Boolean).join('');
+    const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, dateRangeContext, sheetsContext, geoContext, ageContext, dualPartnershipsContext, partnershipsContext, disContext, contentAnalysisContext, clientContext, recommendedActionsBlock].filter(Boolean).join('');
 
     try {
       const stream = await anthropic.messages.stream({

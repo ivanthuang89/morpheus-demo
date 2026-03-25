@@ -241,13 +241,18 @@ ${issuerSummaries}`;
 
 // ── Narrative generation ──────────────────────────────────────────────────────
 
+interface IssuerNarrative {
+  performance_narrative: string;
+  angle_breakdown: string;
+  publisher_intelligence: string;
+  what_worked: string;
+  what_didnt: string;
+  creative_brief_for_next_week: string;
+}
+
 interface Narratives {
-  week_summary: string;
-  issuers: Record<string, {
-    performance_narrative: string;
-    angle_narrative: string;
-    publisher_narrative: string;
-  }>;
+  week_in_review: string;
+  issuers: Record<string, IssuerNarrative>;
 }
 
 async function generateNarratives(
@@ -278,33 +283,43 @@ async function generateNarratives(
     })),
   }));
 
-  const userContent = `Here is this week's partnerships performance data across all active issuers: ${JSON.stringify(digestData)}
+  const userContent = `Here is this week's partnerships performance data: ${JSON.stringify(digestData)}
 
-Write the following sections. Each section should be 2-4 sentences. Be specific — use publisher names, angle names, and ROAS numbers.
+Write the following sections. Return as JSON only — no markdown, no preamble.
 
-1. WEEK_SUMMARY: One paragraph covering the most important thing that happened this week across the portfolio. What's the headline?
-
-2. For each issuer, write:
-   - PERFORMANCE_NARRATIVE: 2-3 sentences on what the numbers mean. Not what they are — what they mean.
-   - ANGLE_NARRATIVE: 2-3 sentences on what the creative angle data is telling us. Which frameworks are earning trust and which are losing it, and why.
-   - PUBLISHER_NARRATIVE: 2-3 sentences on publisher trends. Any surprises, consistency patterns, or audience fit observations.
-
-Return as JSON only, no markdown:
 {
-  "week_summary": "...",
+  "week_in_review": "2-3 sentences. What was the single most important creative or performance insight this week across the entire portfolio? Lead with the finding, not the context.",
+
   "issuers": {
     "[issuer name]": {
-      "performance_narrative": "...",
-      "angle_narrative": "...",
-      "publisher_narrative": "..."
+      "performance_narrative": "3-4 sentences. What do the numbers mean — not what they are. Explain the funnel story: where did the audience engage, where did they drop off, and what does that tell us about creative fit or audience alignment?",
+
+      "angle_breakdown": "For each active angle this week, write: the angle name, its ROAS, then 2-3 sentences on WHY it performed that way — what psychological mechanism it activated or failed to activate, what audience behavior it produced, and what the creative components did or didn't do. Be specific about the angle's structure: what the hook was doing, what came after, what the call to action implied.",
+
+      "publisher_intelligence": "For each publisher used this week, write one substantive paragraph: what the audience profile is, what kind of creative they respond to and why, how this week's performance compared to what we know about them, and any specific insight about angle-audience fit that the team should carry into future briefs.",
+
+      "what_worked": "Specific headline or angle. Explain the components: what the hook was, what psychological trigger it hit, why this audience responded. Use the format from the pod decks: 'Why it works: [explanation]'",
+
+      "what_didnt": "Specific headline or angle that underperformed. Same format: explain why it failed mechanically — was it too abstract, did it delay the payoff, did it mismatch the audience's frame of reference?",
+
+      "creative_brief_for_next_week": "3 specific creative direction items, written as briefs a content writer could execute. Not general advice. Specific hooks, specific angles, specific placement + publisher pairings. Include the psychological rationale for each direction."
     }
   }
 }`;
 
   const response = await client.messages.create({
     model: 'claude-sonnet-4-20250514',
-    max_tokens: 1000,
-    system: `You are a senior partnerships strategist at DealMaker Reach writing the weekly Partnerships Creative Digest. You write like a sharp analyst — specific, direct, no fluff. You reference real numbers. You make a point of view clear. You write in short punchy paragraphs, not bullet points. You never say "it's worth noting" or "overall" or "in conclusion". You always lead with the most important insight first.`,
+    max_tokens: 4000,
+    system: `You are the senior partnerships strategist at DealMaker Reach. You write the weekly Partnerships Creative Digest — an internal document read by partnerships managers, creative strategists, and content writers. Your job is not to summarize data. Your job is to tell the team what the data means for creative strategy, and give them specific, actionable direction for the coming week.
+
+Your writing style:
+- Direct and specific. Never vague. Always reference real numbers, publisher names, angle names, and headline text.
+- You explain WHY things worked or failed — the psychology behind it, the audience fit, the funnel behavior.
+- You write like the best slide decks in the pod meetings: "Why it works: no tech knowledge needed — pure return + urgency." Not: "This angle performed well."
+- You dissect creative angles into their components: what the hook is doing, what psychological trigger it activates, why the audience responded or didn't.
+- You give publisher-specific audience intelligence: 1440 readers are analytical investors who need valuation logic. Flyover readers need story, national relevance, and emotional momentum before they accept numbers. Morning Brew needs editorial-native framing. These are not interchangeable.
+- You flag funnel behavior patterns: high Start% with low Funded% means curiosity without conviction. High TOFU with low Funded means engaged but not ready to act. Call these out explicitly.
+- Your recommendations are specific creative briefs, not general advice. "Test proof-first storytelling" is bad. "Brief the next Morning Brew send with a unit economics hook — lead with '18-month payback' in the first sentence, not the market size" is good.`,
     messages: [{ role: 'user', content: userContent }],
   });
 
@@ -347,7 +362,7 @@ function buildHTML(issuers: IssuerDigest[], dateLabel: string, generatedDate: st
     </tr>`).join('');
 
   const issuerPages = sorted.map(iss => {
-    const n = narratives?.issuers?.[iss.issuer];
+    const n = narratives?.issuers?.[iss.issuer] ?? null;
     const placementRows = iss.topPlacements.map(p => `
       <tr>
         <td>${esc(p.placement)}</td>
@@ -407,8 +422,6 @@ function buildHTML(issuers: IssuerDigest[], dateLabel: string, generatedDate: st
         </div>
       </div>
 
-      ${iss.aiInsight ? `<div class="insight-bar"><span class="insight-label">AI INSIGHT</span> ${esc(iss.aiInsight)}</div>` : ''}
-
       ${n?.performance_narrative ? `<p class="narrative">${esc(n.performance_narrative)}</p>` : ''}
 
       ${iss.topPlacements.length > 0 ? `
@@ -424,7 +437,21 @@ function buildHTML(issuers: IssuerDigest[], dateLabel: string, generatedDate: st
       <div class="section">
         <h3>Angle Performance</h3>
         <div class="angle-grid">${angleCards}</div>
-        ${n?.angle_narrative ? `<p class="narrative" style="margin-top:12px">${esc(n.angle_narrative)}</p>` : ''}
+        ${n?.angle_breakdown ? `<div class="narrative-block" style="margin-top:14px">${esc(n.angle_breakdown)}</div>` : ''}
+      </div>` : ''}
+
+      ${(n?.what_worked || n?.what_didnt) ? `
+      <div class="section worked-grid">
+        ${n?.what_worked ? `
+        <div class="worked-card worked">
+          <div class="worked-label">What Worked</div>
+          <p class="narrative">${esc(n.what_worked)}</p>
+        </div>` : ''}
+        ${n?.what_didnt ? `
+        <div class="worked-card didnt">
+          <div class="worked-label">What Didn't</div>
+          <p class="narrative">${esc(n.what_didnt)}</p>
+        </div>` : ''}
       </div>` : ''}
 
       ${iss.publishers.length > 0 ? `
@@ -434,10 +461,19 @@ function buildHTML(issuers: IssuerDigest[], dateLabel: string, generatedDate: st
           <thead><tr><th>Publisher</th><th class="num">Sends</th><th class="num">Spend</th><th class="num">Funded $</th><th class="num">ROAS</th></tr></thead>
           <tbody>${pubRows}</tbody>
         </table>
-        ${n?.publisher_narrative ? `<p class="narrative" style="margin-top:12px">${esc(n.publisher_narrative)}</p>` : ''}
+        ${n?.publisher_intelligence ? `<div class="narrative-block" style="margin-top:14px">${esc(n.publisher_intelligence)}</div>` : ''}
       </div>` : ''}
 
-      ${iss.aiRecommendations.length > 0 ? `
+      ${n?.creative_brief_for_next_week ? `
+      <div class="section">
+        <h3>Creative Brief — Next Week</h3>
+        <div class="briefs">${n.creative_brief_for_next_week.split(/\n?\d+\.\s+/).filter(Boolean).map((item, i) => `
+          <div class="brief-item">
+            <span class="brief-num">${i + 1}</span>
+            <p class="narrative">${esc(item.trim())}</p>
+          </div>`).join('')}
+        </div>
+      </div>` : iss.aiRecommendations.length > 0 ? `
       <div class="section">
         <h3>Recommendations</h3>
         <div class="recs">${recs}</div>
@@ -533,12 +569,27 @@ function buildHTML(issuers: IssuerDigest[], dateLabel: string, generatedDate: st
 
   /* ── Narrative commentary ────────────────────────────────────── */
   .narrative { font-size: 11px; color: #4a4a4a; line-height: 1.75; margin: 0; }
+  .narrative-block { font-size: 11px; color: #4a4a4a; line-height: 1.75; white-space: pre-line; }
 
   /* ── This Week summary block ─────────────────────────────────── */
   .this-week { margin-top: 22px; padding-top: 18px; border-top: 1px solid #e5e7eb; }
   .this-week-label { font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .12em; color: #b45309; margin-bottom: 8px; }
 
-  /* ── Recommendations ─────────────────────────────────────────── */
+  /* ── What worked / what didn't ───────────────────────────────── */
+  .worked-grid { display: flex; gap: 12px; }
+  .worked-card { flex: 1; border-radius: 6px; padding: 12px 14px; border-left: 3px solid transparent; background: #f9f9f9; }
+  .worked-card.worked { border-left-color: #16a34a; background: #f0fdf4; }
+  .worked-card.didnt  { border-left-color: #dc2626; background: #fef2f2; }
+  .worked-label { font-size: 8.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; margin-bottom: 6px; }
+  .worked-card.worked .worked-label { color: #15803d; }
+  .worked-card.didnt  .worked-label { color: #b91c1c; }
+
+  /* ── Creative briefs ─────────────────────────────────────────── */
+  .briefs { display: flex; flex-direction: column; gap: 10px; }
+  .brief-item { display: flex; gap: 12px; align-items: flex-start; background: #f4f4f5; border-radius: 6px; padding: 10px 12px; border-left: 3px solid #f59e0b; }
+  .brief-num { font-size: 13px; font-weight: 800; color: #f59e0b; min-width: 16px; line-height: 1.6; }
+
+  /* ── Legacy recommendations (fallback) ───────────────────────── */
   .recs { display: flex; flex-direction: column; gap: 8px; }
   .rec-item { display: flex; gap: 10px; align-items: flex-start; background: #f9f9f9; border-radius: 4px; padding: 8px 10px; font-size: 10.5px; }
   .rec-num { font-weight: 800; color: #f59e0b; min-width: 14px; }
@@ -597,10 +648,10 @@ function buildHTML(issuers: IssuerDigest[], dateLabel: string, generatedDate: st
     </thead>
     <tbody>${overviewRows}</tbody>
   </table>
-  ${narratives?.week_summary ? `
+  ${narratives?.week_in_review ? `
   <div class="this-week">
     <div class="this-week-label">This Week</div>
-    <p class="narrative">${esc(narratives.week_summary)}</p>
+    <p class="narrative">${esc(narratives.week_in_review)}</p>
   </div>` : ''}
 </div>
 

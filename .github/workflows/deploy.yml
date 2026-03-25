@@ -1,0 +1,128 @@
+name: Deploy to ECS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: 'Image tag to deploy (commit SHA or "latest"). Leave empty to build from current main.'
+        required: false
+        default: ''
+
+concurrency:
+  group: deploy
+  cancel-in-progress: true
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: ca-central-1
+  ECR_REPO: 818598532718.dkr.ecr.ca-central-1.amazonaws.com/morpheus-app
+  ECS_CLUSTER: morpheus
+  ECS_SERVICE: morpheus
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04-arm # Native ARM64 — no QEMU emulation needed
+    steps:
+      - name: Checkout
+        if: ${{ !inputs.image_tag }}
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::818598532718:role/morpheus-github-actions
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to ECR
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # --- Build (only when no image_tag is provided) ---
+      - name: Build and push
+        if: ${{ !inputs.image_tag }}
+        run: |
+          docker build -t ${{ env.ECR_REPO }}:${{ github.sha }} \
+                       -t ${{ env.ECR_REPO }}:latest .
+          docker push ${{ env.ECR_REPO }}:${{ github.sha }}
+          docker push ${{ env.ECR_REPO }}:latest
+
+      # --- Determine which image to deploy ---
+      - name: Resolve image tag
+        id: image
+        run: |
+          if [ -n "${{ inputs.image_tag }}" ]; then
+            TAG="${{ inputs.image_tag }}"
+          else
+            TAG="${{ github.sha }}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Deploying image: ${{ env.ECR_REPO }}:$TAG"
+
+      - name: Verify image exists in ECR
+        run: |
+          aws ecr describe-images \
+            --repository-name morpheus-app \
+            --image-ids imageTag=${{ steps.image.outputs.tag }} \
+            --region ${{ env.AWS_REGION }} \
+            --query 'imageDetails[0].imagePushedAt' --output text
+
+      # --- Deploy ---
+      - name: Deploy to ECS
+        run: |
+          aws ecs update-service \
+            --cluster ${{ env.ECS_CLUSTER }} \
+            --service ${{ env.ECS_SERVICE }} \
+            --force-new-deployment \
+            --region ${{ env.AWS_REGION }}
+
+      - name: Wait for deployment to stabilize
+        run: |
+          aws ecs wait services-stable \
+            --cluster ${{ env.ECS_CLUSTER }} \
+            --services ${{ env.ECS_SERVICE }} \
+            --region ${{ env.AWS_REGION }}
+
+      - name: Deployment summary
+        run: |
+          echo "### Deployed successfully" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Image:** \`${{ env.ECR_REPO }}:${{ steps.image.outputs.tag }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **URL:** https://morpheus.dealmaker-dev.com" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Recent images (for rollback)" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          aws ecr describe-images \
+            --repository-name morpheus-app \
+            --query 'imageDetails | sort_by(@, &imagePushedAt) | reverse(@) | [0:10].{pushed:imagePushedAt, tags:join(`, `, imageTags || [`untagged`])}' \
+            --output table \
+            --region ${{ env.AWS_REGION }} >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Fetch ECS logs on failure
+        if: failure()
+        run: |
+          LOG_GROUP="/ecs/morpheus"
+          echo "Fetching recent log streams..."
+          STREAMS=$(aws logs describe-log-streams \
+            --log-group-name "$LOG_GROUP" \
+            --order-by LastEventTime \
+            --descending \
+            --limit 3 \
+            --region ${{ env.AWS_REGION }} \
+            --query 'logStreams[].logStreamName' \
+            --output text)
+
+          for STREAM in $STREAMS; do
+            echo "=== $STREAM ==="
+            aws logs get-log-events \
+              --log-group-name "$LOG_GROUP" \
+              --log-stream-name "$STREAM" \
+              --limit 50 \
+              --region ${{ env.AWS_REGION }} \
+              --query 'events[].message' \
+              --output text
+            echo ""
+          done

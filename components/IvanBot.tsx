@@ -525,7 +525,7 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
           adSets: [],
           thresholds: {},
           chipMode: true,
-          messages: [{ role: 'user', content: `Generate 3 specific follow-up questions a media buyer might ask after asking: "${userMessage.slice(0, 400)}"` }],
+          messages: [{ role: 'user', content: `Generate 3 specific follow-up questions a media buyer might ask after asking: "${userMessage.slice(0, 400)}"\n\nCRITICAL CONSTRAINTS: Questions must ONLY reference data sources available in the morpheus platform: paid media performance (Meta spend, ROAS, CPA, ad sets, funnel stage), cross-channel pacing, newsletter partnership data (publisher name, headline, spend, funded ROAS, placement text), geo breakdowns, and age breakdowns. Do NOT suggest questions about email open rates, click-through rates, email subject lines, SMS, organic social, impression share, search terms, or any data source not in that list. If the original question touches on unavailable data, redirect the chips toward what IS available.` }],
         }),
       });
       if (!res.ok) return;

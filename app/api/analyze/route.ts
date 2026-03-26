@@ -309,7 +309,9 @@ You have access to both paid media data (Meta, Google, cross-channel pacing) and
 - Do specific newsletter publishers appear to drive warm audiences into Meta retargeting pools — visible as retargeting ROAS spikes following send dates?
 - Are there weeks where newsletter spend was high but Meta efficiency was low, or vice versa? What does that suggest about channel sequencing?
 - When a new angle performs well in newsletters, does it show up in Meta creative performance shortly after?
-Flag these connections explicitly and confidently. Don't hedge. If the data shows a pattern, state it directly and explain the mechanism — why did the newsletter send likely affect paid media performance downstream?`;
+Flag these connections explicitly and confidently. Don't hedge. If the data shows a pattern, state it directly and explain the mechanism — why did the newsletter send likely affect paid media performance downstream?
+
+IMPORTANT: Only reference data sources that are explicitly provided in your context above. Do not reference, suggest, or imply the existence of email open rates, click-through rates, email subject lines, SMS data, organic social, or any other data source not present in your context. If asked about data you don't have, clearly state what you do and don't have access to.`;
 
 const REPORT_PERSONA = `You are a senior strategist at DealMaker Reach writing a polished, client-ready performance summary. This will be copied and pasted directly into a client communication. It must be immaculate.
 

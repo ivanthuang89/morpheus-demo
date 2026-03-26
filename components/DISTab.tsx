@@ -738,6 +738,9 @@ function ContentRepoView({ caStats }: { caStats: { placements: number; publisher
 }
 
 function PerformanceTrendChart({ rows }: { rows: DisRow[] }) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
+
   const monthly = useMemo(() => {
     const map = new Map<string, { spend: number; fundedDollars: number }>();
     for (const r of rows) {
@@ -760,7 +763,7 @@ function PerformanceTrendChart({ rows }: { rows: DisRow[] }) {
       }));
   }, [rows]);
 
-  if (monthly.length < 3) return null;
+  if (!mounted || monthly.length < 3) return null;
 
   const axisColor = '#8899aa';
   const gridColor = '#ffffff15';

@@ -34,6 +34,11 @@ yarn-error.log*
 .env*
 !.env.example
 
+# terraform
+**/.terraform/
+*.tfstate
+*.tfstate.backup
+
 # vercel
 .vercel
 

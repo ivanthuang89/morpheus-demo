@@ -22,7 +22,7 @@ export interface DisRow {
 }
 
 const DIS_SHEET_ID = '1T4zg22aPYhVwl_2a1Pzlv9ZYxYG--ozJKpuA5HqwRds';
-const CACHE_TTL = 60 * 60 * 1000; // 60 minutes
+const CACHE_TTL = 6 * 60 * 60 * 1000; // 6 hours
 let disCache: { data: DisRow[]; ts: number } | null = null;
 
 function parseCampaignStage(v: string | undefined): string {
@@ -52,6 +52,7 @@ export function getDisAuth(extraScopes: string[] = []) {
 export async function fetchDISRows(): Promise<DisRow[]> {
   if (disCache && Date.now() - disCache.ts < CACHE_TTL) return disCache.data;
 
+  console.log('[fetchDISRows] cache miss — fetching DB | Newsletter sheet from Google Sheets');
   const sheets = google.sheets({ version: 'v4', auth: getDisAuth() });
 
   // Use spreadsheets.get with includeGridData to capture hyperlinks from col D

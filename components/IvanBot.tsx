@@ -434,6 +434,7 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
   const switchAgent = (id: AgentId) => {
     if (id === activeAgentIdRef.current) return;
     abortRef.current?.abort();
+    followUpAbortRef.current?.abort();
     // Persist current agent's messages before switching
     persistChat(data.accountId, activeAgentIdRef.current, messagesRef.current);
     // Load new agent's history and logs
@@ -446,6 +447,8 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
     setError('');
     setStreaming(false);
     setSavedIds(new Set());
+    setFollowUps([]);
+    setFollowUpsLoading(false);
     suppressScrollRef.current = true;
     setActiveAgentId(id);
     // Clear the suppression flag after the render cycle completes
@@ -508,13 +511,12 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
     }
   };
 
-  const generateFollowUps = useCallback(async (lastResponse: string) => {
-    if (lastResponse.length < 50) return;
+  const generateFollowUps = useCallback(async (userMessage: string) => {
+    if (!userMessage.trim()) return;
     if (followUpAbortRef.current) followUpAbortRef.current.abort();
     followUpAbortRef.current = new AbortController();
     setFollowUpsLoading(true);
     try {
-      console.log('[followups] generating...');
       const res = await fetch('/api/analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -522,34 +524,18 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
         body: JSON.stringify({
           adSets: [],
           thresholds: {},
-          systemPrompt: 'Return ONLY a valid JSON array of exactly 3 short follow-up question strings. No explanation, no preamble, no markdown, no code fences. Output nothing except the raw JSON array. Example: ["Question one?","Question two?","Question three?"]',
-          messages: [{ role: 'user', content: `Generate 3 specific follow-up questions a media buyer might ask based on this response:\n\n${lastResponse.slice(0, 800)}` }],
+          chipMode: true,
+          messages: [{ role: 'user', content: `Generate 3 specific follow-up questions a media buyer might ask after asking: "${userMessage.slice(0, 400)}"` }],
         }),
       });
-      console.log('[followups] response status:', res.status, res.ok);
-      if (!res.ok) {
-        const errText = await res.text();
-        console.log('[followups] error response:', errText);
-        return;
-      }
-      const reader = res.body?.getReader();
-      if (!reader) { console.log('[followups] no reader'); return; }
-      const dec = new TextDecoder();
-      let acc = '';
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        acc += dec.decode(value, { stream: true });
-      }
-      console.log('[followups] raw response:', acc);
-      // Try direct parse first, then extract array from anywhere in the text
+      if (!res.ok) return;
+      const text = await res.text();
       let chips: string[] = [];
       try {
-        const direct = JSON.parse(acc.trim());
+        const direct = JSON.parse(text.trim());
         if (Array.isArray(direct)) chips = direct;
       } catch {
-        // Find the last [...] block — greedy so we get the full array, not a partial match
-        const match = acc.match(/\[[\s\S]*\]/);
+        const match = text.match(/\[[\s\S]*\]/);
         if (match) {
           try {
             const parsed = JSON.parse(match[0]);
@@ -558,7 +544,6 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
         }
       }
       chips = chips.filter((s: unknown) => typeof s === 'string' && (s as string).trim().length > 0).slice(0, 3);
-      console.log('[followups] result:', chips);
       if (chips.length > 0) setFollowUps(chips);
     } catch (err) {
       if ((err as Error).name !== 'AbortError') console.log('[followups] error:', err);
@@ -578,12 +563,14 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
     setInput('');
     setError('');
     setFollowUps([]);
-    setFollowUpsLoading(false);
     setStreaming(true);
 
     setMessages(prev => [...prev, { role: 'assistant', content: '' }]);
 
     abortRef.current = new AbortController();
+
+    // Fire chip generation in parallel — doesn't wait for main response to finish
+    generateFollowUps(text.trim()).catch(() => {});
 
     try {
       const res = await fetch('/api/analyze', {
@@ -628,8 +615,6 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
           return updated;
         });
       }
-      // Generate contextual follow-up chips after full response
-      if (accumulated) generateFollowUps(accumulated).catch(() => {});
     } catch (err) {
       if ((err as Error).name === 'AbortError') return;
       setError(err instanceof Error ? err.message : 'Something went wrong');

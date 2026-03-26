@@ -385,7 +385,26 @@ export async function POST(req: NextRequest) {
       clientContext, accountId, keyDates,
       accountName, dateLabel, userPreferences,
       recommendedActions, dateRange, startDate, endDate,
+      chipMode,
     } = await req.json();
+
+    // Chip mode: fast, non-streaming follow-up chip generation — fires in parallel with main response
+    if (chipMode) {
+      const chipMessages = Array.isArray(rawMessages) && rawMessages.length > 0 ? rawMessages : null;
+      if (!chipMessages) return new Response('[]', { headers: { 'Content-Type': 'application/json' } });
+      try {
+        const msg = await anthropic.messages.create({
+          model: 'claude-haiku-4-5-20251001',
+          max_tokens: 200,
+          system: 'Return ONLY a valid JSON array of exactly 3 short follow-up question strings. No explanation, no preamble, no markdown, no code fences. Output nothing except the raw JSON array. Example: ["Question one?","Question two?","Question three?"]',
+          messages: chipMessages,
+        });
+        const text = msg.content[0]?.type === 'text' ? msg.content[0].text : '[]';
+        return new Response(text, { headers: { 'Content-Type': 'application/json' } });
+      } catch {
+        return new Response('[]', { headers: { 'Content-Type': 'application/json' } });
+      }
+    }
 
     if (!adSets || !Array.isArray(adSets)) {
       return new Response(JSON.stringify({ error: 'Invalid data' }), {

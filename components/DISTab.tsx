@@ -3,6 +3,18 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import type { DisRow } from '@/lib/dis';
 import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
+import { Line } from 'react-chartjs-2';
+import {
+  Chart as ChartJS,
+  CategoryScale,
+  LinearScale,
+  PointElement,
+  LineElement,
+  Tooltip,
+  Legend,
+} from 'chart.js';
+
+ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Tooltip, Legend);
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -725,6 +737,107 @@ function ContentRepoView({ caStats }: { caStats: { placements: number; publisher
   );
 }
 
+function PerformanceTrendChart({ rows }: { rows: DisRow[] }) {
+  const monthly = useMemo(() => {
+    const map = new Map<string, { spend: number; fundedDollars: number }>();
+    for (const r of rows) {
+      const parts = r.date.split('/');
+      if (parts.length < 3) continue;
+      const month = parseInt(parts[0]);
+      const year = 2000 + parseInt(parts[2]);
+      const key = `${year}-${String(month).padStart(2, '0')}`;
+      if (!map.has(key)) map.set(key, { spend: 0, fundedDollars: 0 });
+      const m = map.get(key)!;
+      m.spend += r.spend;
+      m.fundedDollars += r.fundedDollars;
+    }
+    return Array.from(map.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, d]) => ({
+        label: new Date(key + '-02').toLocaleDateString('en-US', { month: 'short', year: '2-digit' }),
+        spend: d.spend,
+        roas: d.spend > 0 ? (d.fundedDollars / d.spend) * 100 : 0,
+      }));
+  }, [rows]);
+
+  if (monthly.length < 3) return null;
+
+  const axisColor = '#8899aa';
+  const gridColor = '#ffffff15';
+
+  const data = {
+    labels: monthly.map(m => m.label),
+    datasets: [
+      {
+        label: 'Funded ROAS %',
+        data: monthly.map(m => parseFloat(m.roas.toFixed(1))),
+        borderColor: '#2d8fa5',
+        backgroundColor: '#2d8fa5',
+        pointBackgroundColor: '#2d8fa5',
+        tension: 0.3,
+        yAxisID: 'yRoas',
+      },
+      {
+        label: 'Spend $',
+        data: monthly.map(m => Math.round(m.spend)),
+        borderColor: '#f59e0b',
+        backgroundColor: '#f59e0b',
+        pointBackgroundColor: '#f59e0b',
+        tension: 0.3,
+        yAxisID: 'ySpend',
+      },
+    ],
+  };
+
+  const options = {
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: {
+      legend: {
+        position: 'top' as const,
+        labels: { color: axisColor, boxWidth: 12, font: { size: 11 } },
+      },
+      tooltip: { mode: 'index' as const, intersect: false },
+    },
+    scales: {
+      x: {
+        ticks: { color: axisColor, font: { size: 10 } },
+        grid: { color: gridColor },
+        border: { color: gridColor },
+      },
+      yRoas: {
+        type: 'linear' as const,
+        position: 'left' as const,
+        ticks: { color: '#2d8fa5', font: { size: 10 }, callback: (v: unknown) => `${v}%` },
+        grid: { color: gridColor },
+        border: { color: gridColor },
+      },
+      ySpend: {
+        type: 'linear' as const,
+        position: 'right' as const,
+        ticks: {
+          color: '#f59e0b', font: { size: 10 },
+          callback: (v: unknown) => `$${Number(v).toLocaleString('en-US', { notation: 'compact' })}`,
+        },
+        grid: { drawOnChartArea: false },
+        border: { color: gridColor },
+      },
+    },
+  };
+
+  return (
+    <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-4">
+      <div className="mb-3">
+        <h4 className="text-sm font-semibold text-white">Performance Trends</h4>
+        <p className="text-xs text-zinc-500">Monthly spend and ROAS</p>
+      </div>
+      <div style={{ height: '200px' }}>
+        <Line data={data} options={options} />
+      </div>
+    </div>
+  );
+}
+
 function PublisherDetail({
   rows, publisher, insight, insightLoading, onRefreshInsight, onClose, onBackToIssuerMatch, ageMatchData,
 }: {
@@ -930,6 +1043,9 @@ function PublisherDetail({
           </table>
         </div>
       )}
+      {/* Performance Trends */}
+      <PerformanceTrendChart rows={rows} />
+
       {/* Audience Profile */}
       {ageMatchData && (() => {
         const profile = ageMatchData.publisherProfiles.find(

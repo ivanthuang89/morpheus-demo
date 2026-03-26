@@ -54,5 +54,5 @@ variable "budget_alert_emails" {
 variable "github_repo" {
   type        = string
   description = "GitHub repo in org/repo format for Actions OIDC"
-  default     = "DealMakerTech/morpheus"
+  default     = "DealMakerTech/vibe-coded-morpheus"
 }

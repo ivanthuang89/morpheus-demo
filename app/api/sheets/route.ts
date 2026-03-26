@@ -3,6 +3,7 @@ import { fetchSheetsData, buildAccountsList } from '@/lib/sheets';
 import { AD_ACCOUNTS } from '@/lib/accounts';
 
 export const runtime = 'nodejs';
+export const maxDuration = 60;
 
 export async function GET(req: NextRequest) {
   try {

@@ -287,18 +287,20 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
     Promise.all(sorted.map(account =>
       fetch(`/api/sheets?accountId=${account.id}`)
         .then(r => r.ok ? r.json() : Promise.reject(new Error('fetch failed')))
-        .then((data: { daily: SheetRow[]; forecast: SheetRow[] }) => {
-          const m = computeCardMetrics(data, dateRange, customStart, customEnd);
-          setCards(prev => prev.map(c =>
-            c.account.id === account.id ? { ...c, status: 'loaded', ...m } : c
-          ));
-        })
-        .catch(() => {
-          setCards(prev => prev.map(c =>
-            c.account.id === account.id ? { ...c, status: 'error' } : c
-          ));
-        })
-    ));
+        .then((data: { daily: SheetRow[]; forecast: SheetRow[] }) => ({
+          id: account.id,
+          status: 'loaded' as const,
+          ...computeCardMetrics(data, dateRange, customStart, customEnd),
+        }))
+        .catch(() => ({ id: account.id, status: 'error' as const }))
+    )).then(results => {
+      setCards(prev => prev.map(c => {
+        const result = results.find(r => r.id === c.account.id);
+        if (!result) return c;
+        if (result.status === 'error') return { ...c, status: 'error' };
+        return { ...c, ...result, status: 'loaded' };
+      }));
+    });
   }, [accounts, dateRange, customStart, customEnd]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Aggregate stats across all loaded accounts

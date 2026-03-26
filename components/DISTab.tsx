@@ -942,17 +942,24 @@ function PublisherDetail({
 
       {/* 4 stat cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        {[
-          { label: 'Total Sends', value: fmtInt(agg.totalSends) },
-          { label: 'Avg Funded ROAS', value: fmtRoas(agg.avgRoas) },
-          { label: 'Avg Cost per Funded', value: agg.cpa > 0 ? fmtCurrency(agg.cpa) : '—' },
-          { label: 'Total Funded Investors', value: fmtInt(agg.totalFunded) },
-        ].map(s => (
-          <div key={s.label} className="bg-zinc-800/60 border border-zinc-700 rounded-xl px-4 py-3">
-            <p className="text-xs text-zinc-500">{s.label}</p>
-            <p className="text-xl font-semibold text-white mt-1">{s.value}</p>
-          </div>
-        ))}
+        <div className="bg-zinc-800/60 border border-zinc-700 rounded-xl px-4 py-3">
+          <p className="text-xs text-zinc-500">Total Sends</p>
+          <p className="text-xl font-semibold text-white mt-1">{fmtInt(agg.totalSends)}</p>
+        </div>
+        <div className="bg-zinc-800/60 border border-zinc-700 rounded-xl px-4 py-3">
+          <p className="text-xs text-zinc-500">Total Spend</p>
+          <p className="text-xl font-semibold text-white mt-1">{fmtCurrency(agg.totalSpend)}</p>
+        </div>
+        <div className="bg-zinc-800/60 border border-zinc-700 rounded-xl px-4 py-3">
+          <p className="text-xs text-zinc-500">Avg Funded ROAS</p>
+          <p className="text-xl font-semibold mt-1" style={{ color: agg.avgRoas >= 150 ? '#2ec99a' : agg.avgRoas >= 100 ? '#f59e0b' : '#ef4444' }}>
+            {fmtRoas(agg.avgRoas)}
+          </p>
+        </div>
+        <div className="bg-zinc-800/60 border border-zinc-700 rounded-xl px-4 py-3">
+          <p className="text-xs text-zinc-500">Total Cap Raised</p>
+          <p className="text-xl font-semibold text-white mt-1">{fmtCurrency(agg.totalFundedDollars)}</p>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -992,7 +999,28 @@ function PublisherDetail({
         <div className="space-y-4">
           <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-4">
             <h4 className="text-sm font-semibold text-white mb-3">Day of Week Performance</h4>
-            <DowBars rows={rows} />
+            <div className="grid grid-cols-7 gap-1.5">
+              {DOW_ORDER.map(day => {
+                const dayRows = rows.filter(r => r.dayOfWeek === day && r.spend > 0);
+                const spend = dayRows.reduce((s, r) => s + r.spend, 0);
+                const funded = dayRows.reduce((s, r) => s + r.fundedDollars, 0);
+                const roas = spend > 0 ? (funded / spend) * 100 : 0;
+                const roasColor = roas >= 150 ? '#2ec99a' : roas >= 100 ? '#f59e0b' : '#ef4444';
+                return (
+                  <div key={day} className="rounded-lg p-2.5 bg-zinc-800/60 text-center">
+                    <p className="text-[10px] text-zinc-500 mb-1">{day.slice(0, 3)}</p>
+                    {dayRows.length > 0 ? (
+                      <>
+                        <p className="text-sm font-semibold" style={{ color: roasColor }}>{Math.round(roas)}%</p>
+                        <p className="text-[10px] text-zinc-600 mt-0.5">{dayRows.length} sends</p>
+                      </>
+                    ) : (
+                      <p className="text-sm font-semibold text-zinc-700">—</p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
           <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-4">
             <div className="flex items-center justify-between mb-3">
@@ -2299,7 +2327,7 @@ export default function DISTab({
         .sort((a, b) => b.roas - a.roas)[0]?.c ?? '—';
       return { publisher, ...agg, bestClient, bestUrgencyLift: computeBestUrgencyLift(rows) };
     });
-  }, [clientFilteredRows]);
+  }, [dateFilteredRows]);
 
   const displayedStats = useMemo(() => {
     let stats = publisherStats;
@@ -2624,8 +2652,8 @@ export default function DISTab({
             </div>
           </div>
 
-          {/* Summary stats */}
-          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+          {/* Summary stats — hidden when publisher detail is open */}
+          {!selectedPublisher && <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
             {[
               { label: 'Total Sends', value: fmtInt(summary.totalSends) },
               { label: 'Total Spend', value: fmtCurrency(summary.totalSpend) },
@@ -2639,7 +2667,7 @@ export default function DISTab({
                 <p className="text-sm font-semibold text-white mt-1">{s.value}</p>
               </div>
             ))}
-          </div>
+          </div>}
 
           {/* Publisher detail or table */}
           {selectedPublisher ? (

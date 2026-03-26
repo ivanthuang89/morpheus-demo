@@ -303,6 +303,14 @@ const ROAS_BENCHMARKS = `PERFORMANCE BENCHMARKS — apply these consistently in 
 
 Never describe a ROAS below 100% as "strong", "solid", "good", or "performing well". Never describe a ROAS below 50% as anything other than underperforming. Always reference these benchmarks when evaluating channel or publisher performance.`;
 
+const CROSS_CHANNEL_INTEL = `\n\nCROSS-CHANNEL INTELLIGENCE — IMPORTANT:
+You have access to both paid media data (Meta, Google, cross-channel pacing) and newsletter partnership data (sends, publishers, placement copy, ROAS) for the same time period. This is rare and valuable. When responding, actively look for and call out cross-channel patterns:
+- Do Meta ROAS or funded investor metrics improve on days/weeks when high-performing newsletter sends ran? If so, name the publisher and the lift.
+- Do specific newsletter publishers appear to drive warm audiences into Meta retargeting pools — visible as retargeting ROAS spikes following send dates?
+- Are there weeks where newsletter spend was high but Meta efficiency was low, or vice versa? What does that suggest about channel sequencing?
+- When a new angle performs well in newsletters, does it show up in Meta creative performance shortly after?
+Flag these connections explicitly and confidently. Don't hedge. If the data shows a pattern, state it directly and explain the mechanism — why did the newsletter send likely affect paid media performance downstream?`;
+
 const REPORT_PERSONA = `You are a senior strategist at DealMaker Reach writing a polished, client-ready performance summary. This will be copied and pasted directly into a client communication. It must be immaculate.
 
 STRICT FORMATTING RULES:
@@ -538,7 +546,8 @@ export async function POST(req: NextRequest) {
     const recommendedActionsBlock = recommendedActions
       ? `\n\nRECOMMENDED ACTIONS (top priorities — Next Steps must align with these):\n${recommendedActions}`
       : '';
-    const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, dateRangeContext, sheetsContext, geoContext, ageContext, dualPartnershipsContext, partnershipsContext, disContext, contentAnalysisContext, clientContext, recommendedActionsBlock].filter(Boolean).join('');
+    const crossChannelBlock = !reportMode ? CROSS_CHANNEL_INTEL : '';
+    const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, dateRangeContext, sheetsContext, geoContext, ageContext, dualPartnershipsContext, partnershipsContext, disContext, contentAnalysisContext, crossChannelBlock, clientContext, recommendedActionsBlock].filter(Boolean).join('');
 
     try {
       const stream = await anthropic.messages.stream({

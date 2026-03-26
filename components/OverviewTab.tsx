@@ -284,7 +284,7 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
     const sorted = sortAccountsByEndDate(accounts);
     setCards(sorted.map(account => ({ account, status: 'loading', actualSpend: 0, targetSpend: 0, actualFunded: 0, targetFunded: 0, actualRoas: 0, actualFundedCount: 0 })));
 
-    sorted.forEach(account => {
+    Promise.all(sorted.map(account =>
       fetch(`/api/sheets?accountId=${account.id}`)
         .then(r => r.ok ? r.json() : Promise.reject(new Error('fetch failed')))
         .then((data: { daily: SheetRow[]; forecast: SheetRow[] }) => {
@@ -297,8 +297,8 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
           setCards(prev => prev.map(c =>
             c.account.id === account.id ? { ...c, status: 'error' } : c
           ));
-        });
-    });
+        })
+    ));
   }, [accounts, dateRange, customStart, customEnd]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Aggregate stats across all loaded accounts

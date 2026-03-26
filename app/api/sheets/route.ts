@@ -49,7 +49,7 @@ export async function GET(req: NextRequest) {
     }
     return NextResponse.json(data, {
       headers: {
-        'Cache-Control': 'public, s-maxage=1800, stale-while-revalidate=300',
+        'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=86400',
       },
     });
   } catch (err) {

@@ -12,7 +12,7 @@ export async function GET() {
     ));
     if (accounts.length > 0) {
       return NextResponse.json(accounts, {
-        headers: { 'Cache-Control': 'private, max-age=30, must-revalidate' },
+        headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=3600' },
       });
     }
   } catch {
@@ -21,6 +21,6 @@ export async function GET() {
 
   // Always return something — hardcoded accounts as fallback
   return NextResponse.json(AD_ACCOUNTS, {
-    headers: { 'Cache-Control': 'private, max-age=60' },
+    headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=3600' },
   });
 }

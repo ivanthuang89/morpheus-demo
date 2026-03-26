@@ -165,25 +165,6 @@ function CountdownBadge({ endDate }: { endDate: string }) {
   );
 }
 
-function StatusBadge({ actual, target }: { actual: number; target: number }) {
-  if (target === 0) return null;
-  const pct = actual / target;
-  if (pct >= 0.9) return (
-    <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full" style={{ backgroundColor: 'rgba(34,197,94,0.15)', border: '1px solid rgba(34,197,94,0.4)', color: '#22C55E' }}>
-      On Track
-    </span>
-  );
-  if (pct >= 0.7) return (
-    <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full" style={{ backgroundColor: 'rgba(245,158,11,0.15)', border: '1px solid rgba(245,158,11,0.4)', color: '#F59E0B' }}>
-      At Risk
-    </span>
-  );
-  return (
-    <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full" style={{ backgroundColor: 'rgba(239,68,68,0.15)', border: '1px solid rgba(239,68,68,0.4)', color: '#EF4444' }}>
-      Behind
-    </span>
-  );
-}
 
 function AccountCard({ card, onClick }: { card: AccountCardState; onClick: () => void }) {
   const { account, status } = card;
@@ -264,7 +245,6 @@ function AccountCard({ card, onClick }: { card: AccountCardState; onClick: () =>
         <span className="text-[10px] text-zinc-700 opacity-0 group-hover:opacity-100 transition-opacity">
           Open Pacing →
         </span>
-        <StatusBadge actual={actualFunded} target={targetFunded} />
       </div>
     </div>
   );

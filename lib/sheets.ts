@@ -511,7 +511,7 @@ export async function fetchSheetsData(sheetId: string): Promise<{ daily: SheetRo
       spreadsheetId: SHEET_ID,
       // Daily: full range from row 1 so we can read header rows dynamically
       // Forecast (Daily): only needs A3:W (forward-looking projections, no channel breakdown)
-      ranges: ['Daily!A1:UV200', 'Forecast (Daily)!A3:W'],
+      ranges: ['Daily!A1:ZZ200', 'Forecast (Daily)!A3:W'],
     }),
     new Promise<never>((_, reject) =>
       setTimeout(() => reject(new Error('Primary sheets fetch timeout after 25s')), 25000)

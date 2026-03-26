@@ -90,7 +90,7 @@ jobs:
         run: |
           echo "### Deployed successfully" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Image:** \`${{ env.ECR_REPO }}:${{ steps.image.outputs.tag }}\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **URL:** https://morpheus.dealmaker-dev.com" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **URL:** https://morpheus.dealmaker-labs.com" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "### Recent images (for rollback)" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"

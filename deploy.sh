@@ -36,7 +36,7 @@ ecs_deploy() {
     --services "$SERVICE" \
     --profile "$PROFILE" --region "$REGION"
 
-  echo "=== Done — https://morpheus.dealmaker-dev.com ==="
+  echo "=== Done — https://morpheus.dealmaker-labs.com ==="
 }
 
 CMD="${1:-deploy}"

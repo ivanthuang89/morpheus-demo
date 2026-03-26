@@ -75,7 +75,7 @@ Two services (no database):
 Same pattern as spacejam, with miso-specific names:
 - ECR_URL pointing to `morpheus-app` repo
 - Cluster/service: `morpheus`
-- Deploy URL: `https://morpheus.dealmaker-dev.com`
+- Deploy URL: `https://morpheus.dealmaker-labs.com`
 
 ### 1.8 Create `.github/workflows/deploy.yml`
 Same pattern as spacejam:
@@ -164,7 +164,7 @@ The hardcoded private key will remain as-is for now. The app will work because t
 
 Dashboard-only steps (documented, not coded):
 1. Create tunnel in Cloudflare Zero Trust dashboard
-2. Configure hostname: `morpheus.dealmaker-dev.com` → `http://localhost:3000`
+2. Configure hostname: `morpheus.dealmaker-labs.com` → `http://localhost:3000`
 3. Copy tunnel token → set in Secrets Manager
 4. (Optional) Add Zero Trust Access policy for `@dealmaker.tech` emails
 
@@ -176,7 +176,7 @@ Dashboard-only steps (documented, not coded):
 2. Set secrets in Secrets Manager (API keys, tunnel token, Google SA key, etc.)
 3. Create Cloudflare tunnel + hostname
 4. Build and push Docker image: `./deploy.sh`
-5. Verify at `https://morpheus.dealmaker-dev.com`
+5. Verify at `https://morpheus.dealmaker-labs.com`
 
 ---
 
@@ -200,4 +200,4 @@ Dashboard-only steps (documented, not coded):
 2. **Docker prod build**: `docker compose --profile prod up app` — standalone build runs
 3. **Terraform**: `terraform plan` shows expected resources, no errors
 4. **Deploy**: `./deploy.sh` succeeds, ECS task starts and stabilizes
-5. **E2E**: Visit `https://morpheus.dealmaker-dev.com`, login works, Google Sheets data loads, Claude API calls succeed
+5. **E2E**: Visit `https://morpheus.dealmaker-labs.com`, login works, Google Sheets data loads, Claude API calls succeed

@@ -2156,6 +2156,7 @@ export default function DISTab({
       cpa: totalFunded > 0 ? totalSpend / totalFunded : 0,
       totalFunded,
       totalFundedDollars,
+      totalSpend,
     };
   }, [clientFilteredRows]);
 
@@ -2508,7 +2509,7 @@ export default function DISTab({
           <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
             {[
               { label: 'Total Sends', value: fmtInt(summary.totalSends) },
-              { label: 'Sends w/ Conversions', value: fmtInt(summary.withConversions) },
+              { label: 'Total Spend', value: fmtCurrency(summary.totalSpend) },
               { label: 'Avg Funded ROAS', value: fmtRoas(summary.avgRoas) },
               { label: 'Avg Cost per Funded', value: summary.cpa > 0 ? fmtCurrency(summary.cpa) : '—' },
               { label: 'Total Funded Investors', value: fmtInt(summary.totalFunded) },

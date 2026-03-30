@@ -268,7 +268,7 @@ export interface PartnershipRow {
 }
 
 const partnershipsCaches = new Map<string, { data: PartnershipRow[]; ts: number }>();
-const PARTNERSHIPS_CACHE_TTL = 0; // temporarily disabled to diagnose stale cache issue
+const PARTNERSHIPS_CACHE_TTL = 30 * 60 * 1000;
 
 export async function buildPartnershipsData(sheetId: string): Promise<PartnershipRow[]> {
   if (!sheetId) return [];
@@ -328,8 +328,8 @@ export async function buildPartnershipsData(sheetId: string): Promise<Partnershi
     const fundedDollars = parseNum(fundedRaw);
     const roas          = parseNum(roasRaw);
 
-    // Skip truly empty rows — make-good/AV placements with $0 spend are valid and should be included
-    if (!publisher || !dateRaw) continue;
+    // Skip rows where all spend/funded/roas are zero — future placeholders with no actuals yet
+    if (spend === 0 && fundedDollars === 0 && roas === 0) continue;
     // Skip totals rows
     if (/total/i.test(publisher) || /total/i.test(dateRaw)) continue;
 
@@ -509,6 +509,8 @@ export async function fetchSheetsData(sheetId: string): Promise<{ daily: SheetRo
   const res = await Promise.race([
     sheets.spreadsheets.values.batchGet({
       spreadsheetId: SHEET_ID,
+      // Daily: full range from row 1 so we can read header rows dynamically
+      // Forecast (Daily): only needs A3:W (forward-looking projections, no channel breakdown)
       ranges: ['Daily!A1:UV200', 'Forecast (Daily)!A3:W'],
     }),
     new Promise<never>((_, reject) =>
@@ -521,7 +523,8 @@ export async function fetchSheetsData(sheetId: string): Promise<{ daily: SheetRo
   const daily    = parseFullSheet((dailyRange?.values   ?? []) as string[][]);
   const forecast = parseRows((forecastRange?.values ?? []) as string[][]);
 
-  // Geo and Age tabs are optional — not all accounts have them
+  // Geo and Age tabs are optional — not all accounts have them, so fetch separately
+  // and fall back to empty arrays without affecting the primary daily/forecast data.
   let geo: GeoRow[] = [];
   let age: AgeRow[] = [];
   try {

@@ -509,7 +509,7 @@ export async function fetchSheetsData(sheetId: string): Promise<{ daily: SheetRo
   const res = await Promise.race([
     sheets.spreadsheets.values.batchGet({
       spreadsheetId: SHEET_ID,
-      ranges: ['Daily!A1:UV100', 'Forecast (Daily)!A3:W'],
+      ranges: ['Daily!A1:UV200', 'Forecast (Daily)!A3:W'],
     }),
     new Promise<never>((_, reject) =>
       setTimeout(() => reject(new Error('Primary sheets fetch timeout after 25s')), 25000)

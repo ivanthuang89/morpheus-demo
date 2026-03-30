@@ -11,8 +11,6 @@ const lastKnownGood = new Map<string, unknown>();
 
 export async function GET(req: NextRequest) {
   const accountId = req.nextUrl.searchParams.get('accountId') ?? '';
-  const lightweight = req.nextUrl.searchParams.get('lightweight') === 'true';
-
   // 1. Check hardcoded accounts first (fast path)
   let sheetId = AD_ACCOUNTS.find(a => a.id === accountId)?.sheetId;
 
@@ -44,11 +42,11 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const cacheKey = `${sheetId}:${lightweight ? 'lw' : 'full'}`;
+  const cacheKey = sheetId;
 
-  console.log(`[sheets/route] calling fetchSheetsData for accountId="${accountId}" sheetId="${sheetId}" lightweight=${lightweight}`);
+  console.log(`[sheets/route] calling fetchSheetsData for accountId="${accountId}" sheetId="${sheetId}"`);
   try {
-    const data = await fetchSheetsData(sheetId, lightweight);
+    const data = await fetchSheetsData(sheetId);
     // Fresh fetch succeeded — update last-known-good
     lastKnownGood.set(cacheKey, data);
     return NextResponse.json(data, {

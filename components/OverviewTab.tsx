@@ -265,7 +265,7 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
     setCards(sorted.map(account => ({ account, status: 'loading', actualSpend: 0, targetSpend: 0, actualFunded: 0, targetFunded: 0, actualRoas: 0, actualFundedCount: 0 })));
 
     Promise.all(sorted.map(account =>
-      fetch(`/api/sheets?accountId=${account.id}&lightweight=true`)
+      fetch(`/api/sheets?accountId=${account.id}`)
         .then(r => r.ok ? r.json() : Promise.reject(new Error('fetch failed')))
         .then((data: { daily: SheetRow[]; forecast: SheetRow[] }) => ({
           id: account.id,

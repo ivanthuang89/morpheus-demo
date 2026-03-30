@@ -488,8 +488,9 @@ export function buildAgeContext(age: AgeRow[]): string {
   return `\n\nAUDIENCE AGE BREAKDOWN: ${lines.join(' | ')}`;
 }
 
-export async function fetchSheetsData(sheetId: string): Promise<{ daily: SheetRow[]; forecast: SheetRow[]; geo: GeoRow[]; age: AgeRow[] }> {
-  const cached = caches.get(sheetId);
+export async function fetchSheetsData(sheetId: string, lightweight = false): Promise<{ daily: SheetRow[]; forecast: SheetRow[]; geo: GeoRow[]; age: AgeRow[] }> {
+  const cacheKey = `${sheetId}:${lightweight ? 'lw' : 'full'}`;
+  const cached = caches.get(cacheKey);
   if (cached && Date.now() - cached.ts < CACHE_TTL) return cached.data;
 
   const credentials = {
@@ -506,12 +507,15 @@ export async function fetchSheetsData(sheetId: string): Promise<{ daily: SheetRo
 
   const sheets = google.sheets({ version: 'v4', auth });
 
+  // Lightweight mode: only Totals columns (A:H) needed for Overview KPIs, no geo/age
+  // Full mode: UV range for all channel breakdowns, used by Pacing tab
+  const dailyRange_str = lightweight ? 'Daily!A1:H100' : 'Daily!A1:UV100';
+  const forecastRange_str = 'Forecast (Daily)!A3:W100';
+
   const res = await Promise.race([
     sheets.spreadsheets.values.batchGet({
       spreadsheetId: SHEET_ID,
-      // Daily: full range from row 1 so we can read header rows dynamically
-      // Forecast (Daily): only needs A3:W (forward-looking projections, no channel breakdown)
-      ranges: ['Daily!A1:UV200', 'Forecast (Daily)!A3:W'],
+      ranges: [dailyRange_str, forecastRange_str],
     }),
     new Promise<never>((_, reject) =>
       setTimeout(() => reject(new Error('Primary sheets fetch timeout after 25s')), 25000)
@@ -523,29 +527,30 @@ export async function fetchSheetsData(sheetId: string): Promise<{ daily: SheetRo
   const daily    = parseFullSheet((dailyRange?.values   ?? []) as string[][]);
   const forecast = parseRows((forecastRange?.values ?? []) as string[][]);
 
-  // Geo and Age tabs are optional — not all accounts have them, so fetch separately
-  // and fall back to empty arrays without affecting the primary daily/forecast data.
+  // Geo and Age tabs are optional — skip entirely in lightweight mode
   let geo: GeoRow[] = [];
   let age: AgeRow[] = [];
-  try {
-    const geoAgeRes = await Promise.race([
-      sheets.spreadsheets.values.batchGet({
-        spreadsheetId: SHEET_ID,
-        ranges: ['Geo!A:Z', 'Age!A:Z'],
-      }),
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('Geo/Age fetch timeout')), 10000)
-      ),
-    ]);
-    const [geoRange, ageRange] = geoAgeRes.data.valueRanges ?? [];
-    geo = parseGeoSheet((geoRange?.values  ?? []) as string[][]);
-    age = parseAgeSheet((ageRange?.values ?? []) as string[][]);
-  } catch {
-    // Geo/Age tabs may not exist for this account — continue with empty arrays
+  if (!lightweight) {
+    try {
+      const geoAgeRes = await Promise.race([
+        sheets.spreadsheets.values.batchGet({
+          spreadsheetId: SHEET_ID,
+          ranges: ['Geo!A:Z', 'Age!A:Z'],
+        }),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('Geo/Age fetch timeout')), 10000)
+        ),
+      ]);
+      const [geoRange, ageRange] = geoAgeRes.data.valueRanges ?? [];
+      geo = parseGeoSheet((geoRange?.values  ?? []) as string[][]);
+      age = parseAgeSheet((ageRange?.values ?? []) as string[][]);
+    } catch {
+      // Geo/Age tabs may not exist for this account — continue with empty arrays
+    }
   }
 
   const data = { daily, forecast, geo, age };
-  caches.set(sheetId, { data, ts: Date.now() });
+  caches.set(cacheKey, { data, ts: Date.now() });
   return data;
 }
 

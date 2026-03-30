@@ -40,10 +40,11 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    console.log(`[sheets/route] calling fetchSheetsData for accountId="${accountId}" sheetId="${sheetId}"`);
+    const lightweight = req.nextUrl.searchParams.get('lightweight') === 'true';
+    console.log(`[sheets/route] calling fetchSheetsData for accountId="${accountId}" sheetId="${sheetId}" lightweight=${lightweight}`);
     let data;
     try {
-      data = await fetchSheetsData(sheetId);
+      data = await fetchSheetsData(sheetId, lightweight);
     } catch (fetchErr) {
       console.error(`[sheets/route] fetchSheetsData FAILED for accountId="${accountId}" sheetId="${sheetId}":`, fetchErr);
       throw fetchErr;

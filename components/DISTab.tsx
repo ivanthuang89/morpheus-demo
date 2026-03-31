@@ -895,7 +895,17 @@ function DISMessageBubble({ message, streaming }: { message: DISChatMessage; str
   );
 }
 
-function AgentsChatView({ rows }: { rows: DisRow[] }) {
+function AgentsChatView({
+  rows,
+  dateFilter,
+  customStart,
+  customEnd,
+}: {
+  rows: DisRow[];
+  dateFilter: 'all' | '2024' | '2025' | '2026' | 'custom';
+  customStart: string;
+  customEnd: string;
+}) {
   const [messages, setMessages] = useState<DISChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
@@ -910,14 +920,37 @@ function AgentsChatView({ rows }: { rows: DisRow[] }) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const hasMountedRef = useRef(false);
 
-  // Compute the 150 most recent sends and derive a date label — cross-portfolio, no account filter
+  // Apply active date filter to all rows (cross-portfolio — no client/account filter)
+  const filteredRows = useMemo(() => {
+    if (dateFilter === 'all') return rows;
+    if (dateFilter === 'custom') {
+      const start = customStart ? parseDisDate(customStart) : null;
+      const end = customEnd ? parseDisDate(customEnd) : null;
+      return rows.filter(r => {
+        const d = parseDisDate(r.date);
+        if (!d) return false;
+        if (start && d < start) return false;
+        if (end && d > end) return false;
+        return true;
+      });
+    }
+    const year = parseInt(dateFilter);
+    return rows.filter(r => { const d = parseDisDate(r.date); return d ? d.getFullYear() === year : false; });
+  }, [rows, dateFilter, customStart, customEnd]);
+
+  // Cap at 150 most recent sends and derive display label
   const contextLabel = useMemo(() => {
-    const sorted = [...rows].sort((a, b) => (parseDisDate(b.date)?.getTime() ?? 0) - (parseDisDate(a.date)?.getTime() ?? 0));
+    const sorted = [...filteredRows].sort((a, b) => (parseDisDate(b.date)?.getTime() ?? 0) - (parseDisDate(a.date)?.getTime() ?? 0));
     const capped = sorted.slice(0, 150);
-    const mostRecent = parseDisDate(capped[0]?.date ?? '');
-    const dateLabel = mostRecent ? mostRecent.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : '';
-    return { count: capped.length, dateLabel };
-  }, [rows]);
+    let rangeLabel: string;
+    if (dateFilter === 'all') rangeLabel = 'All Time';
+    else if (dateFilter === 'custom') rangeLabel = customStart && customEnd ? `${customStart} – ${customEnd}` : 'Custom Range';
+    else rangeLabel = dateFilter;
+    return { count: capped.length, rangeLabel };
+  }, [filteredRows, dateFilter, customStart, customEnd]);
+
+  // Invalidate context cache whenever date range changes
+  useEffect(() => { contextRef.current = null; }, [dateFilter, customStart, customEnd]);
 
   useEffect(() => {
     if (!hasMountedRef.current) { hasMountedRef.current = true; return; }
@@ -929,11 +962,11 @@ function AgentsChatView({ rows }: { rows: DisRow[] }) {
   const getContext = useCallback(async (): Promise<string> => {
     if (contextRef.current) return contextRef.current;
 
-    // Sort all DIS rows by date desc, cap at 150 — cross-portfolio, no account filter
-    const sorted = [...rows].sort((a, b) => (parseDisDate(b.date)?.getTime() ?? 0) - (parseDisDate(a.date)?.getTime() ?? 0));
+    // Sort date-filtered rows by date desc, cap at 150 — cross-portfolio, no account filter
+    const sorted = [...filteredRows].sort((a, b) => (parseDisDate(b.date)?.getTime() ?? 0) - (parseDisDate(a.date)?.getTime() ?? 0));
     const topRows = sorted.slice(0, 150);
 
-    // Fetch CA rows, build lookup by publisher+placement+date for enrichment
+    // Fetch CA rows, build lookup by publisher+placement+date for per-send enrichment
     const caLookup = new Map<string, ContentAnalysisRow>();
     try {
       const res = await fetch('/api/content-analysis');
@@ -945,9 +978,7 @@ function AgentsChatView({ rows }: { rows: DisRow[] }) {
       }
     } catch { /* CA fetch is optional */ }
 
-    const mostRecent = parseDisDate(topRows[0]?.date ?? '');
-    const dateLabel = mostRecent ? mostRecent.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : 'all time';
-
+    const rangeNote = dateFilter === 'all' ? 'all time' : dateFilter === 'custom' && customStart && customEnd ? `${customStart} – ${customEnd}` : dateFilter;
     const lines = topRows.map(r => {
       const ca = caLookup.get(`${r.publisher}||${r.placement}||${r.date}`);
       const angle = ca?.angle ? ` | angle: ${ca.angle}` : '';
@@ -956,9 +987,9 @@ function AgentsChatView({ rows }: { rows: DisRow[] }) {
       return `${r.date} | ${r.publisher} | ${r.client || '—'} | ${r.placement.slice(0, 60)} | ${roas}% ROAS | $${Math.round(r.spend)} spend | ${r.funded} funded${angle}${text}`;
     });
 
-    contextRef.current = `${DIS_AGENT_SYSTEM_PROMPT}\n\nCONTEXT WINDOW: ${topRows.length} most recent sends through ${dateLabel}.\n\nRECENT SENDS:\n${lines.join('\n')}`;
+    contextRef.current = `${DIS_AGENT_SYSTEM_PROMPT}\n\nCONTEXT WINDOW: ${topRows.length} most recent sends (${rangeNote}).\n\nRECENT SENDS:\n${lines.join('\n')}`;
     return contextRef.current;
-  }, [rows]);
+  }, [filteredRows, dateFilter, customStart, customEnd]);
 
   const generateFollowUps = useCallback(async (userMessage: string) => {
     if (followUpAbortRef.current) followUpAbortRef.current.abort();
@@ -1038,7 +1069,7 @@ function AgentsChatView({ rows }: { rows: DisRow[] }) {
       {/* Context label strip — always visible */}
       {contextLabel.count > 0 && (
         <div className="shrink-0 px-4 py-1.5 text-xs text-zinc-600 text-center" style={{ borderBottom: '1px solid #1a2d3d' }}>
-          {contextLabel.count} sends loaded · {contextLabel.dateLabel}
+          {contextLabel.count} sends loaded · {contextLabel.rangeLabel}
         </div>
       )}
 
@@ -3034,7 +3065,14 @@ export default function DISTab({
       {view === 'content-repo' && <ContentRepoView caStats={caStats} />}
 
       {/* Agents view — only mounted when active */}
-      {view === 'agents' && <AgentsChatView rows={data?.rows ?? []} />}
+      {view === 'agents' && (
+        <AgentsChatView
+          rows={data?.rows ?? []}
+          dateFilter={dateFilter}
+          customStart={customStart}
+          customEnd={customEnd}
+        />
+      )}
 
       {/* Library view */}
       {view === 'library' && (

@@ -12,13 +12,13 @@ export const AD_ACCOUNTS: {
   partnershipsSheetId?: string;
   keyDates: KeyDates;
 }[] = [
-  {
-    id: 'act_1172084167273843',
-    name: 'Miso Robotics',
-    sheetId: '16ODUD7ZuXzVjZW4cFGBbNZVnuxUs-lTtYEz-0mNd_nM',
-    partnershipsSheetId: '1lDCmBRzPCHq-6bdadSkni80La25FjfHkk9wGaKEDZOc',
-    keyDates: { period1: '', period2: '', period3: '', endDate: '2026-05-15' },
-  },
+  // {
+  //   id: 'act_1172084167273843',
+  //   name: 'Miso Robotics',
+  //   sheetId: '16ODUD7ZuXzVjZW4cFGBbNZVnuxUs-lTtYEz-0mNd_nM',
+  //   partnershipsSheetId: '1lDCmBRzPCHq-6bdadSkni80La25FjfHkk9wGaKEDZOc',
+  //   keyDates: { period1: '', period2: '', period3: '', endDate: '2026-05-15' },
+  // },
   {
     id: 'act_2114746535710935',
     name: 'Green Coffee Company',

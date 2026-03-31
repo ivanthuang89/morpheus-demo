@@ -506,7 +506,7 @@ export async function fetchSheetsData(sheetId: string): Promise<{ daily: SheetRo
 
   const sheets = google.sheets({ version: 'v4', auth });
 
-  const res = await Promise.race([
+  const doFetch = () => Promise.race([
     sheets.spreadsheets.values.batchGet({
       spreadsheetId: SHEET_ID,
       // Daily: full range from row 1 so we can read header rows dynamically
@@ -514,9 +514,15 @@ export async function fetchSheetsData(sheetId: string): Promise<{ daily: SheetRo
       ranges: ['Daily!A1:UV200', 'Forecast (Daily)!A3:W'],
     }),
     new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error('Primary sheets fetch timeout after 25s')), 25000)
+      setTimeout(() => reject(new Error('Primary sheets fetch timeout after 55s')), 55000)
     ),
   ]);
+
+  const res = await doFetch().catch(async (firstErr) => {
+    console.warn('[sheets] Primary fetch failed, retrying in 2s:', firstErr instanceof Error ? firstErr.message : firstErr);
+    await new Promise(r => setTimeout(r, 2000));
+    return doFetch(); // if this also fails, the error propagates to the caller
+  });
 
   const [dailyRange, forecastRange] = res.data.valueRanges ?? [];
 

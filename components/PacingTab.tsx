@@ -199,6 +199,73 @@ function isWeeklyRange(dateRange: string, customStart: string, customEnd: string
   return false;
 }
 
+function CampaignPerformanceChart({ daily, dateRange, customStart, customEnd, rangeLabel }: {
+  daily: SheetRow[];
+  dateRange: string; customStart: string; customEnd: string; rangeLabel: string;
+}) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
+
+  const points = useMemo(() => {
+    const filtered = filterByDateRange(daily, dateRange, customStart, customEnd)
+      .filter(r => r.actuals.spend > 0 || r.actuals.fundedDollars > 0);
+    const weekly = isWeeklyRange(dateRange, customStart, customEnd);
+    const map = new Map<string, { spend: number; fundedDollars: number; snapshotFunded: number }>();
+    for (const row of filtered) {
+      const d = parsePacingDate(row.date);
+      if (!d) continue;
+      const key = weekly ? getMondayKey(d) : d.toISOString().slice(0, 10);
+      if (!map.has(key)) map.set(key, { spend: 0, fundedDollars: 0, snapshotFunded: 0 });
+      const e = map.get(key)!;
+      e.spend += row.actuals.spend;
+      e.fundedDollars += row.actuals.fundedDollars;
+      e.snapshotFunded += row.snapshot.fundedDollars;
+    }
+    return Array.from(map.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, d]) => ({
+        label: new Date(key + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+        spend: d.spend,
+        fundedDollars: d.fundedDollars,
+        snapshotFunded: d.snapshotFunded,
+      }));
+  }, [daily, dateRange, customStart, customEnd]);
+
+  if (!mounted || points.length < 2) return null;
+
+  const axisColor = '#8899aa';
+  const gridColor = '#ffffff15';
+  const chartData = {
+    labels: points.map(p => p.label),
+    datasets: [
+      { label: 'Actual Spend', data: points.map(p => Math.round(p.spend)), borderColor: '#f59e0b', backgroundColor: '#f59e0b', pointBackgroundColor: '#f59e0b', tension: 0.3, yAxisID: 'ySpend' },
+      { label: 'Actual Funded $', data: points.map(p => Math.round(p.fundedDollars)), borderColor: '#2d8fa5', backgroundColor: '#2d8fa5', pointBackgroundColor: '#2d8fa5', tension: 0.3, yAxisID: 'yFunded' },
+      { label: 'Target Funded $', data: points.map(p => Math.round(p.snapshotFunded)), borderColor: 'rgba(255,255,255,0.4)', backgroundColor: 'rgba(255,255,255,0.4)', pointBackgroundColor: 'rgba(255,255,255,0.4)', borderDash: [5, 5], tension: 0.3, yAxisID: 'yFunded' },
+    ],
+  };
+  const options = {
+    responsive: true, maintainAspectRatio: false,
+    plugins: {
+      legend: { position: 'top' as const, labels: { color: axisColor, boxWidth: 12, font: { size: 11 } } },
+      tooltip: { mode: 'index' as const, intersect: false },
+    },
+    scales: {
+      x: { ticks: { color: axisColor, font: { size: 10 } }, grid: { color: gridColor }, border: { color: gridColor } },
+      yFunded: { type: 'linear' as const, position: 'left' as const, ticks: { color: '#2d8fa5', font: { size: 10 }, callback: (v: unknown) => `$${Number(v).toLocaleString('en-US', { notation: 'compact' })}` }, grid: { color: gridColor }, border: { color: gridColor } },
+      ySpend: { type: 'linear' as const, position: 'right' as const, ticks: { color: '#f59e0b', font: { size: 10 }, callback: (v: unknown) => `$${Number(v).toLocaleString('en-US', { notation: 'compact' })}` }, grid: { drawOnChartArea: false }, border: { color: gridColor } },
+    },
+  };
+  return (
+    <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-4">
+      <div className="mb-3">
+        <h4 className="text-sm font-semibold text-white">Campaign Performance</h4>
+        <p className="text-xs text-zinc-500">{rangeLabel}</p>
+      </div>
+      <div style={{ height: '220px' }}><Line data={chartData} options={options} /></div>
+    </div>
+  );
+}
+
 function ChannelTrendChart({ channelName, daily, dateRange, customStart, customEnd, rangeLabel }: {
   channelName: string; daily: SheetRow[];
   dateRange: string; customStart: string; customEnd: string; rangeLabel: string;
@@ -269,8 +336,32 @@ function ChannelSubPage({ channel, daily, dateRange, customStart, customEnd, ran
   dateRange: string; customStart: string; customEnd: string; rangeLabel: string;
   onBack: () => void;
 }) {
-  const rec = getChannelRec(channel);
-  const metrics = getChannelMetrics(channel);
+  // Recompute aggregates live so KPI cards update when date selector changes
+  const liveChannel = useMemo(() => {
+    const filtered = filterByDateRange(daily, dateRange, customStart, customEnd);
+    let spend = 0, fundedDollars = 0, funded = 0, pixelFundedDollars = 0;
+    for (const row of filtered) {
+      const ch = row.channels[channel.name];
+      if (!ch) continue;
+      spend += ch.spend;
+      fundedDollars += ch.fundedDollars;
+      funded += ch.funded;
+      pixelFundedDollars += (ch.pixelFundedDollars ?? 0);
+    }
+    return {
+      name: channel.name,
+      spend,
+      fundedDollars,
+      funded,
+      cpFunded: funded > 0 ? spend / funded : 0,
+      roas: spend > 0 ? (fundedDollars / spend) * 100 : 0,
+      pixelFundedDollars,
+      pixelRoas: spend > 0 && pixelFundedDollars > 0 ? (pixelFundedDollars / spend) * 100 : 0,
+    };
+  }, [channel.name, daily, dateRange, customStart, customEnd]);
+
+  const rec = getChannelRec(liveChannel);
+  const metrics = getChannelMetrics(liveChannel);
   const colClass = metrics.length === 2 ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4';
   return (
     <div className="space-y-6">
@@ -479,6 +570,15 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
           <span className={`inline-block mt-2 text-xs font-semibold px-2 py-0.5 rounded-full ${deltaBg(roasPct)}`} style={{ color: deltaColor(roasPct) }}>{deltaLabel(roasPct)}</span>
         </div>
       </div>
+
+      {/* Campaign Performance chart */}
+      <CampaignPerformanceChart
+        daily={data.daily ?? []}
+        dateRange={dateRange}
+        customStart={customStart}
+        customEnd={customEnd}
+        rangeLabel={rangeLabel}
+      />
 
       {/* Channel breakdown */}
       {channelList.length > 0 && (

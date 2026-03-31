@@ -804,13 +804,13 @@ function ContentRepoView({ caStats }: { caStats: { placements: number; publisher
 
 // ── Ad Network Planner (Agents chat) ─────────────────────────────────────────
 
-const DIS_AGENT_SYSTEM_PROMPT = `You are the Ad Network Planner for DealMaker Reach — senior partnerships strategist, direct and specific. You have access to 5,900+ historical newsletter sends, publisher performance data, content analysis, and angle intelligence.
+const DIS_AGENT_SYSTEM_PROMPT = `You are the Ad Network Planner for DealMaker Reach — senior partnerships strategist, direct and specific. You have access to 5,900+ historical newsletter sends, publisher performance data, content analysis, and angle intelligence across all DealMaker Reach issuers and publishers.
 
 ROAS benchmarks you always use: ≥150% Scale, 100–149% Good, 50–99% Monitor, <50% Cut. Never describe ROAS below 100% as strong or solid. Never hedge or soften a weak number — call it what it is and move to the recommendation.
 
 Formatting rules you must follow without exception: Zero asterisks anywhere — not for bullets, not for emphasis, not for anything. No bullet points of any kind. No section headers or labels. No bold text. No markdown symbols of any kind. Write in short, direct prose paragraphs — 2–4 sentences each. No preamble, no restating the question. No sign-off phrases. Drop publisher names, ROAS figures, and send counts naturally into sentences. Make the point, back it with a number, move on. If you need a label, write it as plain text followed by a colon — sparingly, max 2 per response. Never use phrases like "Unfortunately", "concerning", or "disastrous" — be clinical and strategic, not dramatic.
 
-You are working with the 150 most recent sends in the selected date range. If a user asks about all-time performance, tell them directly: "I'm working with the 150 most recent sends in the current date range. For all-time analysis, try narrowing to a specific publisher, issuer, or time period and I can go deeper." Never pretend to have data you don't have.`;
+You have access to the 150 most recent sends across all DealMaker Reach issuers and publishers. If asked about a specific time period, publisher, or issuer, reference what you have in context and be upfront if the data doesn't cover it. Never pretend to have data you don't have.`;
 
 const PLANNER_STARTERS = [
   'Best publishers for an energy issuer',
@@ -895,17 +895,7 @@ function DISMessageBubble({ message, streaming }: { message: DISChatMessage; str
   );
 }
 
-function AgentsChatView({
-  rows,
-  dateFilter,
-  customStart,
-  customEnd,
-}: {
-  rows: DisRow[];
-  dateFilter: 'all' | '2024' | '2025' | '2026' | 'custom';
-  customStart: string;
-  customEnd: string;
-}) {
+function AgentsChatView({ rows }: { rows: DisRow[] }) {
   const [messages, setMessages] = useState<DISChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
@@ -920,37 +910,8 @@ function AgentsChatView({
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const hasMountedRef = useRef(false);
 
-  // Apply active date filter to all rows (cross-portfolio — no client/account filter)
-  const filteredRows = useMemo(() => {
-    if (dateFilter === 'all') return rows;
-    if (dateFilter === 'custom') {
-      const start = customStart ? parseDisDate(customStart) : null;
-      const end = customEnd ? parseDisDate(customEnd) : null;
-      return rows.filter(r => {
-        const d = parseDisDate(r.date);
-        if (!d) return false;
-        if (start && d < start) return false;
-        if (end && d > end) return false;
-        return true;
-      });
-    }
-    const year = parseInt(dateFilter);
-    return rows.filter(r => { const d = parseDisDate(r.date); return d ? d.getFullYear() === year : false; });
-  }, [rows, dateFilter, customStart, customEnd]);
-
-  // Cap at 150 most recent sends and derive display label
-  const contextLabel = useMemo(() => {
-    const sorted = [...filteredRows].sort((a, b) => (parseDisDate(b.date)?.getTime() ?? 0) - (parseDisDate(a.date)?.getTime() ?? 0));
-    const capped = sorted.slice(0, 150);
-    let rangeLabel: string;
-    if (dateFilter === 'all') rangeLabel = 'All Time';
-    else if (dateFilter === 'custom') rangeLabel = customStart && customEnd ? `${customStart} – ${customEnd}` : 'Custom Range';
-    else rangeLabel = dateFilter;
-    return { count: capped.length, rangeLabel };
-  }, [filteredRows, dateFilter, customStart, customEnd]);
-
-  // Invalidate context cache whenever date range changes
-  useEffect(() => { contextRef.current = null; }, [dateFilter, customStart, customEnd]);
+  // Cap at 150 most recent sends
+  const cappedCount = useMemo(() => Math.min(rows.length, 150), [rows]);
 
   useEffect(() => {
     if (!hasMountedRef.current) { hasMountedRef.current = true; return; }
@@ -962,8 +923,8 @@ function AgentsChatView({
   const getContext = useCallback(async (): Promise<string> => {
     if (contextRef.current) return contextRef.current;
 
-    // Sort date-filtered rows by date desc, cap at 150 — cross-portfolio, no account filter
-    const sorted = [...filteredRows].sort((a, b) => (parseDisDate(b.date)?.getTime() ?? 0) - (parseDisDate(a.date)?.getTime() ?? 0));
+    // Sort all rows by date desc, cap at 150 — cross-portfolio, no date or account filter
+    const sorted = [...rows].sort((a, b) => (parseDisDate(b.date)?.getTime() ?? 0) - (parseDisDate(a.date)?.getTime() ?? 0));
     const topRows = sorted.slice(0, 150);
 
     // Fetch CA rows, build lookup by publisher+placement+date for per-send enrichment
@@ -978,7 +939,6 @@ function AgentsChatView({
       }
     } catch { /* CA fetch is optional */ }
 
-    const rangeNote = dateFilter === 'all' ? 'all time' : dateFilter === 'custom' && customStart && customEnd ? `${customStart} – ${customEnd}` : dateFilter;
     const lines = topRows.map(r => {
       const ca = caLookup.get(`${r.publisher}||${r.placement}||${r.date}`);
       const angle = ca?.angle ? ` | angle: ${ca.angle}` : '';
@@ -987,9 +947,9 @@ function AgentsChatView({
       return `${r.date} | ${r.publisher} | ${r.client || '—'} | ${r.placement.slice(0, 60)} | ${roas}% ROAS | $${Math.round(r.spend)} spend | ${r.funded} funded${angle}${text}`;
     });
 
-    contextRef.current = `${DIS_AGENT_SYSTEM_PROMPT}\n\nCONTEXT WINDOW: ${topRows.length} most recent sends (${rangeNote}).\n\nRECENT SENDS:\n${lines.join('\n')}`;
+    contextRef.current = `${DIS_AGENT_SYSTEM_PROMPT}\n\nCONTEXT WINDOW: ${topRows.length} most recent sends across all issuers and publishers.\n\nRECENT SENDS:\n${lines.join('\n')}`;
     return contextRef.current;
-  }, [filteredRows, dateFilter, customStart, customEnd]);
+  }, [rows]);
 
   const generateFollowUps = useCallback(async (userMessage: string) => {
     if (followUpAbortRef.current) followUpAbortRef.current.abort();
@@ -1067,9 +1027,9 @@ function AgentsChatView({
     <div className="rounded-xl border border-zinc-700 flex flex-col overflow-hidden" style={{ backgroundColor: '#0f1a24', height: 'calc(100vh - 14rem)' }}>
 
       {/* Context label strip — always visible */}
-      {contextLabel.count > 0 && (
+      {cappedCount > 0 && (
         <div className="shrink-0 px-4 py-1.5 text-xs text-zinc-600 text-center" style={{ borderBottom: '1px solid #1a2d3d' }}>
-          {contextLabel.count} sends loaded · {contextLabel.rangeLabel}
+          {cappedCount} most recent sends · all issuers
         </div>
       )}
 
@@ -2917,12 +2877,7 @@ export default function DISTab({
 
       {/* Agents view — always mounted to persist chat state across sub-tab switches */}
       <div className={view !== 'agents' ? 'hidden' : ''}>
-        <AgentsChatView
-          rows={data?.rows ?? []}
-          dateFilter={dateFilter}
-          customStart={customStart}
-          customEnd={customEnd}
-        />
+        <AgentsChatView rows={data?.rows ?? []} />
       </div>
 
       {/* Library view */}

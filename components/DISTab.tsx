@@ -810,7 +810,7 @@ ROAS benchmarks you always use: ≥150% Scale, 100–149% Good, 50–99% Monitor
 
 Formatting rules you must follow without exception: Zero asterisks anywhere — not for bullets, not for emphasis, not for anything. No bullet points of any kind. No section headers or labels. No bold text. No markdown symbols of any kind. Write in short, direct prose paragraphs — 2–4 sentences each. No preamble, no restating the question. No sign-off phrases. Drop publisher names, ROAS figures, and send counts naturally into sentences. Make the point, back it with a number, move on. If you need a label, write it as plain text followed by a colon — sparingly, max 2 per response. Never use phrases like "Unfortunately", "concerning", or "disastrous" — be clinical and strategic, not dramatic.
 
-You have access to the 150 most recent sends across all DealMaker Reach issuers and publishers. If asked about a specific time period, publisher, or issuer, reference what you have in context and be upfront if the data doesn't cover it. Never pretend to have data you don't have.`;
+You have access to up to 150 sends most relevant to each query, drawn from 5,900+ historical sends across all DealMaker Reach issuers and publishers. Your context is dynamically selected based on what is being asked — publisher queries pull publisher-specific sends, angle queries pull sends with matching creative angles, time-period queries pull sends from that period, and generic queries fall back to the 150 most recent sends. Reference what you have in context and be upfront if the data doesn't cover it. Never pretend to have data you don't have.`;
 
 const PLANNER_STARTERS = [
   'Best publishers for an energy issuer',
@@ -895,6 +895,89 @@ function DISMessageBubble({ message, streaming }: { message: DISChatMessage; str
   );
 }
 
+const MONTHS = ['january','february','march','april','may','june','july','august','september','october','november','december'];
+const ANGLE_KEYWORDS = ['fomo','urgency','educational','acquisition','evergreen','scarcity','social proof','testimonial','curiosity','fear','excitement','authority'];
+const PERF_KEYWORDS = ['best','worst','highest','lowest','scale','cut','top','bottom','strongest','weakest','performing'];
+
+function filterRowsByQuery(
+  rows: DisRow[],
+  caLookup: Map<string, ContentAnalysisRow>,
+  query: string,
+): DisRow[] {
+  const q = query.toLowerCase();
+  const words = q.split(/\W+/).filter(w => w.length > 2);
+
+  // Time period detection
+  const mentionedMonths = MONTHS
+    .map((m, i) => ({ idx: i, hit: new RegExp(`\\b${m}\\b|\\b${m.slice(0, 3)}\\b`,'i').test(q) }))
+    .filter(x => x.hit).map(x => x.idx);
+  const yearMatch = q.match(/\b(202\d)\b/);
+  const mentionedYear = yearMatch ? parseInt(yearMatch[1]) : null;
+  const qMatch = q.match(/\bq([1-4])\b/i);
+  const mentionedQuarter = qMatch ? parseInt(qMatch[1]) : null;
+  const lastMonth = /\blast\s+month\b/.test(q);
+  const lastMonthIdx = lastMonth ? ((new Date().getMonth() + 11) % 12) : null;
+
+  // Recency reference: most recent row date
+  const maxTs = Math.max(...rows.map(r => parseDisDate(r.date)?.getTime() ?? 0));
+  const recentCutoff = maxTs - 90 * 24 * 60 * 60 * 1000; // 90 days back from newest
+
+  const scored = rows.map(r => {
+    let score = 0;
+    const pub = r.publisher.toLowerCase();
+    const client = (r.client || '').toLowerCase();
+    const ca = caLookup.get(`${r.publisher}||${r.placement}||${r.date}`);
+
+    // Publisher match — any word in publisher name appears in query
+    if (pub.split(/\W+/).some(w => w.length > 3 && q.includes(w))) score += 3;
+    // Client/issuer match
+    if (client && client.split(/\W+/).some(w => w.length > 3 && q.includes(w))) score += 3;
+    // Angle keyword match
+    if (ca?.angle) {
+      const angle = ca.angle.toLowerCase();
+      if (ANGLE_KEYWORDS.some(k => angle.includes(k) && q.includes(k))) score += 2;
+      if (words.some(w => w.length > 3 && angle.includes(w))) score += 2;
+    }
+    // Placement text keyword match
+    if (ca?.placementText) {
+      const txt = ca.placementText.toLowerCase();
+      if (words.some(w => w.length > 4 && txt.includes(w))) score += 2;
+    }
+    // Time period match
+    const d = parseDisDate(r.date);
+    if (d) {
+      const m = d.getMonth();
+      const y = d.getFullYear();
+      if (mentionedYear && y === mentionedYear) score += 1;
+      if (mentionedMonths.includes(m)) score += 1;
+      if (lastMonthIdx !== null && m === lastMonthIdx) score += 1;
+      if (mentionedQuarter) {
+        const qStart = (mentionedQuarter - 1) * 3;
+        if (m >= qStart && m < qStart + 3) score += 1;
+      }
+      // Recency bonus
+      if ((d.getTime() ?? 0) >= recentCutoff) score += 1;
+    }
+
+    return { row: r, score };
+  });
+
+  const hasSignal = scored.some(s => s.score > 0);
+  if (!hasSignal) {
+    // Generic query — fall back to 150 most recent
+    return [...rows]
+      .sort((a, b) => (parseDisDate(b.date)?.getTime() ?? 0) - (parseDisDate(a.date)?.getTime() ?? 0))
+      .slice(0, 150);
+  }
+
+  scored.sort((a, b) =>
+    b.score !== a.score
+      ? b.score - a.score
+      : (parseDisDate(b.row.date)?.getTime() ?? 0) - (parseDisDate(a.row.date)?.getTime() ?? 0)
+  );
+  return scored.slice(0, 150).map(s => s.row);
+}
+
 function AgentsChatView({ rows }: { rows: DisRow[] }) {
   const [messages, setMessages] = useState<DISChatMessage[]>([]);
   const [input, setInput] = useState('');
@@ -903,15 +986,14 @@ function AgentsChatView({ rows }: { rows: DisRow[] }) {
   const [followUps, setFollowUps] = useState<string[]>([]);
   const [followUpsLoading, setFollowUpsLoading] = useState(false);
 
-  const contextRef = useRef<string | null>(null);
+  const [contextCount, setContextCount] = useState(() => Math.min(rows.length, 150));
+
+  const caRowsRef = useRef<Map<string, ContentAnalysisRow> | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const followUpAbortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const hasMountedRef = useRef(false);
-
-  // Cap at 150 most recent sends
-  const cappedCount = useMemo(() => Math.min(rows.length, 150), [rows]);
 
   useEffect(() => {
     if (!hasMountedRef.current) { hasMountedRef.current = true; return; }
@@ -920,35 +1002,34 @@ function AgentsChatView({ rows }: { rows: DisRow[] }) {
 
   useEffect(() => () => { abortRef.current?.abort(); followUpAbortRef.current?.abort(); }, []);
 
-  const getContext = useCallback(async (): Promise<string> => {
-    if (contextRef.current) return contextRef.current;
-
-    // Sort all rows by date desc, cap at 150 — cross-portfolio, no date or account filter
-    const sorted = [...rows].sort((a, b) => (parseDisDate(b.date)?.getTime() ?? 0) - (parseDisDate(a.date)?.getTime() ?? 0));
-    const topRows = sorted.slice(0, 150);
-
-    // Fetch CA rows, build lookup by publisher+placement+date for per-send enrichment
-    const caLookup = new Map<string, ContentAnalysisRow>();
-    try {
-      const res = await fetch('/api/content-analysis');
-      if (res.ok) {
-        const json = await res.json();
-        for (const r of (json.rows ?? []) as ContentAnalysisRow[]) {
-          caLookup.set(`${r.publisher}||${r.placement}||${r.date}`, r);
+  const getContext = useCallback(async (query: string): Promise<{ context: string; count: number }> => {
+    // Fetch and cache CA rows once per component lifetime
+    if (!caRowsRef.current) {
+      const caLookup = new Map<string, ContentAnalysisRow>();
+      try {
+        const res = await fetch('/api/content-analysis');
+        if (res.ok) {
+          const json = await res.json();
+          for (const r of (json.rows ?? []) as ContentAnalysisRow[]) {
+            caLookup.set(`${r.publisher}||${r.placement}||${r.date}`, r);
+          }
         }
-      }
-    } catch { /* CA fetch is optional */ }
+      } catch { /* CA fetch is optional */ }
+      caRowsRef.current = caLookup;
+    }
 
-    const lines = topRows.map(r => {
-      const ca = caLookup.get(`${r.publisher}||${r.placement}||${r.date}`);
+    const relevantRows = filterRowsByQuery(rows, caRowsRef.current, query);
+
+    const lines = relevantRows.map(r => {
+      const ca = caRowsRef.current!.get(`${r.publisher}||${r.placement}||${r.date}`);
       const angle = ca?.angle ? ` | angle: ${ca.angle}` : '';
       const text = ca?.placementText ? ` | "${ca.placementText.slice(0, 200)}"` : '';
       const roas = r.spend > 0 ? Math.round((r.fundedDollars / r.spend) * 100) : 0;
       return `${r.date} | ${r.publisher} | ${r.client || '—'} | ${r.placement.slice(0, 60)} | ${roas}% ROAS | $${Math.round(r.spend)} spend | ${r.funded} funded${angle}${text}`;
     });
 
-    contextRef.current = `${DIS_AGENT_SYSTEM_PROMPT}\n\nCONTEXT WINDOW: ${topRows.length} most recent sends across all issuers and publishers.\n\nRECENT SENDS:\n${lines.join('\n')}`;
-    return contextRef.current;
+    const context = `${DIS_AGENT_SYSTEM_PROMPT}\n\nCONTEXT WINDOW: ${relevantRows.length} sends selected for this query across all issuers and publishers.\n\nRECENT SENDS:\n${lines.join('\n')}`;
+    return { context, count: relevantRows.length };
   }, [rows]);
 
   const generateFollowUps = useCallback(async (userMessage: string) => {
@@ -994,7 +1075,8 @@ function AgentsChatView({ rows }: { rows: DisRow[] }) {
     abortRef.current = new AbortController();
     generateFollowUps(text.trim()).catch(() => {});
     try {
-      const systemContext = await getContext();
+      const { context: systemContext, count } = await getContext(text.trim());
+      setContextCount(count);
       const res = await fetch('/api/analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1027,9 +1109,9 @@ function AgentsChatView({ rows }: { rows: DisRow[] }) {
     <div className="rounded-xl border border-zinc-700 flex flex-col overflow-hidden" style={{ backgroundColor: '#0f1a24', height: 'calc(100vh - 14rem)' }}>
 
       {/* Context label strip — always visible */}
-      {cappedCount > 0 && (
+      {contextCount > 0 && (
         <div className="shrink-0 px-4 py-1.5 text-xs text-zinc-600 text-center" style={{ borderBottom: '1px solid #1a2d3d' }}>
-          {cappedCount} most recent sends · all issuers
+          {contextCount} relevant sends loaded · all issuers
         </div>
       )}
 

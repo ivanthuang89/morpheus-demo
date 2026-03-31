@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { SheetRow } from '@/lib/sheets';
 import { Line } from 'react-chartjs-2';
 import {
@@ -30,6 +30,12 @@ interface PacingTabProps {
 
 function fmt2(n: number): string {
   return `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function fmtCompact(n: number): string {
+  if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1000) return `$${(n / 1000).toFixed(1)}k`;
+  return `$${n.toFixed(0)}`;
 }
 
 function fmtInt(n: number): string {
@@ -408,22 +414,6 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('');
   const [selectedChannel, setSelectedChannel] = useState<ChannelEntry | null>(null);
 
-  // Scroll sync refs for mirrored top scrollbar
-  const topScrollRef   = useRef<HTMLDivElement>(null);
-  const cardsWrapperRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const wrapper = cardsWrapperRef.current;
-    const top     = topScrollRef.current;
-    if (!wrapper || !top) return;
-    let syncing = false;
-    const onWrapper = () => { if (!syncing) { syncing = true; top.scrollLeft = wrapper.scrollLeft; syncing = false; } };
-    const onTop     = () => { if (!syncing) { syncing = true; wrapper.scrollLeft = top.scrollLeft; syncing = false; } };
-    wrapper.addEventListener('scroll', onWrapper);
-    top.addEventListener('scroll', onTop);
-    return () => { wrapper.removeEventListener('scroll', onWrapper); top.removeEventListener('scroll', onTop); };
-  }, [data]);
-
   useEffect(() => {
     const cacheKey = accountId ?? '';
     const cached = sheetsCacheMap.get(cacheKey);
@@ -618,114 +608,46 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
             </div>
           </div>
 
-          {/* Mirrored top scrollbar */}
-          <div
-            ref={topScrollRef}
-            className="overflow-x-auto overflow-y-hidden border-b border-zinc-800"
-            style={{ height: '10px' }}
-          >
-            <div style={{ minWidth: '560px', height: '1px' }} />
-          </div>
+          {/* Compact 3-col channel grid */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
+            {filteredChannels.map(ch => {
+              const type = getChannelType(ch.name);
+              const isSimple = type === 'comms' || type === 'referral';
+              const roasColor = ch.roas >= 150 ? '#2ec99a' : ch.roas >= 100 ? '#f59e0b' : '#ef4444';
+              const isCut = !isSimple && ch.roas < 50 && ch.spend > 0;
+              const cardBorder = isCut ? '#3d1a1a' : '#1a2d3d';
 
-          {/* Scrollable cards container */}
-          <div ref={cardsWrapperRef} className="overflow-x-auto w-full">
-            <div style={{ minWidth: '560px' }} className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-              {filteredChannels.map(ch => {
-                const isPro = /prospecting/i.test(ch.name);
-                const isRtg = /retargeting/i.test(ch.name);
-                const rec = getChannelRec(ch);
-                const type = getChannelType(ch.name);
-                const isSimple = type === 'comms' || type === 'referral';
-
-                return (
-                  <div
-                    key={ch.name}
-                    className="bg-zinc-900 border border-zinc-700 rounded-xl p-3 transition-colors hover:bg-zinc-800/70 cursor-pointer"
-                    onClick={() => setSelectedChannel(ch)}
-                  >
-                    {/* Card header */}
-                    <div className="flex items-start justify-between mb-2">
-                      <div>
-                        <p className="text-sm font-semibold text-white leading-tight flex items-center gap-1.5">
-                          {ch.name}
-                          <span className="text-zinc-500 text-xs">→</span>
-                        </p>
-                        {(isPro || isRtg) && (
-                          <span className="inline-block mt-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-zinc-700 text-zinc-400 uppercase tracking-wide">
-                            {isPro ? 'PRO' : 'RTG'}
-                          </span>
-                        )}
-                      </div>
-                      <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1 ${rec.badge}`}>
-                        <span className={`w-1.5 h-1.5 rounded-full ${rec.dot}`} />
-                        {rec.label}
-                      </span>
-                    </div>
-
-                    {isSimple ? (
-                      /* Comms / Referral — simplified: Funded $ + Investors only */
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <div>
-                          <p className="text-[10px] uppercase tracking-wide mb-0.5" style={{ color: '#8EACC8' }}>Funded $</p>
-                          <p className="text-xs font-semibold text-white">{fmt2(ch.fundedDollars)}</p>
-                        </div>
-                        <div>
-                          <p className="text-[10px] uppercase tracking-wide mb-0.5" style={{ color: '#8EACC8' }}>Funded Investors</p>
-                          <p className="text-xs font-semibold text-white">{fmtInt(ch.funded)}</p>
-                        </div>
-                      </div>
-                    ) : (
-                      /* Paid / Other — full metrics */
-                      <>
-                        <div className="grid grid-cols-2 gap-1.5">
-                          {/* Spend */}
-                          <div>
-                            <p className="text-[10px] uppercase tracking-wide mb-0.5" style={{ color: '#8EACC8' }}>Spend</p>
-                            <p className="text-xs font-semibold text-white">{fmt2(ch.spend)}</p>
-                          </div>
-
-                          {/* Funded ROAS */}
-                          <div>
-                            <p className="text-[10px] uppercase tracking-wide mb-0.5" style={{ color: '#8EACC8' }}>Funded ROAS</p>
-                            <p className="text-xs font-semibold" style={{ color: ch.roas >= 150 ? '#22C55E' : ch.roas < 50 ? '#EF4444' : '#F59E0B' }}>
-                              {fmtPct(ch.roas)}
-                            </p>
-                          </div>
-
-                          {/* Funded $ */}
-                          <div>
-                            <p className="text-[10px] uppercase tracking-wide mb-0.5" style={{ color: '#8EACC8' }}>Funded $</p>
-                            <p className="text-xs font-semibold text-white">{fmt2(ch.fundedDollars)}</p>
-                          </div>
-
-                          {/* Cost per Funded */}
-                          <div>
-                            <p className="text-[10px] uppercase tracking-wide mb-0.5" style={{ color: '#8EACC8' }}>Cost per Funded</p>
-                            <p className="text-xs font-semibold text-white">{ch.cpFunded > 0 ? fmt2(ch.cpFunded) : '—'}</p>
-                          </div>
-                        </div>
-
-                        {/* Pixel metrics — show for any channel with non-zero Funded $ (Pixel) data */}
-                        {ch.pixelFundedDollars > 0 && (
-                          <div className="mt-1.5 pt-1.5 border-t border-zinc-800 grid grid-cols-2 gap-1.5">
-                            <div>
-                              <p className="text-[10px] uppercase tracking-wide mb-0.5" style={{ color: '#8EACC8' }}>Funded $ (Pixel)</p>
-                              <p className="text-xs font-semibold text-white">{fmt2(ch.pixelFundedDollars)}</p>
-                            </div>
-                            <div>
-                              <p className="text-[10px] uppercase tracking-wide mb-0.5" style={{ color: '#8EACC8' }}>ROAS (Pixel)</p>
-                              <p className="text-xs font-semibold" style={{ color: ch.pixelRoas > 200 ? '#22C55E' : ch.pixelRoas < 50 ? '#EF4444' : '#F59E0B' }}>
-                                {fmtPct(ch.pixelRoas)}
-                              </p>
-                            </div>
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+              return (
+                <div
+                  key={ch.name}
+                  onClick={() => setSelectedChannel(ch)}
+                  style={{
+                    background: '#0f1a24',
+                    border: `1px solid ${cardBorder}`,
+                    borderRadius: '10px',
+                    padding: '12px',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {/* Line 1: channel name */}
+                  <p style={{ fontSize: '11px', color: '#8899aa', marginBottom: '4px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {ch.name}
+                  </p>
+                  {/* Line 2: ROAS (or Funded $ for simple channels) */}
+                  {isSimple ? (
+                    <p style={{ fontSize: '18px', fontWeight: 700, color: '#8899aa', lineHeight: 1.2, marginBottom: '4px' }}>—</p>
+                  ) : (
+                    <p style={{ fontSize: '18px', fontWeight: 700, color: roasColor, lineHeight: 1.2, marginBottom: '4px' }}>
+                      {ch.spend > 0 ? fmtPct(ch.roas) : '—'}
+                    </p>
+                  )}
+                  {/* Line 3: spend */}
+                  <p style={{ fontSize: '12px', color: '#cbd5e1' }}>
+                    {isSimple ? fmtCompact(ch.fundedDollars) : fmtCompact(ch.spend)}
+                  </p>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

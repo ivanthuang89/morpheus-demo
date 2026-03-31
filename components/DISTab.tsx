@@ -558,6 +558,10 @@ function ContentRepoView({ caStats }: { caStats: { placements: number; publisher
   const [keyword, setKeyword] = useState('');
   const [page, setPage] = useState(1);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [repoDateFilter, setRepoDateFilter] = useState<'all' | '2024' | '2025' | '2026' | 'custom'>('all');
+  const [repoCustomStart, setRepoCustomStart] = useState('');
+  const [repoCustomEnd, setRepoCustomEnd] = useState('');
+  const [repoSortOrder, setRepoSortOrder] = useState<'newest' | 'oldest'>('newest');
 
   useEffect(() => {
     fetch('/api/content-analysis')
@@ -571,9 +575,29 @@ function ContentRepoView({ caStats }: { caStats: { placements: number; publisher
 
   const isFiltering = pubFilter || issuerFilter || keyword.trim();
 
+  const dateFilteredRows = useMemo(() => {
+    if (repoDateFilter === 'all') return allRows;
+    if (repoDateFilter === 'custom') {
+      const start = repoCustomStart ? parseDisDate(repoCustomStart) : null;
+      const end = repoCustomEnd ? parseDisDate(repoCustomEnd) : null;
+      return allRows.filter(r => {
+        const d = parseDisDate(r.date);
+        if (!d) return false;
+        if (start && d < start) return false;
+        if (end && d > end) return false;
+        return true;
+      });
+    }
+    const year = parseInt(repoDateFilter);
+    return allRows.filter(r => {
+      const d = parseDisDate(r.date);
+      return d ? d.getFullYear() === year : false;
+    });
+  }, [allRows, repoDateFilter, repoCustomStart, repoCustomEnd]);
+
   const filtered = useMemo(() => {
     const q = keyword.trim().toLowerCase();
-    let out = allRows;
+    let out = dateFilteredRows;
     if (pubFilter) out = out.filter(r => r.publisher === pubFilter);
     if (issuerFilter) out = out.filter(r => r.issuer === issuerFilter);
     if (q) out = out.filter(r =>
@@ -581,13 +605,15 @@ function ContentRepoView({ caStats }: { caStats: { placements: number; publisher
       r.angle.toLowerCase().includes(q) ||
       r.issuer.toLowerCase().includes(q)
     );
-    if (isFiltering) return [...out].sort((a, b) => b.roas - a.roas);
-    // Default: 20 most recent
-    return [...out].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  }, [allRows, pubFilter, issuerFilter, keyword, isFiltering]);
+    return [...out].sort((a, b) => {
+      const aTime = parseDisDate(a.date)?.getTime() ?? 0;
+      const bTime = parseDisDate(b.date)?.getTime() ?? 0;
+      return repoSortOrder === 'newest' ? bTime - aTime : aTime - bTime;
+    });
+  }, [dateFilteredRows, pubFilter, issuerFilter, keyword, repoSortOrder]);
 
   // Reset page on filter change
-  useEffect(() => { setPage(1); }, [pubFilter, issuerFilter, keyword]);
+  useEffect(() => { setPage(1); }, [pubFilter, issuerFilter, keyword, repoDateFilter, repoCustomStart, repoCustomEnd, repoSortOrder]);
 
   const shown = filtered.slice(0, page * REPO_PAGE);
 
@@ -616,6 +642,45 @@ function ContentRepoView({ caStats }: { caStats: { placements: number; publisher
 
       {/* Filters — sticky below nav */}
       <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-5 py-4 sticky top-14 z-20 shadow-[0_4px_16px_rgba(0,0,0,0.5)]">
+        {/* Date filter chips + sort toggle */}
+        <div className="flex gap-2 flex-wrap items-center mb-3">
+          {(['all', '2024', '2025', '2026', 'custom'] as const).map(f => (
+            <button
+              key={f}
+              onClick={() => setRepoDateFilter(f)}
+              className={`text-xs px-2.5 py-1 rounded-md transition-colors font-medium ${
+                repoDateFilter === f
+                  ? 'bg-amber-600 text-white'
+                  : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200 border border-zinc-700'
+              }`}
+            >
+              {f === 'all' ? 'All Time' : f === 'custom' ? 'Custom' : f}
+            </button>
+          ))}
+          {repoDateFilter === 'custom' && (
+            <>
+              <input
+                type="date"
+                value={repoCustomStart}
+                onChange={e => setRepoCustomStart(e.target.value)}
+                className="bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1 text-xs text-zinc-200 focus:outline-none focus:border-amber-500 [color-scheme:dark]"
+              />
+              <span className="text-zinc-600 text-xs">to</span>
+              <input
+                type="date"
+                value={repoCustomEnd}
+                onChange={e => setRepoCustomEnd(e.target.value)}
+                className="bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1 text-xs text-zinc-200 focus:outline-none focus:border-amber-500 [color-scheme:dark]"
+              />
+            </>
+          )}
+          <button
+            onClick={() => setRepoSortOrder(s => s === 'newest' ? 'oldest' : 'newest')}
+            className="ml-auto text-xs px-2.5 py-1 rounded-md bg-zinc-800 border border-zinc-700 text-zinc-400 hover:text-zinc-200 transition-colors font-medium"
+          >
+            {repoSortOrder === 'newest' ? 'Newest First' : 'Oldest First'}
+          </button>
+        </div>
         <div className="flex items-center justify-between gap-2 mb-3">
           <span className="text-xs text-zinc-600">
             Showing {Math.min(shown.length, filtered.length).toLocaleString()} of {filtered.length.toLocaleString()} placements

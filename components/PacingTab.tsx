@@ -135,10 +135,8 @@ function getChannelRec(ch: ChannelEntry) {
   return { label: 'Monitor', color: 'border-amber-900/60', badge: 'bg-amber-950 text-amber-400', dot: 'bg-amber-400' };
 }
 
-// Module-level cache so tab switches don't re-fetch (per account)
+// Module-level cache — persists for the browser session, never expires
 const sheetsCacheMap = new Map<string, { daily: SheetRow[]; forecast: SheetRow[] }>();
-const sheetsCacheTimeMap = new Map<string, number>();
-const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
 type TypeFilter   = '' | 'paid' | 'comms' | 'referral' | 'partnerships';
 type StatusFilter = '' | 'Scale' | 'Monitor' | 'Cut';
@@ -427,8 +425,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
   useEffect(() => {
     const cacheKey = accountId ?? '';
     const cached = sheetsCacheMap.get(cacheKey);
-    const cachedTime = sheetsCacheTimeMap.get(cacheKey) ?? 0;
-    if (cached && Date.now() - cachedTime < CACHE_TTL) {
+    if (cached) {
       setData(cached);
       setLoading(false);
       return;
@@ -438,7 +435,6 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
       .then(r => r.json())
       .then(d => {
         sheetsCacheMap.set(cacheKey, d);
-        sheetsCacheTimeMap.set(cacheKey, Date.now());
         setData(d);
         setLoading(false);
       })

@@ -250,6 +250,21 @@ function AccountCard({ card, onClick }: { card: AccountCardState; onClick: () =>
   );
 }
 
+// ── Module-level sheet cache — persists across mounts within the same browser session ──
+
+const overviewSheetCache = new Map<string, { daily: SheetRow[]; forecast: SheetRow[] }>();
+
+function getCachedOrFetch(accountId: string): Promise<{ daily: SheetRow[]; forecast: SheetRow[] }> {
+  const cached = overviewSheetCache.get(accountId);
+  if (cached) return Promise.resolve(cached);
+  return fetch(`/api/sheets?accountId=${encodeURIComponent(accountId)}`)
+    .then(r => r.ok ? r.json() : Promise.reject(new Error('fetch failed')))
+    .then((data: { daily: SheetRow[]; forecast: SheetRow[] }) => {
+      overviewSheetCache.set(accountId, data);
+      return data;
+    });
+}
+
 // ── Main component ────────────────────────────────────────────────────────────
 
 export default function OverviewTab({ accounts, dateRange, customStart = '', customEnd = '', onNavigateToAccount }: OverviewTabProps) {
@@ -265,8 +280,7 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
     setCards(sorted.map(account => ({ account, status: 'loading', actualSpend: 0, targetSpend: 0, actualFunded: 0, targetFunded: 0, actualRoas: 0, actualFundedCount: 0 })));
 
     Promise.all(sorted.map(account =>
-      fetch(`/api/sheets?accountId=${account.id}`)
-        .then(r => r.ok ? r.json() : Promise.reject(new Error('fetch failed')))
+      getCachedOrFetch(account.id)
         .then((data: { daily: SheetRow[]; forecast: SheetRow[] }) => ({
           id: account.id,
           status: 'loaded' as const,

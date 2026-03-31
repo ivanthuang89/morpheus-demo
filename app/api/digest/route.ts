@@ -98,6 +98,15 @@ interface AngleStat {
   avgRoas: number;
 }
 
+interface AngleIntelItem {
+  angle: string;
+  sends: number;
+  totalSpend: number;
+  avgRoas: number;
+  topHeadlines: { placement: string; publisher: string; roas: number }[];
+  bottomHeadlines: { placement: string; publisher: string; roas: number }[];
+}
+
 interface IssuerDigest {
   issuer: string;
   sends: number;
@@ -185,6 +194,39 @@ function buildIssuerDigest(
     .sort((a, b) => b.avgRoas - a.avgRoas);
 
   return { issuer, sends: dis.length, spend: totalSpend, fundedDollars: totalFundedDollars, funded: totalFunded, roas, topPlacements, publishers, angles };
+}
+
+// ── Angle intelligence aggregation ───────────────────────────────────────────
+
+function buildAngleIntel(caRows: ContentAnalysisRow[], disRows: DisRow[]): AngleIntelItem[] {
+  // Build spend lookup from DIS rows keyed by publisher+placement
+  const spendLookup = new Map<string, number>();
+  for (const r of disRows) {
+    if (!r.publisher || !r.placement) continue;
+    const key = `${r.publisher}||${r.placement}`;
+    spendLookup.set(key, (spendLookup.get(key) ?? 0) + r.spend);
+  }
+
+  const byAngle = new Map<string, ContentAnalysisRow[]>();
+  for (const r of caRows) {
+    if (!r.angle) continue;
+    if (!byAngle.has(r.angle)) byAngle.set(r.angle, []);
+    byAngle.get(r.angle)!.push(r);
+  }
+
+  return Array.from(byAngle.entries()).map(([angle, rows]) => {
+    const roasRows = rows.filter(r => r.roas > 0);
+    const avgRoas = roasRows.length > 0 ? roasRows.reduce((s, r) => s + r.roas, 0) / roasRows.length : 0;
+    const totalSpend = rows.reduce((s, r) => s + (spendLookup.get(`${r.publisher}||${r.placement}`) ?? 0), 0);
+    const sortedDesc = [...roasRows].sort((a, b) => b.roas - a.roas);
+    const topHeadlines = sortedDesc.slice(0, 3).map(r => ({ placement: r.placement, publisher: r.publisher, roas: r.roas }));
+    const bottomHeadlines = roasRows
+      .filter(r => r.roas < 100)
+      .sort((a, b) => a.roas - b.roas)
+      .slice(0, 2)
+      .map(r => ({ placement: r.placement, publisher: r.publisher, roas: r.roas }));
+    return { angle, sends: rows.length, totalSpend, avgRoas, topHeadlines, bottomHeadlines };
+  }).sort((a, b) => b.avgRoas - a.avgRoas);
 }
 
 // ── Anthropic AI enrichment ───────────────────────────────────────────────────
@@ -322,7 +364,14 @@ Your writing style:
 - You dissect creative angles into their components: what the hook is doing, what psychological trigger it activates, why the audience responded or didn't.
 - You give publisher-specific audience intelligence: 1440 readers are analytical investors who need valuation logic. Flyover readers need story, national relevance, and emotional momentum before they accept numbers. Morning Brew needs editorial-native framing. These are not interchangeable.
 - You flag funnel behavior patterns: high Start% with low Funded% means curiosity without conviction. High TOFU with low Funded means engaged but not ready to act. Call these out explicitly.
-- Your recommendations are specific creative briefs, not general advice. "Test proof-first storytelling" is bad. "Brief the next Morning Brew send with a unit economics hook — lead with '18-month payback' in the first sentence, not the market size" is good.`,
+- Your recommendations are specific creative briefs, not general advice. "Test proof-first storytelling" is bad. "Brief the next Morning Brew send with a unit economics hook — lead with '18-month payback' in the first sentence, not the market size" is good.
+
+EPISTEMIC STANDARDS — CRITICAL:
+- Only explain WHY something worked if there are 3+ sends with that angle showing consistent ROAS above 100%. With fewer sends, report the number only and say "insufficient sends to draw conclusions on causation."
+- If ROAS variance is high across sends with the same angle, do not claim the angle works. Flag it as inconsistent and note the variance explicitly.
+- Never manufacture a psychological explanation to fill space. If the data does not clearly support a pattern, say so directly.
+- Distinguish between correlation and causation. Say "correlated with" not "drove" unless there are multiple consistent data points.
+- It is more valuable to say we don't have enough data yet than to invent a narrative that sounds convincing but isn't supported.`,
     messages: [{ role: 'user', content: userContent }],
   });
 
@@ -344,7 +393,7 @@ function roasColor(r: number): string {
   return r >= 150 ? '#16a34a' : r >= 100 ? '#d97706' : '#dc2626';
 }
 
-function buildHTML(issuers: IssuerDigest[], dateLabel: string, generatedDate: string, narratives: Narratives | null): string {
+function buildHTML(issuers: IssuerDigest[], dateLabel: string, generatedDate: string, narratives: Narratives | null, angleIntel: AngleIntelItem[]): string {
   const totalSpend = issuers.reduce((s, i) => s + i.spend, 0);
   const totalFundedDollars = issuers.reduce((s, i) => s + i.fundedDollars, 0);
   const totalFunded = issuers.reduce((s, i) => s + i.funded, 0);
@@ -597,6 +646,19 @@ function buildHTML(issuers: IssuerDigest[], dateLabel: string, generatedDate: st
   .rec-item { display: flex; gap: 10px; align-items: flex-start; background: #f4f7f9; border-radius: 4px; padding: 8px 10px; font-size: 10.5px; }
   .rec-num { font-weight: 700; color: #2d8fa5; min-width: 14px; }
 
+  /* ── Angle Intel page ───────────────────────────────────────── */
+  .angle-intel-block { margin-bottom: 16px; border: 1px solid #c8d8e4; border-radius: 6px; overflow: hidden; }
+  .angle-intel-header { display: flex; align-items: center; justify-content: space-between; background: #f4f7f9; padding: 10px 14px; border-bottom: 1px solid #c8d8e4; }
+  .angle-intel-name { font-size: 12px; font-weight: 600; color: #1e3a4f; }
+  .angle-intel-stats { display: flex; align-items: center; gap: 10px; }
+  .angle-intel-meta { font-size: 10px; color: #5a7a8a; }
+  .angle-intel-headlines { padding: 8px 14px; }
+  .angle-intel-section-label { font-size: 8.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: #2d8fa5; margin-bottom: 5px; }
+  .angle-intel-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; border-bottom: 1px solid #eef2f5; }
+  .angle-intel-row:last-child { border-bottom: none; }
+  .angle-intel-placement { flex: 1; font-size: 10px; color: #1a1a2e; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .angle-intel-pub { font-size: 9px; color: #5a7a8a; white-space: nowrap; }
+
   /* ── Print button (screen only) ──────────────────────────────── */
   .print-btn-bar { position: sticky; top: 0; z-index: 100; background: #1e3a4f; padding: 10px 20px; display: flex; align-items: center; justify-content: space-between; }
   @media print { .print-btn-bar { display: none; } }
@@ -657,6 +719,45 @@ function buildHTML(issuers: IssuerDigest[], dateLabel: string, generatedDate: st
     <p class="narrative">${esc(narratives.week_in_review)}</p>
   </div>` : ''}
 </div>
+
+<!-- Angle & Headline Intelligence -->
+${angleIntel.length > 0 ? `
+<div class="page page-break">
+  <div class="section-header">
+    <h2>Angle &amp; Headline Intelligence</h2>
+    <p class="sub">Cross-portfolio · ${esc(dateLabel)}</p>
+  </div>
+  ${angleIntel.map(item => `
+  <div class="angle-intel-block">
+    <div class="angle-intel-header">
+      <div class="angle-intel-name">${esc(item.angle)}</div>
+      <div class="angle-intel-stats">
+        <span style="color:${roasColor(item.avgRoas)};font-weight:700;font-size:14px">${fmtRoas(item.avgRoas)}</span>
+        <span class="angle-intel-meta">${item.sends} send${item.sends !== 1 ? 's' : ''}${item.totalSpend > 0 ? ` · ${fmtCurrency(item.totalSpend)}` : ''}</span>
+      </div>
+    </div>
+    ${item.topHeadlines.length > 0 ? `
+    <div class="angle-intel-headlines">
+      <div class="angle-intel-section-label">Top Headlines</div>
+      ${item.topHeadlines.map(h => `
+      <div class="angle-intel-row">
+        <span class="angle-intel-placement">${esc(h.placement)}</span>
+        <span class="angle-intel-pub">${esc(h.publisher)}</span>
+        <span style="color:${roasColor(h.roas)};font-weight:700;font-size:10px;white-space:nowrap">${fmtRoas(h.roas)}</span>
+      </div>`).join('')}
+    </div>` : ''}
+    ${item.bottomHeadlines.length > 0 ? `
+    <div class="angle-intel-headlines" style="margin-top:4px">
+      <div class="angle-intel-section-label" style="color:#b91c1c">Underperforming</div>
+      ${item.bottomHeadlines.map(h => `
+      <div class="angle-intel-row">
+        <span class="angle-intel-placement">${esc(h.placement)}</span>
+        <span class="angle-intel-pub">${esc(h.publisher)}</span>
+        <span style="color:${roasColor(h.roas)};font-weight:700;font-size:10px;white-space:nowrap">${fmtRoas(h.roas)}</span>
+      </div>`).join('')}
+    </div>` : ''}
+  </div>`).join('')}
+</div>` : ''}
 
 <!-- Per-issuer pages -->
 ${issuerPages}
@@ -728,8 +829,9 @@ export async function GET(req: NextRequest) {
       digests = baseDigests.map(d => ({ ...d, aiInsight: '', aiRecommendations: [] }));
     }
 
+    const angleIntel = buildAngleIntel(caRows, disRows);
     const generatedDate = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-    const html = buildHTML(digests, dateLabel, generatedDate, narratives);
+    const html = buildHTML(digests, dateLabel, generatedDate, narratives, angleIntel);
 
     return new Response(html, {
       headers: {

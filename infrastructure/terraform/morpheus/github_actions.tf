@@ -27,7 +27,9 @@ resource "aws_iam_role" "github_actions" {
         Condition = {
           StringEquals = {
             "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-            "token.actions.githubusercontent.com:sub" = "repo:${var.github_repo}:ref:refs/heads/main"
+          }
+          StringLike = {
+            "token.actions.githubusercontent.com:sub" = "repo:${var.github_repo}:*"
           }
         }
       }
@@ -117,6 +119,15 @@ resource "aws_iam_role_policy" "github_actions" {
           "kms:DescribeKey"
         ]
         Resource = aws_kms_key.morpheus.arn
+      },
+      # Secrets Manager: write-only (for set-secret workflow)
+      {
+        Sid    = "SecretsManagerWrite"
+        Effect = "Allow"
+        Action = [
+          "secretsmanager:PutSecretValue"
+        ]
+        Resource = "arn:aws:secretsmanager:ca-central-1:818598532718:secret:morpheus_*"
       }
     ]
   })

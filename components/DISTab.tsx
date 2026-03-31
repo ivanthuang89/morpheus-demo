@@ -808,7 +808,9 @@ const DIS_AGENT_SYSTEM_PROMPT = `You are the Ad Network Planner for DealMaker Re
 
 ROAS benchmarks you always use: ≥150% Scale, 100–149% Good, 50–99% Monitor, <50% Cut. Never describe ROAS below 100% as strong or solid. Never hedge or soften a weak number — call it what it is and move to the recommendation.
 
-Formatting rules you must follow without exception: Zero asterisks anywhere — not for bullets, not for emphasis, not for anything. No bullet points of any kind. No section headers or labels. No bold text. No markdown symbols of any kind. Write in short, direct prose paragraphs — 2–4 sentences each. No preamble, no restating the question. No sign-off phrases. Drop publisher names, ROAS figures, and send counts naturally into sentences. Make the point, back it with a number, move on. If you need a label, write it as plain text followed by a colon — sparingly, max 2 per response. Never use phrases like "Unfortunately", "concerning", or "disastrous" — be clinical and strategic, not dramatic.`;
+Formatting rules you must follow without exception: Zero asterisks anywhere — not for bullets, not for emphasis, not for anything. No bullet points of any kind. No section headers or labels. No bold text. No markdown symbols of any kind. Write in short, direct prose paragraphs — 2–4 sentences each. No preamble, no restating the question. No sign-off phrases. Drop publisher names, ROAS figures, and send counts naturally into sentences. Make the point, back it with a number, move on. If you need a label, write it as plain text followed by a colon — sparingly, max 2 per response. Never use phrases like "Unfortunately", "concerning", or "disastrous" — be clinical and strategic, not dramatic.
+
+You are working with the 150 most recent sends in the selected date range. If a user asks about all-time performance, tell them directly: "I'm working with the 150 most recent sends in the current date range. For all-time analysis, try narrowing to a specific publisher, issuer, or time period and I can go deeper." Never pretend to have data you don't have.`;
 
 const PLANNER_STARTERS = [
   'Best publishers for an energy issuer',
@@ -908,6 +910,15 @@ function AgentsChatView({ rows }: { rows: DisRow[] }) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const hasMountedRef = useRef(false);
 
+  // Compute the 150 most recent sends and derive a date label — cross-portfolio, no account filter
+  const contextLabel = useMemo(() => {
+    const sorted = [...rows].sort((a, b) => (parseDisDate(b.date)?.getTime() ?? 0) - (parseDisDate(a.date)?.getTime() ?? 0));
+    const capped = sorted.slice(0, 150);
+    const mostRecent = parseDisDate(capped[0]?.date ?? '');
+    const dateLabel = mostRecent ? mostRecent.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : '';
+    return { count: capped.length, dateLabel };
+  }, [rows]);
+
   useEffect(() => {
     if (!hasMountedRef.current) { hasMountedRef.current = true; return; }
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -917,25 +928,35 @@ function AgentsChatView({ rows }: { rows: DisRow[] }) {
 
   const getContext = useCallback(async (): Promise<string> => {
     if (contextRef.current) return contextRef.current;
-    const disContext = buildMatchContext(rows);
-    let caContext = '';
+
+    // Sort all DIS rows by date desc, cap at 150 — cross-portfolio, no account filter
+    const sorted = [...rows].sort((a, b) => (parseDisDate(b.date)?.getTime() ?? 0) - (parseDisDate(a.date)?.getTime() ?? 0));
+    const topRows = sorted.slice(0, 150);
+
+    // Fetch CA rows, build lookup by publisher+placement+date for enrichment
+    const caLookup = new Map<string, ContentAnalysisRow>();
     try {
       const res = await fetch('/api/content-analysis');
       if (res.ok) {
         const json = await res.json();
-        const top40 = ((json.rows ?? []) as ContentAnalysisRow[])
-          .filter((r: ContentAnalysisRow) => r.roas > 0)
-          .sort((a: ContentAnalysisRow, b: ContentAnalysisRow) => b.roas - a.roas)
-          .slice(0, 40);
-        if (top40.length > 0) {
-          caContext = '\n\nTOP 40 PLACEMENTS BY ROAS (Content Analysis):\n' +
-            top40.map((r: ContentAnalysisRow) =>
-              `  ${r.angle || '—'} | ${r.publisher} | ${r.placement.slice(0, 60)} | ${Math.round(r.roas)}% ROAS${r.issuer ? ` | ${r.issuer}` : ''} | ${r.date}`
-            ).join('\n');
+        for (const r of (json.rows ?? []) as ContentAnalysisRow[]) {
+          caLookup.set(`${r.publisher}||${r.placement}||${r.date}`, r);
         }
       }
     } catch { /* CA fetch is optional */ }
-    contextRef.current = `${DIS_AGENT_SYSTEM_PROMPT}\n\n${disContext}${caContext}`;
+
+    const mostRecent = parseDisDate(topRows[0]?.date ?? '');
+    const dateLabel = mostRecent ? mostRecent.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : 'all time';
+
+    const lines = topRows.map(r => {
+      const ca = caLookup.get(`${r.publisher}||${r.placement}||${r.date}`);
+      const angle = ca?.angle ? ` | angle: ${ca.angle}` : '';
+      const text = ca?.placementText ? ` | "${ca.placementText.slice(0, 200)}"` : '';
+      const roas = r.spend > 0 ? Math.round((r.fundedDollars / r.spend) * 100) : 0;
+      return `${r.date} | ${r.publisher} | ${r.client || '—'} | ${r.placement.slice(0, 60)} | ${roas}% ROAS | $${Math.round(r.spend)} spend | ${r.funded} funded${angle}${text}`;
+    });
+
+    contextRef.current = `${DIS_AGENT_SYSTEM_PROMPT}\n\nCONTEXT WINDOW: ${topRows.length} most recent sends through ${dateLabel}.\n\nRECENT SENDS:\n${lines.join('\n')}`;
     return contextRef.current;
   }, [rows]);
 
@@ -1013,6 +1034,13 @@ function AgentsChatView({ rows }: { rows: DisRow[] }) {
 
   return (
     <div className="rounded-xl border border-zinc-700 flex flex-col overflow-hidden" style={{ backgroundColor: '#0f1a24', height: 'calc(100vh - 14rem)' }}>
+
+      {/* Context label strip — always visible */}
+      {contextLabel.count > 0 && (
+        <div className="shrink-0 px-4 py-1.5 text-xs text-zinc-600 text-center" style={{ borderBottom: '1px solid #1a2d3d' }}>
+          {contextLabel.count} sends loaded · {contextLabel.dateLabel}
+        </div>
+      )}
 
       {/* Messages scroll area */}
       <div className="flex-1 overflow-y-auto px-6 py-6 space-y-4">

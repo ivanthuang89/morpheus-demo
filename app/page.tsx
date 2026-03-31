@@ -216,7 +216,7 @@ export default function Home() {
   };
 
   // ── Global date range state ────────────────────────────────────────────────
-  const [dateRange, setDateRange] = useState<string>('mtd');
+  const [dateRange, setDateRange] = useState<string>('last_7d');
   const [customStart, setCustomStart] = useState<string>('');
   const [customEnd, setCustomEnd] = useState<string>('');
   const [fetchKey, setFetchKey] = useState(0);

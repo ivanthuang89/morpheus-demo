@@ -558,7 +558,7 @@ function ContentRepoView({ caStats }: { caStats: { placements: number; publisher
   const [keyword, setKeyword] = useState('');
   const [page, setPage] = useState(1);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [repoDateFilter, setRepoDateFilter] = useState<'all' | '2024' | '2025' | '2026' | 'custom'>('all');
+  const [repoDateFilter, setRepoDateFilter] = useState<'all' | '2025' | '2026' | 'custom'>('all');
   const [repoCustomStart, setRepoCustomStart] = useState('');
   const [repoCustomEnd, setRepoCustomEnd] = useState('');
   const [repoSortOrder, setRepoSortOrder] = useState<'newest' | 'oldest'>('newest');
@@ -644,7 +644,7 @@ function ContentRepoView({ caStats }: { caStats: { placements: number; publisher
       <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-5 py-4 sticky top-14 z-20 shadow-[0_4px_16px_rgba(0,0,0,0.5)]">
         {/* Date filter chips + sort toggle */}
         <div className="flex gap-2 flex-wrap items-center mb-3">
-          {(['all', '2024', '2025', '2026', 'custom'] as const).map(f => (
+          {(['all', '2025', '2026', 'custom'] as const).map(f => (
             <button
               key={f}
               onClick={() => setRepoDateFilter(f)}

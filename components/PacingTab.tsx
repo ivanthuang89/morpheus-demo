@@ -1,6 +1,17 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { SheetRow } from '@/lib/sheets';
+import { Line } from 'react-chartjs-2';
+import {
+  Chart as ChartJS,
+  CategoryScale,
+  LinearScale,
+  PointElement,
+  LineElement,
+  Tooltip,
+  Legend,
+} from 'chart.js';
+ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Tooltip, Legend);
 
 interface PacingData {
   daily: SheetRow[];
@@ -50,12 +61,14 @@ function pctDelta(actual: number, target: number): number {
   return ((actual - target) / target) * 100;
 }
 
+function parsePacingDate(s: string): Date | null {
+  const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2})$/);
+  return m ? new Date(2000 + parseInt(m[3]), parseInt(m[1]) - 1, parseInt(m[2])) : null;
+}
+
 function filterByDateRange(rows: SheetRow[], range: string, start: string, end: string): SheetRow[] {
   const today = new Date(); today.setHours(23, 59, 59, 999);
-  const parseD = (s: string) => {
-    const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2})$/);
-    return m ? new Date(2000 + parseInt(m[3]), parseInt(m[1]) - 1, parseInt(m[2])) : null;
-  };
+  const parseD = parsePacingDate;
   if (range === 'custom' && start && end) {
     const s = new Date(start + 'T00:00:00');
     const e = new Date(end + 'T23:59:59');
@@ -143,12 +156,166 @@ const STATUS_CHIPS: { label: string; value: StatusFilter }[] = [
   { label: 'Cut',     value: 'Cut' },
 ];
 
+// ── Channel sub-page helpers ───────────────────────────────────────────────────
+
+interface KpiMetric { label: string; value: string; color?: string; }
+
+function getChannelMetrics(ch: ChannelEntry): KpiMetric[] {
+  const isSimple = ['comms', 'referral'].includes(getChannelType(ch.name));
+  if (isSimple) {
+    return [
+      { label: 'Funded $', value: fmt2(ch.fundedDollars) },
+      { label: 'Funded Investors', value: fmtInt(ch.funded) },
+    ];
+  }
+  const metrics: KpiMetric[] = [
+    { label: 'Spend', value: fmt2(ch.spend) },
+    { label: 'Funded ROAS', value: fmtPct(ch.roas), color: ch.roas >= 150 ? '#22C55E' : ch.roas < 50 ? '#EF4444' : '#F59E0B' },
+    { label: 'Funded $', value: fmt2(ch.fundedDollars) },
+    { label: 'Cost per Funded', value: ch.cpFunded > 0 ? fmt2(ch.cpFunded) : '—' },
+  ];
+  if (ch.pixelFundedDollars > 0) {
+    metrics.push(
+      { label: 'Funded $ (Pixel)', value: fmt2(ch.pixelFundedDollars) },
+      { label: 'ROAS (Pixel)', value: fmtPct(ch.pixelRoas), color: ch.pixelRoas > 200 ? '#22C55E' : ch.pixelRoas < 50 ? '#EF4444' : '#F59E0B' },
+    );
+  }
+  return metrics;
+}
+
+function getMondayKey(d: Date): string {
+  const day = d.getDay();
+  const diff = day === 0 ? -6 : 1 - day;
+  const mon = new Date(d);
+  mon.setDate(d.getDate() + diff);
+  return mon.toISOString().slice(0, 10);
+}
+
+function isWeeklyRange(dateRange: string, customStart: string, customEnd: string): boolean {
+  if (dateRange === 'last_7d' || dateRange === 'last_14d' || dateRange === 'last_30d' || dateRange === 'mtd') return false;
+  if (dateRange === 'custom' && customStart && customEnd) {
+    return new Date(customEnd + 'T00:00:00').getTime() - new Date(customStart + 'T00:00:00').getTime() > 30 * 86400000;
+  }
+  return false;
+}
+
+function ChannelTrendChart({ channelName, daily, dateRange, customStart, customEnd, rangeLabel }: {
+  channelName: string; daily: SheetRow[];
+  dateRange: string; customStart: string; customEnd: string; rangeLabel: string;
+}) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
+
+  const points = useMemo(() => {
+    const filtered = filterByDateRange(daily, dateRange, customStart, customEnd);
+    const weekly = isWeeklyRange(dateRange, customStart, customEnd);
+    const map = new Map<string, { spend: number; fundedDollars: number }>();
+    for (const row of filtered) {
+      const d = parsePacingDate(row.date);
+      if (!d) continue;
+      const ch = row.channels[channelName];
+      if (!ch) continue;
+      const key = weekly ? getMondayKey(d) : d.toISOString().slice(0, 10);
+      if (!map.has(key)) map.set(key, { spend: 0, fundedDollars: 0 });
+      const e = map.get(key)!;
+      e.spend += ch.spend;
+      e.fundedDollars += ch.fundedDollars;
+    }
+    return Array.from(map.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, d]) => ({
+        label: new Date(key + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+        spend: d.spend,
+        roas: d.spend > 0 ? (d.fundedDollars / d.spend) * 100 : 0,
+      }));
+  }, [channelName, daily, dateRange, customStart, customEnd]);
+
+  if (!mounted || points.length < 2) return null;
+
+  const axisColor = '#8899aa';
+  const gridColor = '#ffffff15';
+  const chartData = {
+    labels: points.map(p => p.label),
+    datasets: [
+      { label: 'Funded ROAS %', data: points.map(p => parseFloat(p.roas.toFixed(1))), borderColor: '#2d8fa5', backgroundColor: '#2d8fa5', pointBackgroundColor: '#2d8fa5', tension: 0.3, yAxisID: 'yRoas' },
+      { label: 'Spend $', data: points.map(p => Math.round(p.spend)), borderColor: '#f59e0b', backgroundColor: '#f59e0b', pointBackgroundColor: '#f59e0b', tension: 0.3, yAxisID: 'ySpend' },
+    ],
+  };
+  const options = {
+    responsive: true, maintainAspectRatio: false,
+    plugins: {
+      legend: { position: 'top' as const, labels: { color: axisColor, boxWidth: 12, font: { size: 11 } } },
+      tooltip: { mode: 'index' as const, intersect: false },
+    },
+    scales: {
+      x: { ticks: { color: axisColor, font: { size: 10 } }, grid: { color: gridColor }, border: { color: gridColor } },
+      yRoas: { type: 'linear' as const, position: 'left' as const, ticks: { color: '#2d8fa5', font: { size: 10 }, callback: (v: unknown) => `${v}%` }, grid: { color: gridColor }, border: { color: gridColor } },
+      ySpend: { type: 'linear' as const, position: 'right' as const, ticks: { color: '#f59e0b', font: { size: 10 }, callback: (v: unknown) => `$${Number(v).toLocaleString('en-US', { notation: 'compact' })}` }, grid: { drawOnChartArea: false }, border: { color: gridColor } },
+    },
+  };
+  return (
+    <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-4">
+      <div className="mb-3">
+        <h4 className="text-sm font-semibold text-white">Performance Trends</h4>
+        <p className="text-xs text-zinc-500">{rangeLabel}</p>
+      </div>
+      <div style={{ height: '220px' }}><Line data={chartData} options={options} /></div>
+    </div>
+  );
+}
+
+function ChannelSubPage({ channel, daily, dateRange, customStart, customEnd, rangeLabel, onBack }: {
+  channel: ChannelEntry; daily: SheetRow[];
+  dateRange: string; customStart: string; customEnd: string; rangeLabel: string;
+  onBack: () => void;
+}) {
+  const rec = getChannelRec(channel);
+  const metrics = getChannelMetrics(channel);
+  const colClass = metrics.length === 2 ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4';
+  return (
+    <div className="space-y-6">
+      <div>
+        <button
+          onClick={onBack}
+          style={{ color: '#2d8fa5', fontWeight: 500, fontSize: '13px', cursor: 'pointer', border: '1px solid #2d8fa5', borderRadius: '6px', padding: '4px 10px', background: 'rgba(45,143,165,0.1)', transition: 'background 150ms' }}
+          onMouseEnter={e => (e.currentTarget.style.background = 'rgba(45,143,165,0.2)')}
+          onMouseLeave={e => (e.currentTarget.style.background = 'rgba(45,143,165,0.1)')}
+        >‹ Back to Pacing</button>
+        <h2 className="text-lg font-semibold text-white mt-3 flex items-center gap-2">
+          {channel.name}
+          <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1 ${rec.badge}`}>
+            <span className={`w-1.5 h-1.5 rounded-full ${rec.dot}`} />
+            {rec.label}
+          </span>
+        </h2>
+      </div>
+      <div className={`grid gap-4 ${colClass}`}>
+        {metrics.map(m => (
+          <div key={m.label} className="bg-zinc-800 border border-zinc-700 rounded-xl p-5">
+            <p className="text-xs font-medium uppercase tracking-wide mb-3" style={{ color: '#8EACC8' }}>{m.label}</p>
+            <p className="text-2xl font-bold" style={{ color: m.color ?? 'white' }}>{m.value}</p>
+          </div>
+        ))}
+      </div>
+      <ChannelTrendChart
+        channelName={channel.name}
+        daily={daily}
+        dateRange={dateRange}
+        customStart={customStart}
+        customEnd={customEnd}
+        rangeLabel={rangeLabel}
+      />
+    </div>
+  );
+}
+
 export default function PacingTab({ dateRange = 'last_30d', customStart = '', customEnd = '', accountId = '', accountName = '', onNavigateToPartnerships }: PacingTabProps) {
   const [data, setData] = useState<PacingData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [typeFilter,   setTypeFilter]   = useState<TypeFilter>('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('');
+  const [selectedChannel, setSelectedChannel] = useState<ChannelEntry | null>(null);
 
   // Scroll sync refs for mirrored top scrollbar
   const topScrollRef   = useRef<HTMLDivElement>(null);
@@ -266,6 +433,20 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
   });
 
 
+  if (selectedChannel) {
+    return (
+      <ChannelSubPage
+        channel={selectedChannel}
+        daily={data.daily ?? []}
+        dateRange={dateRange}
+        customStart={customStart}
+        customEnd={customEnd}
+        rangeLabel={rangeLabel}
+        onBack={() => setSelectedChannel(null)}
+      />
+    );
+  }
+
   return (
     <div className="space-y-6">
 
@@ -356,22 +537,18 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                 const type = getChannelType(ch.name);
                 const isSimple = type === 'comms' || type === 'referral';
 
-                const isPartnerships = type === 'partnerships';
-                const cardClickable = isPartnerships && !!onNavigateToPartnerships;
                 return (
                   <div
                     key={ch.name}
-                    className={`bg-zinc-900 border border-zinc-700 rounded-xl p-3 transition-colors ${cardClickable ? 'hover:bg-zinc-800/70 cursor-pointer' : ''}`}
-                    onClick={cardClickable ? onNavigateToPartnerships : undefined}
+                    className="bg-zinc-900 border border-zinc-700 rounded-xl p-3 transition-colors hover:bg-zinc-800/70 cursor-pointer"
+                    onClick={() => setSelectedChannel(ch)}
                   >
                     {/* Card header */}
                     <div className="flex items-start justify-between mb-2">
                       <div>
                         <p className="text-sm font-semibold text-white leading-tight flex items-center gap-1.5">
                           {ch.name}
-                          {cardClickable && (
-                            <span className="text-zinc-500 text-xs">→</span>
-                          )}
+                          <span className="text-zinc-500 text-xs">→</span>
                         </p>
                         {(isPro || isRtg) && (
                           <span className="inline-block mt-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-zinc-700 text-zinc-400 uppercase tracking-wide">

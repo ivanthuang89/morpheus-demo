@@ -3,6 +3,17 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { PartnershipRow } from '@/lib/sheets';
 import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
+import { Line } from 'react-chartjs-2';
+import {
+  Chart as ChartJS,
+  CategoryScale,
+  LinearScale,
+  PointElement,
+  LineElement,
+  Tooltip,
+  Legend,
+} from 'chart.js';
+ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Tooltip, Legend);
 
 interface PartnershipsTabProps {
   dateRange?: string;
@@ -95,6 +106,89 @@ function SkeletonCard() {
 const insightsCache: Record<string, string> = {};
 
 const DEFAULT_COL_WIDTHS: Record<string, number> = { date: 96, publisher: 144, placement: 144, headline: 192, spend: 96, funded: 96, roas: 80 };
+
+function ptIsWeekly(dateRange: string, customStart: string, customEnd: string): boolean {
+  if (dateRange === 'ytd') return true;
+  if (dateRange === 'custom' && customStart && customEnd)
+    return new Date(customEnd + 'T00:00:00').getTime() - new Date(customStart + 'T00:00:00').getTime() > 30 * 86400000;
+  return false;
+}
+
+function ptGetMondayKey(d: Date): string {
+  const day = d.getDay();
+  const diff = day === 0 ? -6 : 1 - day;
+  const mon = new Date(d);
+  mon.setDate(d.getDate() + diff);
+  return mon.toISOString().slice(0, 10);
+}
+
+function PartnershipsTrendChart({ rows, dateRange, customStart, customEnd, rangeLabel }: {
+  rows: PartnershipRow[];
+  dateRange: string;
+  customStart: string;
+  customEnd: string;
+  rangeLabel: string;
+}) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
+
+  const points = useMemo(() => {
+    const weekly = ptIsWeekly(dateRange, customStart, customEnd);
+    const map = new Map<string, { spend: number; fundedDollars: number }>();
+    for (const r of rows) {
+      const parts = r.date.split('/');
+      if (parts.length < 2) continue;
+      const yr = parts.length === 3 ? (parseInt(parts[2]) > 100 ? parseInt(parts[2]) : 2000 + parseInt(parts[2])) : 2026;
+      const d = new Date(yr, parseInt(parts[0]) - 1, parseInt(parts[1]));
+      if (isNaN(d.getTime())) continue;
+      const key = weekly ? ptGetMondayKey(d) : d.toISOString().slice(0, 10);
+      if (!map.has(key)) map.set(key, { spend: 0, fundedDollars: 0 });
+      const e = map.get(key)!;
+      e.spend += r.spend;
+      e.fundedDollars += r.fundedDollars;
+    }
+    return Array.from(map.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, d]) => ({
+        label: new Date(key + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+        spend: d.spend,
+        roas: d.spend > 0 ? (d.fundedDollars / d.spend) * 100 : 0,
+      }));
+  }, [rows, dateRange]);
+
+  if (!mounted || points.length < 2) return null;
+
+  const axisColor = '#8899aa';
+  const gridColor = '#ffffff15';
+  const chartData = {
+    labels: points.map(p => p.label),
+    datasets: [
+      { label: 'Funded ROAS %', data: points.map(p => parseFloat(p.roas.toFixed(1))), borderColor: '#2d8fa5', backgroundColor: '#2d8fa5', pointBackgroundColor: '#2d8fa5', tension: 0.3, yAxisID: 'yRoas' },
+      { label: 'Spend $', data: points.map(p => Math.round(p.spend)), borderColor: '#f59e0b', backgroundColor: '#f59e0b', pointBackgroundColor: '#f59e0b', tension: 0.3, yAxisID: 'ySpend' },
+    ],
+  };
+  const options = {
+    responsive: true, maintainAspectRatio: false,
+    plugins: {
+      legend: { position: 'top' as const, labels: { color: axisColor, boxWidth: 12, font: { size: 11 } } },
+      tooltip: { mode: 'index' as const, intersect: false },
+    },
+    scales: {
+      x: { ticks: { color: axisColor, font: { size: 10 } }, grid: { color: gridColor }, border: { color: gridColor } },
+      yRoas: { type: 'linear' as const, position: 'left' as const, ticks: { color: '#2d8fa5', font: { size: 10 }, callback: (v: unknown) => `${v}%` }, grid: { color: gridColor }, border: { color: gridColor } },
+      ySpend: { type: 'linear' as const, position: 'right' as const, ticks: { color: '#f59e0b', font: { size: 10 }, callback: (v: unknown) => `$${Number(v).toLocaleString('en-US', { notation: 'compact' })}` }, grid: { drawOnChartArea: false }, border: { color: gridColor } },
+    },
+  };
+  return (
+    <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-4">
+      <div className="mb-3">
+        <h4 className="text-sm font-semibold text-white">Performance Trends</h4>
+        <p className="text-xs text-zinc-500">{rangeLabel}</p>
+      </div>
+      <div style={{ height: '220px' }}><Line data={chartData} options={options} /></div>
+    </div>
+  );
+}
 
 export default function PartnershipsTab({ dateRange = 'last_30d', customStart = '', customEnd = '', accountId = '', onOpenPublisherInDIS }: PartnershipsTabProps) {
   const [allRows, setAllRows]   = useState<PartnershipRow[]>([]);
@@ -604,6 +698,27 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
           </div>
         ))}
       </div>
+
+      {/* Performance Trends chart */}
+      {filtered.length >= 2 && (() => {
+        const today = new Date();
+        const mtdLabel = `${today.getMonth() + 1}/1 — ${today.getMonth() + 1}/${today.getDate()}`;
+        const rangeLabel = dateRange === 'last_7d' ? 'Last 7 Days'
+          : dateRange === 'last_14d' ? 'Last 14 Days'
+          : dateRange === 'mtd' ? `MTD (${mtdLabel})`
+          : dateRange === 'ytd' ? `YTD ${today.getFullYear()}`
+          : dateRange === 'custom' && customStart && customEnd ? `${customStart} — ${customEnd}`
+          : 'Last 30 Days';
+        return (
+          <PartnershipsTrendChart
+            rows={filtered}
+            dateRange={dateRange}
+            customStart={customStart ?? ''}
+            customEnd={customEnd ?? ''}
+            rangeLabel={rangeLabel}
+          />
+        );
+      })()}
 
       {/* Publisher Trends — sortable table, filtered to current period */}
       {sortedTrends.length > 0 && (

@@ -189,6 +189,46 @@ function getChannelMetrics(ch: ChannelEntry): KpiMetric[] {
   return metrics;
 }
 
+function ChannelSparkline({ channelName, daily, dateRange, customStart, customEnd }: {
+  channelName: string; daily: SheetRow[];
+  dateRange: string; customStart: string; customEnd: string;
+}) {
+  const pts = useMemo(() => {
+    const filtered = filterByDateRange(daily, dateRange, customStart, customEnd)
+      .sort((a, b) => (parsePacingDate(a.date)?.getTime() ?? 0) - (parsePacingDate(b.date)?.getTime() ?? 0));
+    const vals: number[] = [];
+    for (const row of filtered) {
+      const ch = row.channels[channelName];
+      if (!ch || ch.spend <= 0) continue;
+      vals.push((ch.fundedDollars / ch.spend) * 100);
+    }
+    return vals;
+  }, [channelName, daily, dateRange, customStart, customEnd]);
+
+  if (pts.length < 2) return <span style={{ color: '#8899aa', fontSize: '11px' }}>—</span>;
+
+  const W = 48, H = 20;
+  const min = Math.min(...pts);
+  const max = Math.max(...pts);
+  const range = max - min || 1;
+  const xs = pts.map((_, i) => (i / (pts.length - 1)) * W);
+  const ys = pts.map(v => H - ((v - min) / range) * (H - 4) - 2);
+  const polyline = xs.map((x, i) => `${x.toFixed(1)},${ys[i].toFixed(1)}`).join(' ');
+
+  // Trend: compare first-half avg vs second-half avg
+  const half = Math.floor(pts.length / 2);
+  const firstAvg = pts.slice(0, half).reduce((s, v) => s + v, 0) / half;
+  const lastAvg  = pts.slice(-half).reduce((s, v) => s + v, 0) / half;
+  const diff = lastAvg - firstAvg;
+  const color = diff > 5 ? '#2d8fa5' : diff < -5 ? '#ef4444' : '#f59e0b';
+
+  return (
+    <svg width={W} height={H} style={{ display: 'block' }}>
+      <polyline points={polyline} fill="none" stroke={color} strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 function getMondayKey(d: Date): string {
   const day = d.getDay();
   const diff = day === 0 ? -6 : 1 - day;
@@ -608,46 +648,64 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
             </div>
           </div>
 
-          {/* Compact 3-col channel grid */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
-            {filteredChannels.map(ch => {
-              const type = getChannelType(ch.name);
-              const isSimple = type === 'comms' || type === 'referral';
-              const roasColor = ch.roas >= 150 ? '#2ec99a' : ch.roas >= 100 ? '#f59e0b' : '#ef4444';
-              const isCut = !isSimple && ch.roas < 50 && ch.spend > 0;
-              const cardBorder = isCut ? '#3d1a1a' : '#1a2d3d';
-
-              return (
-                <div
-                  key={ch.name}
-                  onClick={() => setSelectedChannel(ch)}
-                  style={{
-                    background: '#0f1a24',
-                    border: `1px solid ${cardBorder}`,
-                    borderRadius: '10px',
-                    padding: '12px',
-                    cursor: 'pointer',
-                  }}
-                >
-                  {/* Line 1: channel name */}
-                  <p style={{ fontSize: '11px', color: '#8899aa', marginBottom: '4px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {ch.name}
-                  </p>
-                  {/* Line 2: ROAS (or Funded $ for simple channels) */}
-                  {isSimple ? (
-                    <p style={{ fontSize: '18px', fontWeight: 700, color: '#8899aa', lineHeight: 1.2, marginBottom: '4px' }}>—</p>
-                  ) : (
-                    <p style={{ fontSize: '18px', fontWeight: 700, color: roasColor, lineHeight: 1.2, marginBottom: '4px' }}>
-                      {ch.spend > 0 ? fmtPct(ch.roas) : '—'}
-                    </p>
-                  )}
-                  {/* Line 3: spend */}
-                  <p style={{ fontSize: '12px', color: '#cbd5e1' }}>
-                    {isSimple ? fmtCompact(ch.fundedDollars) : fmtCompact(ch.spend)}
-                  </p>
-                </div>
-              );
-            })}
+          {/* Channel table */}
+          <div style={{ background: '#0f1a24', border: '1px solid #1a2d3d', borderRadius: '10px', overflow: 'hidden' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <thead>
+                <tr>
+                  {['Channel', 'Spend', 'Funded $', 'ROAS', 'Trend'].map((col, i) => (
+                    <th key={col} style={{
+                      fontSize: '12px', fontWeight: 500, color: '#8899aa',
+                      padding: '10px 14px', textAlign: i === 0 ? 'left' : i === 4 ? 'center' : 'right',
+                      borderBottom: '1px solid #1a2d3d',
+                    }}>{col}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {filteredChannels.map((ch, idx) => {
+                  const type = getChannelType(ch.name);
+                  const isSimple = type === 'comms' || type === 'referral';
+                  const roasColor = ch.spend > 0
+                    ? (ch.roas >= 150 ? '#2ec99a' : ch.roas >= 100 ? '#f59e0b' : '#ef4444')
+                    : '#8899aa';
+                  const isLast = idx === filteredChannels.length - 1;
+                  return (
+                    <tr
+                      key={ch.name}
+                      onClick={() => setSelectedChannel(ch)}
+                      style={{ cursor: 'pointer', borderBottom: isLast ? 'none' : '1px solid #1a2d3d' }}
+                      onMouseEnter={e => (e.currentTarget.style.background = 'rgba(255,255,255,0.03)')}
+                      onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
+                    >
+                      <td style={{ padding: '10px 14px', fontSize: '12px', color: '#e2e8f0' }}>{ch.name}</td>
+                      <td style={{ padding: '10px 14px', fontSize: '12px', color: '#cbd5e1', textAlign: 'right' }}>
+                        {fmtCompact(ch.spend)}
+                      </td>
+                      <td style={{ padding: '10px 14px', fontSize: '12px', color: '#cbd5e1', textAlign: 'right' }}>
+                        {fmtCompact(isSimple ? ch.fundedDollars : ch.fundedDollars)}
+                      </td>
+                      <td style={{ padding: '10px 14px', fontSize: '12px', fontWeight: 600, color: roasColor, textAlign: 'right' }}>
+                        {isSimple || ch.spend === 0 ? '—' : fmtPct(ch.roas)}
+                      </td>
+                      <td style={{ padding: '10px 14px', textAlign: 'center' }}>
+                        {!isSimple && (
+                          <div style={{ display: 'flex', justifyContent: 'center' }}>
+                            <ChannelSparkline
+                              channelName={ch.name}
+                              daily={data.daily ?? []}
+                              dateRange={dateRange}
+                              customStart={customStart}
+                              customEnd={customEnd}
+                            />
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         </div>
       )}

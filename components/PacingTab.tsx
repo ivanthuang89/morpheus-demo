@@ -641,7 +641,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                   <div
                     key={ch.name}
                     className="bg-zinc-900 border border-zinc-700 rounded-xl p-3 transition-colors hover:bg-zinc-800/70 cursor-pointer"
-                    onClick={() => setSelectedChannel(ch)}
+                    onClick={() => type === 'partnerships' && onNavigateToPartnerships ? onNavigateToPartnerships() : setSelectedChannel(ch)}
                   >
                     {/* Card header */}
                     <div className="flex items-start justify-between mb-2">

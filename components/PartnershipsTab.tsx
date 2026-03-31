@@ -182,7 +182,7 @@ function PartnershipsTrendChart({ rows, dateRange, customStart, customEnd, range
   return (
     <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-4">
       <div className="mb-3">
-        <h4 className="text-sm font-semibold text-white">Performance Trends</h4>
+        <h4 className="text-sm font-semibold text-white">Partnership Performance</h4>
         <p className="text-xs text-zinc-500">{rangeLabel}</p>
       </div>
       <div style={{ height: '220px' }}><Line data={chartData} options={options} /></div>
@@ -684,22 +684,7 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
         </div>
       )}
 
-      {/* Summary cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        {[
-          { label: 'Total Spend',     value: fmtC(totalSpend) },
-          { label: 'Total Funded $',  value: fmtC(totalFunded) },
-          { label: 'Average ROAS',    value: fmtP(avgRoas) },
-          { label: 'Sends in Period', value: fmtN(filtered.length) },
-        ].map(card => (
-          <div key={card.label} className="bg-zinc-900 border border-zinc-700 rounded-xl p-5">
-            <div className="text-xs text-zinc-500 mb-2">{card.label}</div>
-            <div className="text-2xl font-semibold text-white">{card.value}</div>
-          </div>
-        ))}
-      </div>
-
-      {/* Performance Trends chart */}
+      {/* Partnership Performance chart */}
       {filtered.length >= 2 && (() => {
         const today = new Date();
         const mtdLabel = `${today.getMonth() + 1}/1 — ${today.getMonth() + 1}/${today.getDate()}`;
@@ -719,6 +704,21 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
           />
         );
       })()}
+
+      {/* Summary cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        {[
+          { label: 'Total Spend',     value: fmtC(totalSpend) },
+          { label: 'Total Funded $',  value: fmtC(totalFunded) },
+          { label: 'Average ROAS',    value: fmtP(avgRoas) },
+          { label: 'Sends in Period', value: fmtN(filtered.length) },
+        ].map(card => (
+          <div key={card.label} className="bg-zinc-900 border border-zinc-700 rounded-xl p-5">
+            <div className="text-xs text-zinc-500 mb-2">{card.label}</div>
+            <div className="text-2xl font-semibold text-white">{card.value}</div>
+          </div>
+        ))}
+      </div>
 
       {/* Publisher Trends — sortable table, filtered to current period */}
       {sortedTrends.length > 0 && (

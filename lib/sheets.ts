@@ -1,22 +1,4 @@
 import { google } from 'googleapis';
-import { Redis } from '@upstash/redis';
-
-// Redis is optional — only initialised when env vars are present.
-// If missing or broken, all Redis calls are skipped silently.
-let redis: Redis | null = null;
-try {
-  console.log('[Redis] Initializing with URL:', process.env.UPSTASH_REDIS_REST_URL ? 'SET' : 'MISSING', 'TOKEN:', process.env.UPSTASH_REDIS_REST_TOKEN ? 'SET' : 'MISSING');
-  if (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) {
-    redis = new Redis({
-      url: process.env.UPSTASH_REDIS_REST_URL,
-      token: process.env.UPSTASH_REDIS_REST_TOKEN,
-    });
-  }
-} catch {
-  // Redis unavailable — fall through to Google Sheets
-}
-
-const REDIS_TTL = 60 * 60; // 1 hour in seconds
 
 export interface SheetMetrics {
   spend: number;
@@ -507,27 +489,8 @@ export function buildAgeContext(age: AgeRow[]): string {
 }
 
 export async function fetchSheetsData(sheetId: string): Promise<{ daily: SheetRow[]; forecast: SheetRow[]; geo: GeoRow[]; age: AgeRow[] }> {
-  // Layer 1: in-memory cache (fastest, lives for process lifetime)
   const cached = caches.get(sheetId);
   if (cached && Date.now() - cached.ts < CACHE_TTL) return cached.data;
-
-  // Layer 2: Redis cache (persists across cold starts)
-  if (redis) {
-    try {
-      const redisKey = `sheets:${sheetId}`;
-      const redisCached = await redis.get<string>(redisKey);
-      if (redisCached) {
-        console.log(`[sheets] Redis cache HIT for sheetId="${sheetId}"`);
-        const data = typeof redisCached === 'string' ? JSON.parse(redisCached) : redisCached;
-        // Backfill in-memory cache so subsequent requests on this instance are instant
-        caches.set(sheetId, { data, ts: Date.now() });
-        return data;
-      }
-      console.log(`[sheets] Redis cache MISS for sheetId="${sheetId}" — fetching from Google Sheets`);
-    } catch (redisErr) {
-      console.warn(`[sheets] Redis read failed for sheetId="${sheetId}" — falling through to Google Sheets:`, redisErr);
-    }
-  }
 
   const credentials = {
     client_email: 'morpheus-sheets@morpheus-490203.iam.gserviceaccount.com',
@@ -582,15 +545,7 @@ export async function fetchSheetsData(sheetId: string): Promise<{ daily: SheetRo
   }
 
   const data = { daily, forecast, geo, age };
-  // Write to in-memory cache
   caches.set(sheetId, { data, ts: Date.now() });
-  // Write to Redis cache (fire-and-forget — never block the response)
-  if (redis) {
-    redis.set(`sheets:${sheetId}`, JSON.stringify(data), { ex: REDIS_TTL })
-      .then(() => console.log(`[sheets] Redis cache SET for sheetId="${sheetId}" (TTL=${REDIS_TTL}s)`))
-      .catch(err => console.warn(`[sheets] Redis write failed for sheetId="${sheetId}":`, err));
-  }
-  console.log(`[sheets] Fresh fetch complete for sheetId="${sheetId}" — daily=${daily.length} rows, forecast=${forecast.length} rows`);
   return data;
 }
 

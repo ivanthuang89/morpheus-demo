@@ -26,18 +26,4 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '1lIikkfRfZZ6RKtQznqqUsbcpwAzW58d7UbTpk-CR6bQ',
     keyDates: { period1: '', period2: '', period3: '', endDate: '2026-03-31' },
   },
-  {
-    id: 'act_756036956560992',
-    name: 'EnergyX',
-    sheetId: '1EDKQVtQBCUTbinsQ9eS6P5n_jnI3aimphjcAN-csTDo',
-    partnershipsSheetId: '1KZoXmq_jdgNL3zD42vkIrw10Dng4Y1aRpAySECPoSQI',
-    keyDates: { period1: '2026-04-16', period2: '', period3: '', endDate: '2026-06-04' },
-  },
-  {
-    id: 'act_393192675845828',
-    name: 'Frontieras',
-    sheetId: '1SH3jK22vq-bUyt8fgGkh4GsrVDqb5biIauazqhSx0Bc',
-    partnershipsSheetId: '1QFMMWOBLC72SNkXFFmHhS_NLmZgdCWtBJJDzUdndUKE',
-    keyDates: { period1: '2026-04-09', period2: '2026-06-18', period3: '', endDate: '2026-08-13' },
-  },
 ];

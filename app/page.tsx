@@ -32,6 +32,7 @@ const DIS_TABS: { id: DISView; label: string }[] = [
   { id: 'library',      label: 'Newsletter Library' },
   { id: 'matchmaker',   label: 'Dynamic Inventory System' },
   { id: 'content-repo', label: 'Content Repository' },
+  { id: 'agents',       label: 'Agents' },
 ];
 
 const DATE_OPTIONS = [

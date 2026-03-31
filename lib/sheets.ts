@@ -45,7 +45,7 @@ interface CacheEntry {
 }
 
 const caches = new Map<string, CacheEntry>();
-const CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours — once loaded, never re-fetch within same server instance
+const CACHE_TTL = 30 * 60 * 1000; // 30 minutes
 
 // Append year to M/D dates so agents never have to guess — "3/5" → "3/5/26"
 function normalizeDate(raw: string): string {
@@ -490,11 +490,7 @@ export function buildAgeContext(age: AgeRow[]): string {
 
 export async function fetchSheetsData(sheetId: string): Promise<{ daily: SheetRow[]; forecast: SheetRow[]; geo: GeoRow[]; age: AgeRow[] }> {
   const cached = caches.get(sheetId);
-  if (cached && Date.now() - cached.ts < CACHE_TTL) {
-    console.log('[sheets] cache HIT for sheetId:', sheetId);
-    return cached.data;
-  }
-  console.log('[sheets] cache MISS — fetching sheetId:', sheetId);
+  if (cached && Date.now() - cached.ts < CACHE_TTL) return cached.data;
 
   const credentials = {
     client_email: 'morpheus-sheets@morpheus-490203.iam.gserviceaccount.com',

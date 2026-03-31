@@ -5,6 +5,7 @@ import { Redis } from '@upstash/redis';
 // If missing or broken, all Redis calls are skipped silently.
 let redis: Redis | null = null;
 try {
+  console.log('[Redis] Initializing with URL:', process.env.UPSTASH_REDIS_REST_URL ? 'SET' : 'MISSING', 'TOKEN:', process.env.UPSTASH_REDIS_REST_TOKEN ? 'SET' : 'MISSING');
   if (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) {
     redis = new Redis({
       url: process.env.UPSTASH_REDIS_REST_URL,

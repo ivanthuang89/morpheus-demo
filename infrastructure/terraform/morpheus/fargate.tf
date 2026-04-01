@@ -136,6 +136,9 @@ resource "aws_ecs_task_definition" "morpheus" {
         { name = "NODE_ENV", value = "production" },
         { name = "HOSTNAME", value = "0.0.0.0" },
         { name = "NEXT_PUBLIC_APP_URL", value = "https://${var.app_subdomain}.${var.domain_name}" },
+        { name = "ACCOUNTS_SHEET_ID", value = "1xdJqLvDAAJGNF1pedWGmco9WsQf7zGdJsKrLJ7Ky-1Q" },
+        { name = "AGE_MATCH_SHEET_ID", value = "11SWzJU9_PqaZ2_r4XkrEBfWqNdAKqViQwtCLQU-uBfo" },
+        { name = "CONTENT_ANALYSIS_SHEET_ID", value = "1hrApvNnLcRGQ3QeewRg9uKtwc270Rv1w5Q1tk22IeEw" },
       ]
 
       secrets = [

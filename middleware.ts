@@ -1,25 +1,17 @@
-import { NextResponse } from 'next/server';
-import type { NextRequest } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server'
 
 export function middleware(request: NextRequest) {
-  const { pathname } = request.nextUrl;
-
-  // Allow login page and all API routes through
-  if (pathname.startsWith('/login') || pathname.startsWith('/api/')) {
-    return NextResponse.next();
+  const authCookie = request.cookies.get('morpheus-auth')
+  if (authCookie?.value === process.env.AUTH_SECRET) {
+    return NextResponse.next()
   }
-
-  const cookie = request.cookies.get('morpheus-auth');
-  const secret = process.env.AUTH_SECRET;
-
-  if (!secret || !cookie || cookie.value !== secret) {
-    const loginUrl = new URL('/login', request.url);
-    return NextResponse.redirect(loginUrl);
+  if (request.nextUrl.pathname.startsWith('/api') ||
+      request.nextUrl.pathname.startsWith('/login')) {
+    return NextResponse.next()
   }
-
-  return NextResponse.next();
+  return NextResponse.redirect(new URL('/login', request.url))
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'],
-};
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|logo.png).*)']
+}

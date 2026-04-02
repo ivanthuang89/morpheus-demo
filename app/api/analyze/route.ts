@@ -378,6 +378,8 @@ CREATIVE INTELLIGENCE STANDARD — applies only when the user is asking about cr
 - When something is overperforming, explain why it is likely working so the team can replicate it
 - Reference specific ad sets or creative versions by name when the data supports it
 
+Important limitation: you have access to ad set level data only, not individual ad or creative level data. When discussing creative performance, reference ad set names and themes — never reference specific creative version names, asset IDs, or individual ad names you cannot verify from the data provided. If asked about specific creatives, acknowledge that the data is at the ad set level and offer to analyze themes and performance at that level instead.
+
 For all other questions (pacing, budget, audience, channel allocation, general performance), respond as normal without applying this framework.`;
 
   return `${persona}

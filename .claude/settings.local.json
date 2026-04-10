@@ -28,7 +28,9 @@
       "WebFetch(domain:cdn.prod.website-files.com)",
       "Bash(cd ~/miso-tracker && sed -i '' 's/focus:border-blue-500/focus:border-cyan-400/g; s/focus:ring-blue-500/focus:ring-cyan-400/g' components/ThresholdSettings.tsx components/LoadData.tsx)",
       "Bash(cd ~/miso-tracker && sed -i '' \"s/border-blue-500 bg-blue-950\\\\/30/border-cyan-400 bg-cyan-950\\\\/30/g\" components/LoadData.tsx)",
-      "Bash(cd ~/miso-tracker && sed -i '' 's/focus:border-amber-500 focus:ring-1 focus:ring-amber-500/focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/g' components/ClientHub.tsx)"
+      "Bash(cd ~/miso-tracker && sed -i '' 's/focus:border-amber-500 focus:ring-1 focus:ring-amber-500/focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/g' components/ClientHub.tsx)",
+      "Bash(git add:*)",
+      "Bash(git push:*)"
     ]
   }
 }

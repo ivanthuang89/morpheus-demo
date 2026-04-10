@@ -331,6 +331,133 @@ function ChannelTrendChart({ channelName, daily, dateRange, customStart, customE
   );
 }
 
+type SortDir = 'asc' | 'desc';
+type SortCol = 'date' | 'spend' | 'funded' | 'fundedDollars' | 'pixelFundedDollars' | 'cpFunded' | 'roas' | 'pixelRoas';
+
+function ChannelDailyTable({ channelName, daily, dateRange, customStart, customEnd }: {
+  channelName: string; daily: SheetRow[];
+  dateRange: string; customStart: string; customEnd: string;
+}) {
+  const [sortCol, setSortCol] = useState<SortCol>('date');
+  const [sortDir, setSortDir] = useState<SortDir>('desc');
+
+  const rows = useMemo(() => {
+    const filtered = filterByDateRange(daily, dateRange, customStart, customEnd);
+    return filtered
+      .filter(row => {
+        const ch = row.channels[channelName];
+        return ch && (ch.spend > 0 || ch.funded > 0 || ch.fundedDollars > 0);
+      })
+      .map(row => {
+        const ch = row.channels[channelName];
+        const spend = ch.spend;
+        const funded = ch.funded;
+        const fundedDollars = ch.fundedDollars;
+        const pixelFundedDollars = ch.pixelFundedDollars ?? 0;
+        const cpFunded = funded > 0 ? spend / funded : 0;
+        const roas = spend > 0 ? (fundedDollars / spend) * 100 : 0;
+        const pixelRoas = spend > 0 && pixelFundedDollars > 0 ? (pixelFundedDollars / spend) * 100 : 0;
+        const dateObj = parsePacingDate(row.date);
+        return { date: row.date, dateObj, spend, funded, fundedDollars, pixelFundedDollars, cpFunded, roas, pixelRoas };
+      });
+  }, [channelName, daily, dateRange, customStart, customEnd]);
+
+  const hasPixel = useMemo(() => rows.some(r => r.pixelFundedDollars > 0), [rows]);
+
+  const sorted = useMemo(() => {
+    const dir = sortDir === 'desc' ? -1 : 1;
+    return [...rows].sort((a, b) => {
+      let av: number, bv: number;
+      if (sortCol === 'date') {
+        av = a.dateObj?.getTime() ?? 0;
+        bv = b.dateObj?.getTime() ?? 0;
+      } else {
+        av = a[sortCol] as number;
+        bv = b[sortCol] as number;
+      }
+      return (av - bv) * dir;
+    });
+  }, [rows, sortCol, sortDir]);
+
+  if (rows.length === 0) return null;
+
+  function handleSort(col: SortCol) {
+    if (col === sortCol) {
+      setSortDir(d => d === 'desc' ? 'asc' : 'desc');
+    } else {
+      setSortCol(col);
+      setSortDir('desc');
+    }
+  }
+
+  function arrow(col: SortCol) {
+    if (col !== sortCol) return <span style={{ color: '#4a6a7a', fontSize: '10px', marginLeft: '3px' }}>↕</span>;
+    return <span style={{ color: '#2d8fa5', fontSize: '10px', marginLeft: '3px' }}>{sortDir === 'desc' ? '↓' : '↑'}</span>;
+  }
+
+  const fmtD = (n: number) => '$' + Math.round(n).toLocaleString('en-US');
+  const fmtN = (n: number) => Math.round(n).toLocaleString('en-US');
+  const fmtR = (n: number) => n.toFixed(0) + '%';
+  const roasColor = (n: number) => n >= 150 ? '#2ec99a' : n >= 100 ? '#f59e0b' : '#ef4444';
+
+  const thStyle: React.CSSProperties = { fontSize: '11px', fontWeight: 500, color: '#8899aa', padding: '8px 12px', textAlign: 'right', cursor: 'pointer', whiteSpace: 'nowrap', userSelect: 'none' };
+  const thLeft: React.CSSProperties = { ...thStyle, textAlign: 'left' };
+  const tdStyle: React.CSSProperties = { fontSize: '12px', color: '#cbd5e1', padding: '8px 12px', textAlign: 'right', whiteSpace: 'nowrap' };
+  const tdLeft: React.CSSProperties = { ...tdStyle, textAlign: 'left' };
+
+  const cols: { key: SortCol; label: string }[] = [
+    { key: 'date',              label: 'Date' },
+    { key: 'spend',             label: 'Spend' },
+    { key: 'funded',            label: 'Funded' },
+    { key: 'fundedDollars',     label: 'Funded $' },
+    ...(hasPixel ? [{ key: 'pixelFundedDollars' as SortCol, label: 'Funded $ (Pixel)' }] : []),
+    { key: 'cpFunded',          label: 'Cost / Funded' },
+    { key: 'roas',              label: 'ROAS' },
+    ...(hasPixel ? [{ key: 'pixelRoas' as SortCol,          label: 'ROAS (Pixel)' }] : []),
+  ];
+
+  return (
+    <div style={{ background: '#0f1a24', border: '1px solid #1a2d3d', borderRadius: '10px', overflow: 'hidden' }}>
+      <div style={{ padding: '14px 16px 10px', borderBottom: '1px solid #1a2d3d' }}>
+        <h4 className="text-sm font-semibold text-white">Daily Breakdown</h4>
+      </div>
+      <div style={{ overflowX: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead>
+            <tr style={{ borderBottom: '1px solid #1a2d3d' }}>
+              {cols.map((col, i) => (
+                <th
+                  key={col.key}
+                  style={i === 0 ? thLeft : thStyle}
+                  onClick={() => handleSort(col.key)}
+                  onMouseEnter={e => (e.currentTarget.style.color = '#b0c4d8')}
+                  onMouseLeave={e => (e.currentTarget.style.color = '#8899aa')}
+                >
+                  {col.label}{arrow(col.key)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {sorted.map((row, idx) => (
+              <tr key={row.date + idx} style={{ borderBottom: '1px solid #1a2d3d', background: idx % 2 === 1 ? '#111f2d' : 'transparent' }}>
+                <td style={tdLeft}>{row.date}</td>
+                <td style={tdStyle}>{fmtD(row.spend)}</td>
+                <td style={tdStyle}>{fmtN(row.funded)}</td>
+                <td style={tdStyle}>{fmtD(row.fundedDollars)}</td>
+                {hasPixel && <td style={tdStyle}>{row.pixelFundedDollars > 0 ? fmtD(row.pixelFundedDollars) : '—'}</td>}
+                <td style={tdStyle}>{row.cpFunded > 0 ? fmtD(row.cpFunded) : '—'}</td>
+                <td style={{ ...tdStyle, fontWeight: 600, color: row.spend > 0 ? roasColor(row.roas) : '#8899aa' }}>{row.spend > 0 ? fmtR(row.roas) : '—'}</td>
+                {hasPixel && <td style={{ ...tdStyle, fontWeight: 600, color: row.pixelRoas > 0 ? roasColor(row.pixelRoas) : '#8899aa' }}>{row.pixelRoas > 0 ? fmtR(row.pixelRoas) : '—'}</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 function ChannelSubPage({ channel, daily, dateRange, customStart, customEnd, rangeLabel, onBack }: {
   channel: ChannelEntry; daily: SheetRow[];
   dateRange: string; customStart: string; customEnd: string; rangeLabel: string;
@@ -395,6 +522,13 @@ function ChannelSubPage({ channel, daily, dateRange, customStart, customEnd, ran
         customStart={customStart}
         customEnd={customEnd}
         rangeLabel={rangeLabel}
+      />
+      <ChannelDailyTable
+        channelName={channel.name}
+        daily={daily}
+        dateRange={dateRange}
+        customStart={customStart}
+        customEnd={customEnd}
       />
     </div>
   );

@@ -8,6 +8,7 @@ import type { AccountConfig, SheetRow } from '@/lib/sheets';
 interface AccountCardState {
   account: AccountConfig;
   status: 'loading' | 'loaded' | 'error';
+  errorMessage?: string;
   actualSpend: number;
   targetSpend: number;
   actualFunded: number;   // funded dollars
@@ -177,6 +178,9 @@ function AccountCard({ card, onClick }: { card: AccountCardState; onClick: () =>
       >
         <p className="text-sm font-semibold text-white mb-1">{account.name}</p>
         <p className="text-xs text-zinc-600">Data unavailable</p>
+        {card.errorMessage && (
+          <p className="text-[10px] text-red-400/70 mt-1 break-all leading-snug">{card.errorMessage}</p>
+        )}
       </div>
     );
   }
@@ -266,18 +270,29 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
 
     Promise.all(sorted.map(account =>
       fetch(`/api/sheets?accountId=${account.id}`)
-        .then(r => r.ok ? r.json() : Promise.reject(new Error('fetch failed')))
+        .then(async r => {
+          const json = await r.json();
+          if (!r.ok) {
+            const msg = [json?.error, json?.details].filter(Boolean).join(' — ');
+            throw new Error(msg || `HTTP ${r.status}`);
+          }
+          return json;
+        })
         .then((data: { daily: SheetRow[]; forecast: SheetRow[] }) => ({
           id: account.id,
           status: 'loaded' as const,
           ...computeCardMetrics(data, dateRange, customStart, customEnd),
         }))
-        .catch(() => ({ id: account.id, status: 'error' as const }))
+        .catch((err: unknown) => ({
+          id: account.id,
+          status: 'error' as const,
+          errorMessage: err instanceof Error ? err.message : String(err),
+        }))
     )).then(results => {
       setCards(prev => prev.map(c => {
         const result = results.find(r => r.id === c.account.id);
         if (!result) return c;
-        if (result.status === 'error') return { ...c, status: 'error' };
+        if (result.status === 'error') return { ...c, status: 'error', errorMessage: (result as { errorMessage?: string }).errorMessage };
         return { ...c, ...result, status: 'loaded' };
       }));
     });

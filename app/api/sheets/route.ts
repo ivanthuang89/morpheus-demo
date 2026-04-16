@@ -100,6 +100,10 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    return NextResponse.json({ error: msg }, { status: 500 });
+    return NextResponse.json({
+      error: 'Looker fetch failed',
+      details: msg,
+      stack: (err instanceof Error ? err.stack ?? '' : '').split('\n').slice(0, 5).join(' | '),
+    }, { status: 500 });
   }
 }

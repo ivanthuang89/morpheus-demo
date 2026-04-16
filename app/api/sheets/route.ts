@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { AD_ACCOUNTS } from '@/lib/accounts';
 import { fetchDailyPacingData, fetchForecastData, fetchGeoData, fetchAgeData } from '@/lib/looker';
+import type { LookerDailyRow } from '@/lib/looker';
 import type { SheetRow, SheetMetrics } from '@/lib/sheets';
 
 export const runtime = 'nodejs';
@@ -15,6 +16,83 @@ function emptyMetrics(): SheetMetrics {
 
 function isoDate(d: Date): string {
   return d.toISOString().slice(0, 10);
+}
+
+function metricsFromRow(r: LookerDailyRow): SheetMetrics {
+  return {
+    spend:              r.spend,
+    traffic:            r.traffic,
+    starts:             r.starts,
+    tofu:               r.tofu,
+    tofuDollars:        r.tofuDollars,
+    funded:             r.funded,
+    fundedDollars:      r.fundedDollars,
+    pixelFundedDollars: r.pixelFundedDollars,
+  };
+}
+
+function addMetrics(a: SheetMetrics, b: SheetMetrics): SheetMetrics {
+  return {
+    spend:              a.spend + b.spend,
+    traffic:            a.traffic + b.traffic,
+    starts:             a.starts + b.starts,
+    tofu:               a.tofu + b.tofu,
+    tofuDollars:        a.tofuDollars + b.tofuDollars,
+    funded:             a.funded + b.funded,
+    fundedDollars:      a.fundedDollars + b.fundedDollars,
+    pixelFundedDollars: a.pixelFundedDollars + b.pixelFundedDollars,
+  };
+}
+
+// Maps Looker marketing_funnel values → morpheus channel card keys.
+// Empty string ('') = Totals row → actuals for Overview card.
+// TODO: replace dimension with whatever Geronimo provides for more granular channel breakdown.
+const CHANNEL_MAP: Record<string, string> = {
+  '':            '__total__',   // empty string = Looker totals row
+  'Prospecting': 'Prospecting',
+  'Retargeting': 'Retargeting',
+  'Branded':     'Branded',
+  'NonBranded':  'NonBranded',
+};
+
+function groupDailyRows(rawRows: LookerDailyRow[]): SheetRow[] {
+  const uniqueChannels = [...new Set(rawRows.map(r => r.channel))];
+  console.log('[sheets/route] Looker marketing_funnel values:', uniqueChannels);
+
+  // Group by date
+  const byDate = new Map<string, { actuals: SheetMetrics; channels: Record<string, SheetMetrics> }>();
+
+  for (const r of rawRows) {
+    if (!byDate.has(r.date)) {
+      byDate.set(r.date, { actuals: emptyMetrics(), channels: {} });
+    }
+    const entry = byDate.get(r.date)!;
+    const mapped = CHANNEL_MAP[r.channel] ?? r.channel; // fall back to raw value if unmapped
+    const isTotal = mapped === '__total__';
+
+    if (isTotal) {
+      // Empty-string rows are Looker totals — use as actuals for Overview card
+      entry.actuals = addMetrics(entry.actuals, metricsFromRow(r));
+    } else {
+      // Named channel row — key by mapped name so PacingTab channel cards match
+      entry.channels[mapped] = addMetrics(
+        entry.channels[mapped] ?? emptyMetrics(),
+        metricsFromRow(r),
+      );
+    }
+  }
+
+  // If no totals rows came back, compute actuals as sum of all channels
+  const result: SheetRow[] = [];
+  for (const [date, entry] of byDate) {
+    let actuals = entry.actuals;
+    if (actuals.spend === 0 && Object.keys(entry.channels).length > 0) {
+      actuals = Object.values(entry.channels).reduce(addMetrics, emptyMetrics());
+    }
+    result.push({ date, actuals, forecast: emptyMetrics(), snapshot: emptyMetrics(), channels: entry.channels });
+  }
+
+  return result.sort((a, b) => a.date.localeCompare(b.date));
 }
 
 export async function GET(req: NextRequest) {
@@ -47,13 +125,14 @@ export async function GET(req: NextRequest) {
     const dailyEnd = isoDate(today);
     const forecastEnd = isoDate(new Date(today.getTime() + 180 * 86400000)); // 6 months forward
 
-    const [dailyRows, forecastRows, geoRows, ageRows] = await Promise.all([
+    const [rawDailyRows, forecastRows, geoRows, ageRows] = await Promise.all([
       fetchDailyPacingData(portalId, dailyStart, dailyEnd),
       fetchForecastData(portalId, dailyStart, forecastEnd),
       fetchGeoData(portalId),
       fetchAgeData(portalId),
     ]);
 
+    const dailyRows = groupDailyRows(rawDailyRows);
     console.log(`[sheets/route] Looker result — daily=${dailyRows.length} forecast=${forecastRows.length} geo=${geoRows.length} age=${ageRows.length}`);
 
     // Build forecast tab rows: merge daily actuals + forecast targets by date

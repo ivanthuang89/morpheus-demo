@@ -139,13 +139,28 @@ async function discoverLookerModels(): Promise<void> {
 
 // ── Daily pacing actuals ────────────────────────────────────────────────────────
 
+export interface LookerDailyRow {
+  date: string;
+  channel: string; // fct_marketing_funnel_metrics.marketing_funnel value
+  spend: number;
+  traffic: number;
+  starts: number;
+  tofu: number;
+  tofuDollars: number;
+  funded: number;
+  fundedDollars: number;
+  pixelFundedDollars: number;
+}
+
 export async function fetchDailyPacingData(
   portalId: string,
   startDate: string,
   endDate: string,
-): Promise<SheetRow[]> {
+): Promise<LookerDailyRow[]> {
   const fields = [
     'fct_marketing_funnel_metrics.date_date',
+    // TODO: replace marketing_funnel with the more granular channel dimension Geronimo provides
+    'fct_marketing_funnel_metrics.marketing_funnel',
     'fct_marketing_funnel_metrics.total_spend',
     'fct_marketing_funnel_metrics.total_traffic_count',
     'fct_marketing_funnel_metrics.started_dynamic_measure',
@@ -184,20 +199,16 @@ export async function fetchDailyPacingData(
   return rows
     .filter(r => r['fct_marketing_funnel_metrics.date_date'])
     .map(r => ({
-      date: isoToAppDate(String(r['fct_marketing_funnel_metrics.date_date'])),
-      actuals: {
-        spend:              n(r['fct_marketing_funnel_metrics.total_spend']),
-        traffic:            n(r['fct_marketing_funnel_metrics.total_traffic_count']),
-        starts:             n(r['fct_marketing_funnel_metrics.started_dynamic_measure']),
-        tofu:               n(r['fct_marketing_funnel_metrics.total_tofu_count']),
-        tofuDollars:        n(r['fct_marketing_funnel_metrics.total_tofu_amount']),
-        funded:             n(r['fct_marketing_funnel_metrics.total_funded_count']),
-        fundedDollars:      n(r['fct_marketing_funnel_metrics.total_funded_amount']),
-        pixelFundedDollars: n(r['fct_marketing_funnel_metrics.total_pixel_funded_amount']),
-      },
-      forecast: emptyMetrics(),
-      snapshot: emptyMetrics(),
-      channels: {},
+      date:               isoToAppDate(String(r['fct_marketing_funnel_metrics.date_date'])),
+      channel:            String(r['fct_marketing_funnel_metrics.marketing_funnel'] ?? ''),
+      spend:              n(r['fct_marketing_funnel_metrics.total_spend']),
+      traffic:            n(r['fct_marketing_funnel_metrics.total_traffic_count']),
+      starts:             n(r['fct_marketing_funnel_metrics.started_dynamic_measure']),
+      tofu:               n(r['fct_marketing_funnel_metrics.total_tofu_count']),
+      tofuDollars:        n(r['fct_marketing_funnel_metrics.total_tofu_amount']),
+      funded:             n(r['fct_marketing_funnel_metrics.total_funded_count']),
+      fundedDollars:      n(r['fct_marketing_funnel_metrics.total_funded_amount']),
+      pixelFundedDollars: n(r['fct_marketing_funnel_metrics.total_pixel_funded_amount']),
     }));
 }
 
@@ -229,12 +240,16 @@ export async function fetchForecastData(
     'commit_campaign_forecast',
     fields,
     {
-      'fct_marketing_funnel_metrics.portal_id': portalId,
+      // TODO: confirm the correct portal_id filter field for the commit_campaign_forecast explore
       'commit_campaign_forecast.dynamic_date': `${startDate} to ${endDate}`,
     },
   );
 
   console.log(`[looker] fetchForecastData: ${rows.length} rows for portalId=${portalId}`);
+  if (rows.length > 0) {
+    console.log(`[looker] fetchForecastData sample row keys: ${Object.keys(rows[0]).join(', ')}`);
+    console.log(`[looker] fetchForecastData first row: ${JSON.stringify(rows[0])}`);
+  }
 
   return rows
     .filter(r => r['commit_campaign_forecast.dynamic_date'])

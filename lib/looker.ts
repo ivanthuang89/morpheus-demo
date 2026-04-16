@@ -144,9 +144,6 @@ export async function fetchDailyPacingData(
   startDate: string,
   endDate: string,
 ): Promise<SheetRow[]> {
-  // Temporary: always discover models on first call so we can confirm explore names in logs
-  await discoverLookerModels().catch(e => console.error('[looker] discoverLookerModels failed:', e instanceof Error ? e.message : e));
-
   const fields = [
     'fct_marketing_funnel_metrics.date_date',
     'fct_marketing_funnel_metrics.total_spend',
@@ -173,7 +170,7 @@ export async function fetchDailyPacingData(
   ];
 
   const rows = await queryLookerExplore(
-    'paid_media_metrics',
+    'marketing_performance',
     'paid_media_metrics',
     fields,
     {
@@ -228,7 +225,7 @@ export async function fetchForecastData(
   ];
 
   const rows = await queryLookerExplore(
-    'commit_campaign_forecast',
+    'marketing_performance',
     'commit_campaign_forecast',
     fields,
     {
@@ -267,7 +264,7 @@ export async function fetchGeoData(portalId: string): Promise<GeoRow[]> {
   ];
 
   const rows = await queryLookerExplore(
-    'investment_demographics',
+    'marketing_performance',
     'investment_demographics',
     fields,
     { 'dim_deal_portal.portal_uid': portalId },
@@ -305,7 +302,7 @@ export async function fetchAgeData(portalId: string): Promise<AgeRow[]> {
   ];
 
   const rows = await queryLookerExplore(
-    'investment_demographics',
+    'marketing_performance',
     'investment_demographics',
     fields,
     { 'dim_deal_portal.portal_uid': portalId },

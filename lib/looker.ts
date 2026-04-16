@@ -116,6 +116,27 @@ function emptyMetrics(): SheetMetrics {
   return { spend: 0, traffic: 0, starts: 0, tofu: 0, tofuDollars: 0, funded: 0, fundedDollars: 0, pixelFundedDollars: 0 };
 }
 
+// ── Model discovery ────────────────────────────────────────────────────────────
+
+async function discoverLookerModels(): Promise<void> {
+  const token = await getLookerToken();
+  const url = `${LOOKER_BASE}/api/4.0/all_lookml_models`;
+  console.log(`[looker] discoverLookerModels — GET ${url}`);
+  const response = await fetch(url, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  console.log(`[looker] discoverLookerModels response status: ${response.status}`);
+  const models = await response.json();
+  console.log('[looker] Available models:', JSON.stringify(
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    Array.isArray(models) ? models.map((m: any) => ({
+      name: m.name,
+      explores: m.explores?.map((e: any) => e.name), // eslint-disable-line @typescript-eslint/no-explicit-any
+    })) : models,
+    null, 2,
+  ));
+}
+
 // ── Daily pacing actuals ────────────────────────────────────────────────────────
 
 export async function fetchDailyPacingData(
@@ -123,6 +144,9 @@ export async function fetchDailyPacingData(
   startDate: string,
   endDate: string,
 ): Promise<SheetRow[]> {
+  // Temporary: always discover models on first call so we can confirm explore names in logs
+  await discoverLookerModels().catch(e => console.error('[looker] discoverLookerModels failed:', e instanceof Error ? e.message : e));
+
   const fields = [
     'fct_marketing_funnel_metrics.date_date',
     'fct_marketing_funnel_metrics.total_spend',

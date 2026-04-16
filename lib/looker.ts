@@ -166,7 +166,7 @@ export async function fetchDailyPacingData(
     'fct_marketing_funnel_metrics.cost_per_start',
     'fct_marketing_funnel_metrics.cost_per_tofu',
     'fct_marketing_funnel_metrics.cost_per_click',
-    'dim_deal_portal.portal_uid',
+    'fct_marketing_funnel_metrics.portal_id',
   ];
 
   const rows = await queryLookerExplore(
@@ -174,7 +174,7 @@ export async function fetchDailyPacingData(
     'paid_media_metrics',
     fields,
     {
-      'dim_deal_portal.portal_uid': portalId,
+      'fct_marketing_funnel_metrics.portal_id': portalId,
       'fct_marketing_funnel_metrics.date_date': `${startDate} to ${endDate}`,
     },
   );
@@ -229,7 +229,7 @@ export async function fetchForecastData(
     'commit_campaign_forecast',
     fields,
     {
-      'dim_deal_portal.portal_uid': portalId,
+      'fct_marketing_funnel_metrics.portal_id': portalId,
       'commit_campaign_forecast.dynamic_date': `${startDate} to ${endDate}`,
     },
   );
@@ -267,7 +267,7 @@ export async function fetchGeoData(portalId: string): Promise<GeoRow[]> {
     'marketing_performance',
     'investment_demographics',
     fields,
-    { 'dim_deal_portal.portal_uid': portalId },
+    { 'fct_investment.portal_id': portalId },
   );
 
   console.log(`[looker] fetchGeoData: ${rows.length} rows for portalId=${portalId}`);
@@ -305,7 +305,7 @@ export async function fetchAgeData(portalId: string): Promise<AgeRow[]> {
     'marketing_performance',
     'investment_demographics',
     fields,
-    { 'dim_deal_portal.portal_uid': portalId },
+    { 'fct_investment.portal_id': portalId },
   );
 
   console.log(`[looker] fetchAgeData: ${rows.length} rows for portalId=${portalId}`);

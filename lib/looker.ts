@@ -141,7 +141,8 @@ async function discoverLookerModels(): Promise<void> {
 
 export interface LookerDailyRow {
   date: string;
-  channel: string; // fct_marketing_funnel_metrics.marketing_funnel value
+  marketingFunnel: string; // fct_marketing_funnel_metrics.marketing_funnel value
+  channel: string;         // fct_marketing_funnel_metrics.channel value
   spend: number;
   traffic: number;
   starts: number;
@@ -159,8 +160,9 @@ export async function fetchDailyPacingData(
 ): Promise<LookerDailyRow[]> {
   const fields = [
     'fct_marketing_funnel_metrics.date_date',
-    // TODO: replace marketing_funnel with the more granular channel dimension Geronimo provides
+    // TODO: confirm these are the right dimension fields with Geronimo
     'fct_marketing_funnel_metrics.marketing_funnel',
+    'fct_marketing_funnel_metrics.channel',
     'fct_marketing_funnel_metrics.total_spend',
     'fct_marketing_funnel_metrics.total_traffic_count',
     'fct_marketing_funnel_metrics.started_dynamic_measure',
@@ -200,7 +202,8 @@ export async function fetchDailyPacingData(
     .filter(r => r['fct_marketing_funnel_metrics.date_date'])
     .map(r => ({
       date:               isoToAppDate(String(r['fct_marketing_funnel_metrics.date_date'])),
-      channel:            String(r['fct_marketing_funnel_metrics.marketing_funnel'] ?? ''),
+      marketingFunnel:    String(r['fct_marketing_funnel_metrics.marketing_funnel'] ?? ''),
+      channel:            String(r['fct_marketing_funnel_metrics.channel'] ?? ''),
       spend:              n(r['fct_marketing_funnel_metrics.total_spend']),
       traffic:            n(r['fct_marketing_funnel_metrics.total_traffic_count']),
       starts:             n(r['fct_marketing_funnel_metrics.started_dynamic_measure']),

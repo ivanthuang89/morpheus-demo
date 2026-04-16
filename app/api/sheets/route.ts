@@ -44,20 +44,23 @@ function addMetrics(a: SheetMetrics, b: SheetMetrics): SheetMetrics {
   };
 }
 
-// Maps Looker marketing_funnel values → morpheus channel card keys.
-// Empty string ('') = Totals row → actuals for Overview card.
-// TODO: replace dimension with whatever Geronimo provides for more granular channel breakdown.
-const CHANNEL_MAP: Record<string, string> = {
-  '':            '__total__',   // empty string = Looker totals row
-  'Prospecting': 'Prospecting',
-  'Retargeting': 'Retargeting',
-  'Branded':     'Branded',
-  'NonBranded':  'NonBranded',
-};
+// Derives the channel card name from the two Looker dimension fields.
+// Returns null for the Totals row (both fields empty/null).
+function resolveChannelName(r: LookerDailyRow): string | null {
+  const mf = r.marketingFunnel.trim();
+  const ch = r.channel.trim();
+  if (!mf && !ch) return null;           // Totals row → actuals
+  if (!ch) return mf;                    // funnel only → e.g. "Prospecting"
+  if (!mf) return ch;                    // channel only → e.g. "Facebook"
+  return `${ch} ${mf}`;                  // both → e.g. "Facebook Prospecting"
+}
 
 function groupDailyRows(rawRows: LookerDailyRow[]): SheetRow[] {
-  const uniqueChannels = [...new Set(rawRows.map(r => r.channel))];
-  console.log('[sheets/route] Looker marketing_funnel values:', uniqueChannels);
+  const uniqueCombos = [...new Set(rawRows.map(r => {
+    const name = resolveChannelName(r);
+    return name === null ? '(Totals)' : name;
+  }))].sort();
+  console.log('[sheets/route] Looker channel+marketing_funnel combinations:', uniqueCombos);
 
   // Group by date
   const byDate = new Map<string, { actuals: SheetMetrics; channels: Record<string, SheetMetrics> }>();
@@ -67,16 +70,14 @@ function groupDailyRows(rawRows: LookerDailyRow[]): SheetRow[] {
       byDate.set(r.date, { actuals: emptyMetrics(), channels: {} });
     }
     const entry = byDate.get(r.date)!;
-    const mapped = CHANNEL_MAP[r.channel] ?? r.channel; // fall back to raw value if unmapped
-    const isTotal = mapped === '__total__';
+    const cardName = resolveChannelName(r);
 
-    if (isTotal) {
-      // Empty-string rows are Looker totals — use as actuals for Overview card
+    if (cardName === null) {
+      // Totals row — use as actuals for Overview card
       entry.actuals = addMetrics(entry.actuals, metricsFromRow(r));
     } else {
-      // Named channel row — key by mapped name so PacingTab channel cards match
-      entry.channels[mapped] = addMetrics(
-        entry.channels[mapped] ?? emptyMetrics(),
+      entry.channels[cardName] = addMetrics(
+        entry.channels[cardName] ?? emptyMetrics(),
         metricsFromRow(r),
       );
     }

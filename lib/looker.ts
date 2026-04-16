@@ -120,7 +120,7 @@ function emptyMetrics(): SheetMetrics {
 
 async function discoverLookerModels(): Promise<void> {
   const token = await getLookerToken();
-  const url = `${LOOKER_BASE}/api/4.0/all_lookml_models`;
+  const url = `${LOOKER_BASE}/api/4.0/lookml_models`;
   console.log(`[looker] discoverLookerModels — GET ${url}`);
   const response = await fetch(url, {
     headers: { Authorization: `Bearer ${token}` },

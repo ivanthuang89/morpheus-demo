@@ -1,0 +1,281 @@
+import type { SheetRow, SheetMetrics, GeoRow, AgeRow } from './sheets';
+
+const LOOKER_BASE = 'https://internal.looker.dealmaker.tech';
+const TOKEN_TTL = 55 * 60 * 1000; // 55 minutes
+
+// Module-level token cache — shared across all requests on a warm instance
+let cachedToken: string | null = null;
+let tokenExpiry = 0;
+
+export async function getLookerToken(): Promise<string> {
+  if (cachedToken && Date.now() < tokenExpiry) {
+    return cachedToken;
+  }
+
+  const clientId = process.env.LOOKER_CLIENT_ID;
+  const clientSecret = process.env.LOOKER_CLIENT_SECRET;
+  if (!clientId || !clientSecret) {
+    throw new Error('[looker] Missing LOOKER_CLIENT_ID or LOOKER_CLIENT_SECRET env vars');
+  }
+
+  console.log('[looker] Fetching new access token');
+  const res = await fetch(`${LOOKER_BASE}/api/4.0/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret }).toString(),
+  });
+
+  if (!res.ok) {
+    const body = await res.text();
+    throw new Error(`[looker] Token fetch failed: ${res.status} — ${body}`);
+  }
+
+  const json = await res.json();
+  cachedToken = json.access_token as string;
+  tokenExpiry = Date.now() + TOKEN_TTL;
+  console.log('[looker] Token acquired, valid for 55 minutes');
+  return cachedToken;
+}
+
+export async function queryLookerExplore(
+  model: string,
+  explore: string,
+  fields: string[],
+  filters: Record<string, string>,
+  limit = 5000,
+): Promise<Record<string, unknown>[]> {
+  const token = await getLookerToken();
+
+  const body = {
+    model,
+    view: explore,
+    fields,
+    filters,
+    limit: String(limit),
+  };
+
+  console.log(`[looker] Querying ${model}/${explore} | filters: ${JSON.stringify(filters)}`);
+
+  const res = await fetch(`${LOOKER_BASE}/api/4.0/queries/run/json`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`[looker] Query failed for ${model}/${explore}: ${res.status} — ${text}`);
+  }
+
+  const data = await res.json();
+  const rows = Array.isArray(data) ? data : [];
+  console.log(`[looker] ${model}/${explore} returned ${rows.length} rows`);
+  return rows;
+}
+
+// ── Helpers ────────────────────────────────────────────────────────────────────
+
+function n(v: unknown): number {
+  if (typeof v === 'number') return v;
+  return parseFloat(String(v ?? '0')) || 0;
+}
+
+function isoToAppDate(iso: string): string {
+  // "2026-03-15" → "3/15/26"
+  const match = (iso ?? '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return iso ?? '';
+  const y = parseInt(match[1]) % 100;
+  return `${parseInt(match[2])}/${parseInt(match[3])}/${y.toString().padStart(2, '0')}`;
+}
+
+function emptyMetrics(): SheetMetrics {
+  return { spend: 0, traffic: 0, starts: 0, tofu: 0, tofuDollars: 0, funded: 0, fundedDollars: 0, pixelFundedDollars: 0 };
+}
+
+// ── Daily pacing actuals ────────────────────────────────────────────────────────
+
+export async function fetchDailyPacingData(
+  portalId: string,
+  startDate: string,
+  endDate: string,
+): Promise<SheetRow[]> {
+  const fields = [
+    'fct_marketing_funnel_metrics.date_date',
+    'fct_marketing_funnel_metrics.total_spend',
+    'fct_marketing_funnel_metrics.total_traffic_count',
+    'fct_marketing_funnel_metrics.started_dynamic_measure',
+    'fct_marketing_funnel_metrics.total_tofu_count',
+    'fct_marketing_funnel_metrics.total_tofu_amount',
+    'fct_marketing_funnel_metrics.total_funded_count',
+    'fct_marketing_funnel_metrics.total_funded_amount',
+    'fct_marketing_funnel_metrics.total_pixel_funded_count',
+    'fct_marketing_funnel_metrics.total_pixel_funded_amount',
+    'fct_marketing_funnel_metrics.cost_per_funded',
+    'fct_marketing_funnel_metrics.cost_per_pixel_funded',
+    'fct_marketing_funnel_metrics.funded_roas_percentage',
+    'fct_marketing_funnel_metrics.pixel_funded_roas_percentage',
+    'fct_marketing_funnel_metrics.start_percentage',
+    'fct_marketing_funnel_metrics.tufo_percentage',
+    'fct_marketing_funnel_metrics.funded_count_percentage',
+    'fct_marketing_funnel_metrics.funded_amount_percentage',
+    'fct_marketing_funnel_metrics.cost_per_start',
+    'fct_marketing_funnel_metrics.cost_per_tofu',
+    'fct_marketing_funnel_metrics.cost_per_click',
+    'dim_deal_portal.portal_uid',
+  ];
+
+  const rows = await queryLookerExplore(
+    'paid_media_metrics',
+    'paid_media_metrics',
+    fields,
+    {
+      'dim_deal_portal.portal_uid': portalId,
+      'fct_marketing_funnel_metrics.date_date': `${startDate} to ${endDate}`,
+    },
+  );
+
+  console.log(`[looker] fetchDailyPacingData: ${rows.length} rows for portalId=${portalId}`);
+
+  return rows
+    .filter(r => r['fct_marketing_funnel_metrics.date_date'])
+    .map(r => ({
+      date: isoToAppDate(String(r['fct_marketing_funnel_metrics.date_date'])),
+      actuals: {
+        spend:              n(r['fct_marketing_funnel_metrics.total_spend']),
+        traffic:            n(r['fct_marketing_funnel_metrics.total_traffic_count']),
+        starts:             n(r['fct_marketing_funnel_metrics.started_dynamic_measure']),
+        tofu:               n(r['fct_marketing_funnel_metrics.total_tofu_count']),
+        tofuDollars:        n(r['fct_marketing_funnel_metrics.total_tofu_amount']),
+        funded:             n(r['fct_marketing_funnel_metrics.total_funded_count']),
+        fundedDollars:      n(r['fct_marketing_funnel_metrics.total_funded_amount']),
+        pixelFundedDollars: n(r['fct_marketing_funnel_metrics.total_pixel_funded_amount']),
+      },
+      forecast: emptyMetrics(),
+      snapshot: emptyMetrics(),
+      channels: {},
+    }));
+}
+
+// ── Forecast / target data ─────────────────────────────────────────────────────
+
+export interface ForecastRow {
+  date: string;
+  snapshot: { spend: number; funded: number; fundedDollars: number };
+}
+
+export async function fetchForecastData(
+  portalId: string,
+  startDate: string,
+  endDate: string,
+): Promise<ForecastRow[]> {
+  const fields = [
+    'commit_campaign_forecast.dynamic_date',
+    'commit_daily_forecast.total_spend_forecast',
+    'commit_daily_forecast.total_traffic_forecast',
+    'commit_daily_forecast.total_starts_forecast',
+    'commit_daily_forecast.total_tofu_forecast',
+    'commit_daily_forecast.total_tofu_usd_forecast',
+    'commit_daily_forecast.total_funded_count_forecast',
+    'commit_daily_forecast.total_raise_forecast',
+  ];
+
+  const rows = await queryLookerExplore(
+    'commit_campaign_forecast',
+    'commit_campaign_forecast',
+    fields,
+    {
+      'dim_deal_portal.portal_uid': portalId,
+      'commit_campaign_forecast.dynamic_date': `${startDate} to ${endDate}`,
+    },
+  );
+
+  console.log(`[looker] fetchForecastData: ${rows.length} rows for portalId=${portalId}`);
+
+  return rows
+    .filter(r => r['commit_campaign_forecast.dynamic_date'])
+    .map(r => ({
+      date: isoToAppDate(String(r['commit_campaign_forecast.dynamic_date'])),
+      snapshot: {
+        spend:         n(r['commit_daily_forecast.total_spend_forecast']),
+        funded:        n(r['commit_daily_forecast.total_funded_count_forecast']),
+        fundedDollars: n(r['commit_daily_forecast.total_raise_forecast']),
+      },
+    }));
+}
+
+// ── Geo demographics ───────────────────────────────────────────────────────────
+
+export async function fetchGeoData(portalId: string): Promise<GeoRow[]> {
+  const fields = [
+    'dim_investor.structured_state',
+    'fct_investment.started_investors_count',
+    'fct_investment.total_started_investment_amount',
+    'fct_investment.completed_investors_count',
+    'fct_investment.total_completed_investment_amount',
+    'fct_investment.tofu_to_funded_rate',
+    'fct_investment.average_started_investment_amount',
+    'fct_investment.average_completed_investment_amount',
+    'fct_investment.funded_pct_of_total',
+  ];
+
+  const rows = await queryLookerExplore(
+    'investment_demographics',
+    'investment_demographics',
+    fields,
+    { 'dim_deal_portal.portal_uid': portalId },
+  );
+
+  console.log(`[looker] fetchGeoData: ${rows.length} rows for portalId=${portalId}`);
+
+  return rows
+    .filter(r => r['dim_investor.structured_state'])
+    .map(r => ({
+      state:            String(r['dim_investor.structured_state'] ?? ''),
+      abbr:             '',
+      tofu:             n(r['fct_investment.started_investors_count']),
+      funded:           n(r['fct_investment.completed_investors_count']),
+      fundedDollars:    n(r['fct_investment.total_completed_investment_amount']),
+      fundedPct:        n(r['fct_investment.tofu_to_funded_rate']) * 100,
+      fundedPctOfTotal: n(r['fct_investment.funded_pct_of_total']) * 100,
+      vsDmAvg:          0,
+    }));
+}
+
+// ── Age demographics ───────────────────────────────────────────────────────────
+
+export async function fetchAgeData(portalId: string): Promise<AgeRow[]> {
+  const fields = [
+    'dim_investor.age_bracket',
+    'fct_investment.started_investors_count',
+    'fct_investment.total_started_investment_amount',
+    'fct_investment.completed_investors_count',
+    'fct_investment.total_completed_investment_amount',
+    'fct_investment.tofu_to_funded_rate',
+    'fct_investment.tofu_to_funded_amount_rate',
+    'fct_investment.average_started_investment_amount',
+    'fct_investment.average_completed_investment_amount',
+  ];
+
+  const rows = await queryLookerExplore(
+    'investment_demographics',
+    'investment_demographics',
+    fields,
+    { 'dim_deal_portal.portal_uid': portalId },
+  );
+
+  console.log(`[looker] fetchAgeData: ${rows.length} rows for portalId=${portalId}`);
+
+  return rows
+    .filter(r => r['dim_investor.age_bracket'])
+    .map(r => ({
+      age:              String(r['dim_investor.age_bracket'] ?? ''),
+      tofu:             n(r['fct_investment.started_investors_count']),
+      funded:           n(r['fct_investment.completed_investors_count']),
+      fundedDollars:    n(r['fct_investment.total_completed_investment_amount']),
+      fundedPct:        n(r['fct_investment.tofu_to_funded_rate']) * 100,
+      avgFundedDollars: n(r['fct_investment.average_completed_investment_amount']),
+    }));
+}

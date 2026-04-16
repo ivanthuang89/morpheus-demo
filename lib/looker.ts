@@ -18,22 +18,29 @@ export async function getLookerToken(): Promise<string> {
     throw new Error('[looker] Missing LOOKER_CLIENT_ID or LOOKER_CLIENT_SECRET env vars');
   }
 
-  console.log('[looker] Fetching new access token');
-  const res = await fetch(`${LOOKER_BASE}/api/4.0/login`, {
+  const tokenUrl = `${LOOKER_BASE}/api/4.0/login`;
+  console.log(`[looker] Fetching new access token — URL: ${tokenUrl}`);
+  console.log(`[looker] Token request: client_id="${clientId}" client_secret length=${clientSecret.length}`);
+
+  const res = await fetch(tokenUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret }).toString(),
   });
 
+  console.log(`[looker] Token response status: ${res.status} ${res.statusText}`);
+
   if (!res.ok) {
     const body = await res.text();
+    console.error(`[looker] Token fetch failed — status=${res.status} body=${body.slice(0, 500)}`);
     throw new Error(`[looker] Token fetch failed: ${res.status} — ${body}`);
   }
 
   const json = await res.json();
+  console.log(`[looker] Token response keys: ${Object.keys(json).join(', ')}`);
   cachedToken = json.access_token as string;
   tokenExpiry = Date.now() + TOKEN_TTL;
-  console.log('[looker] Token acquired, valid for 55 minutes');
+  console.log(`[looker] Token acquired (length=${cachedToken?.length ?? 0}), valid for 55 minutes`);
   return cachedToken;
 }
 
@@ -54,23 +61,37 @@ export async function queryLookerExplore(
     limit: String(limit),
   };
 
-  console.log(`[looker] Querying ${model}/${explore} | filters: ${JSON.stringify(filters)}`);
+  const queryUrl = `${LOOKER_BASE}/api/4.0/queries/run/json`;
+  const bodyJson = JSON.stringify(body);
+  console.log(`[looker] Query URL: ${queryUrl}`);
+  console.log(`[looker] Query body: ${bodyJson.slice(0, 1000)}`);
 
-  const res = await fetch(`${LOOKER_BASE}/api/4.0/queries/run/json`, {
+  const res = await fetch(queryUrl, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify(body),
+    body: bodyJson,
   });
+
+  console.log(`[looker] Query response status: ${res.status} ${res.statusText} for ${model}/${explore}`);
 
   if (!res.ok) {
     const text = await res.text();
+    console.error(`[looker] Query failed — status=${res.status} body=${text.slice(0, 500)}`);
     throw new Error(`[looker] Query failed for ${model}/${explore}: ${res.status} — ${text}`);
   }
 
-  const data = await res.json();
+  const rawText = await res.text();
+  console.log(`[looker] Query raw response (first 500 chars): ${rawText.slice(0, 500)}`);
+
+  let data: unknown;
+  try {
+    data = JSON.parse(rawText);
+  } catch (e) {
+    throw new Error(`[looker] Failed to parse JSON response for ${model}/${explore}: ${e}`);
+  }
   const rows = Array.isArray(data) ? data : [];
   console.log(`[looker] ${model}/${explore} returned ${rows.length} rows`);
   return rows;

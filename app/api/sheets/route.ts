@@ -62,6 +62,12 @@ function resolveChannelName(r: LookerDailyRow): string | null | '__skip__' {
   // Merge all Partnership/* funnel combos into a single "Partnerships" card
   if (combined.startsWith('Partnership')) return 'Partnerships';
 
+  // Merge organic-intent channels into a single "Organic" card
+  if (['Direct', 'Other', 'Organic', 'Organic Prospecting', 'Organic Retargeting'].includes(combined)) return 'Organic';
+
+  // Merge referral channels into a single "Referral" card
+  if (['Referral', 'Referral Retargeting'].includes(combined)) return 'Referral';
+
   return combined;
 }
 

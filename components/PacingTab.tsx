@@ -110,12 +110,42 @@ interface ChannelEntry {
   pixelRoas: number;
 }
 
-function getChannelType(name: string): 'paid' | 'comms' | 'referral' | 'partnerships' | 'other' {
-  if (/facebook|meta|google|bing|tiktok|twitter|linkedin|taboola/i.test(name)) return 'paid';
-  if (/email|flow|sms/i.test(name)) return 'comms';
-  if (/referral|homepage/i.test(name)) return 'referral';
-  if (/partnership/i.test(name)) return 'partnerships';
-  return 'other';
+const CHANNEL_TYPE_MAP: Record<string, 'paid' | 'comms' | 'referral' | 'partnerships' | 'organic'> = {
+  // Paid
+  'Facebook Prospecting':           'paid',
+  'Facebook Retargeting':           'paid',
+  'Google Branded':                 'paid',
+  'Google NonBranded':              'paid',
+  'Google Discovery Prospecting':   'paid',
+  'Google Discovery Retargeting':   'paid',
+  'Google Display Retargeting':     'paid',
+  'Google Pmax Prospecting':        'paid',
+  'Google Youtube Prospecting':     'paid',
+  'Google Youtube Retargeting':     'paid',
+  'Bing Branded':                   'paid',
+  'Bing NonBranded':                'paid',
+  'LinkedIn Prospecting':           'paid',
+  'LinkedIn Retargeting':           'paid',
+  'Taboola Prospecting':            'paid',
+  'Taboola Retargeting':            'paid',
+  'Twitter Prospecting':            'paid',
+  'Twitter Retargeting':            'paid',
+  'Partnerships':                   'partnerships',
+  // Comms
+  'Email':                          'comms',
+  // Referral
+  'Referral':                       'referral',
+  'Referral Retargeting':           'referral',
+  // Organic
+  'Direct':                         'organic',
+  'Other':                          'organic',
+  'Organic':                        'organic',
+  'Organic Prospecting':            'organic',
+  'Organic Retargeting':            'organic',
+};
+
+function getChannelType(name: string): 'paid' | 'comms' | 'referral' | 'partnerships' | 'organic' | 'other' {
+  return CHANNEL_TYPE_MAP[name] ?? 'other';
 }
 
 function getChannelRec(ch: ChannelEntry) {
@@ -140,15 +170,16 @@ const sheetsCacheMap = new Map<string, { daily: SheetRow[]; forecast: SheetRow[]
 const sheetsCacheTimeMap = new Map<string, number>();
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
-type TypeFilter   = '' | 'paid' | 'comms' | 'referral' | 'partnerships';
+type TypeFilter   = '' | 'paid' | 'comms' | 'referral' | 'partnerships' | 'organic';
 type StatusFilter = '' | 'Scale' | 'Monitor' | 'Cut';
 
 const TYPE_CHIPS:   { label: string; value: TypeFilter }[]   = [
   { label: 'All',          value: '' },
   { label: 'Paid',         value: 'paid' },
+  { label: 'Partnerships', value: 'partnerships' },
   { label: 'Comms',        value: 'comms' },
   { label: 'Referral',     value: 'referral' },
-  { label: 'Partnerships', value: 'partnerships' },
+  { label: 'Organic',      value: 'organic' },
 ];
 const STATUS_CHIPS: { label: string; value: StatusFilter }[] = [
   { label: 'Scale',   value: 'Scale' },
@@ -161,7 +192,7 @@ const STATUS_CHIPS: { label: string; value: StatusFilter }[] = [
 interface KpiMetric { label: string; value: string; color?: string; }
 
 function getChannelMetrics(ch: ChannelEntry): KpiMetric[] {
-  const isSimple = ['comms', 'referral'].includes(getChannelType(ch.name));
+  const isSimple = ['comms', 'referral', 'organic'].includes(getChannelType(ch.name));
   if (isSimple) {
     return [
       { label: 'Funded $', value: fmt2(ch.fundedDollars) },
@@ -650,13 +681,13 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
     : dateRange === 'custom' && customStart && customEnd ? `${customStart} — ${customEnd}`
     : 'Last 30 Days';
 
-  const EXCLUDE_FROM_STATUS = new Set(['Direct', 'Email', 'Other']);
   const filteredChannels = channelList.filter(ch => {
     const type = getChannelType(ch.name);
     if (typeFilter && type !== typeFilter) return false;
     if (statusFilter) {
-      if (EXCLUDE_FROM_STATUS.has(ch.name)) return false;
-      if (getChannelType(ch.name) === 'paid' && getChannelRec(ch).label !== statusFilter) return false;
+      // Status filters (Scale/Monitor/Cut) only apply to paid channels
+      if (type !== 'paid') return false;
+      if (getChannelRec(ch).label !== statusFilter) return false;
     }
     return true;
   });
@@ -773,7 +804,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                 const isRtg = /retargeting/i.test(ch.name);
                 const rec = getChannelRec(ch);
                 const type = getChannelType(ch.name);
-                const isSimple = type === 'comms' || type === 'referral';
+                const isSimple = type === 'comms' || type === 'referral' || type === 'organic';
 
                 return (
                   <div

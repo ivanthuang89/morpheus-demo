@@ -1,15 +1,7 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextResponse } from 'next/server'
 
-export function middleware(request: NextRequest) {
-  const authCookie = request.cookies.get('morpheus-auth')
-  if (authCookie?.value === process.env.AUTH_SECRET) {
-    return NextResponse.next()
-  }
-  if (request.nextUrl.pathname.startsWith('/api') ||
-      request.nextUrl.pathname.startsWith('/login')) {
-    return NextResponse.next()
-  }
-  return NextResponse.redirect(new URL('/login', request.url))
+export function middleware() {
+  return NextResponse.next()
 }
 
 export const config = {

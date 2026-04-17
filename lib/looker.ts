@@ -174,8 +174,6 @@ export async function fetchDailyPacingData(
     'fct_marketing_funnel_metrics.total_pixel_funded_amount',
     'fct_marketing_funnel_metrics.cost_per_funded',
     'fct_marketing_funnel_metrics.cost_per_pixel_funded',
-    'fct_marketing_funnel_metrics.funded_roas_percentage',
-    'fct_marketing_funnel_metrics.pixel_funded_roas_percentage',
     'fct_marketing_funnel_metrics.start_percentage',
     'fct_marketing_funnel_metrics.tufo_percentage',
     'fct_marketing_funnel_metrics.funded_count_percentage',

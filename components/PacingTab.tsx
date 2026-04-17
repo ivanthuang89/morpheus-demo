@@ -650,10 +650,14 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
     : dateRange === 'custom' && customStart && customEnd ? `${customStart} — ${customEnd}`
     : 'Last 30 Days';
 
+  const EXCLUDE_FROM_STATUS = new Set(['Direct', 'Email', 'Other']);
   const filteredChannels = channelList.filter(ch => {
     const type = getChannelType(ch.name);
     if (typeFilter && type !== typeFilter) return false;
-    if (statusFilter && getChannelType(ch.name) === 'paid' && getChannelRec(ch).label !== statusFilter) return false;
+    if (statusFilter) {
+      if (EXCLUDE_FROM_STATUS.has(ch.name)) return false;
+      if (getChannelType(ch.name) === 'paid' && getChannelRec(ch).label !== statusFilter) return false;
+    }
     return true;
   });
 

@@ -46,19 +46,31 @@ function addMetrics(a: SheetMetrics, b: SheetMetrics): SheetMetrics {
 
 // Derives the channel card name from the two Looker dimension fields.
 // Returns null for the Totals row (both fields empty/null).
-function resolveChannelName(r: LookerDailyRow): string | null {
+// Returns '__skip__' for rows that should be dropped entirely.
+function resolveChannelName(r: LookerDailyRow): string | null | '__skip__' {
   const mf = r.marketingFunnel.trim();
   const ch = r.channel.trim();
+
   if (!mf && !ch) return null;           // Totals row → actuals
-  if (!ch) return mf;                    // funnel only → e.g. "Prospecting"
-  if (!mf) return ch;                    // channel only → e.g. "Facebook"
-  return `${ch} ${mf}`;                  // both → e.g. "Facebook Prospecting"
+
+  // Skip standalone channel-only rows where the channel already appears
+  // broken out by funnel (e.g. bare "Facebook" duplicates "Facebook Prospecting")
+  if (ch && !mf) return '__skip__';
+
+  const combined = ch ? `${ch} ${mf}` : mf;   // e.g. "Facebook Prospecting" or "Prospecting"
+
+  // Merge all Partnership/* funnel combos into a single "Partnerships" card
+  if (combined.startsWith('Partnership')) return 'Partnerships';
+
+  return combined;
 }
 
 function groupDailyRows(rawRows: LookerDailyRow[]): SheetRow[] {
   const uniqueCombos = [...new Set(rawRows.map(r => {
     const name = resolveChannelName(r);
-    return name === null ? '(Totals)' : name;
+    if (name === null) return '(Totals)';
+    if (name === '__skip__') return '(skipped)';
+    return name;
   }))].sort();
   console.log('[sheets/route] Looker channel+marketing_funnel combinations:', uniqueCombos);
 
@@ -71,6 +83,8 @@ function groupDailyRows(rawRows: LookerDailyRow[]): SheetRow[] {
     }
     const entry = byDate.get(r.date)!;
     const cardName = resolveChannelName(r);
+
+    if (cardName === '__skip__') continue;   // drop bare channel-only rows
 
     if (cardName === null) {
       // Totals row — use as actuals for Overview card

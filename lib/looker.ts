@@ -48,7 +48,7 @@ export async function queryLookerExplore(
   model: string,
   explore: string,
   fields: string[],
-  filters: Record<string, string | number>,
+  filters: Record<string, string>,
   limit = 5000,
 ): Promise<Record<string, unknown>[]> {
   const token = await getLookerToken();
@@ -241,7 +241,7 @@ export async function fetchForecastData(
     'commit_campaign_forecast',
     fields,
     {
-      'fct_marketing_funnel_metrics.portal_id': parseInt(portalId),
+      'fct_marketing_funnel_metrics.portal_id': portalId,
       'commit_campaign_forecast.performance_date': `${startDate} to ${endDate}`,
     },
   );

@@ -48,7 +48,7 @@ export async function queryLookerExplore(
   model: string,
   explore: string,
   fields: string[],
-  filters: Record<string, string>,
+  filters: Record<string, string | number>,
   limit = 5000,
 ): Promise<Record<string, unknown>[]> {
   const token = await getLookerToken();
@@ -226,7 +226,7 @@ export async function fetchForecastData(
   endDate: string,
 ): Promise<ForecastRow[]> {
   const fields = [
-    'commit_campaign_forecast.dynamic_date',
+    'commit_campaign_forecast.performance_date',
     'commit_daily_forecast.total_spend_forecast',
     'commit_daily_forecast.total_traffic_forecast',
     'commit_daily_forecast.total_starts_forecast',
@@ -236,50 +236,22 @@ export async function fetchForecastData(
     'commit_daily_forecast.total_raise_forecast',
   ];
 
-  // ── DEBUG: step-by-step filter isolation to find why 0 rows return ────────────
-
-  // Step 1: no filters at all — confirm the explore returns any data
-  const noFilterRows = await queryLookerExplore(
-    'marketing_performance', 'commit_campaign_forecast', fields, {}, 5,
-  );
-  console.log(`[looker] fetchForecastData DEBUG step1 (no filters): ${noFilterRows.length} rows`);
-  if (noFilterRows.length > 0) {
-    console.log(`[looker] fetchForecastData DEBUG step1 keys: ${Object.keys(noFilterRows[0]).join(', ')}`);
-    console.log(`[looker] fetchForecastData DEBUG step1 first row: ${JSON.stringify(noFilterRows[0])}`);
-  }
-
-  // Step 2: portal_id filter only
-  const portalOnlyRows = await queryLookerExplore(
-    'marketing_performance', 'commit_campaign_forecast', fields,
-    { 'fct_marketing_funnel_metrics.portal_id': portalId },
-    5,
-  );
-  console.log(`[looker] fetchForecastData DEBUG step2 (portal_id only): ${portalOnlyRows.length} rows`);
-  if (portalOnlyRows.length > 0) {
-    console.log(`[looker] fetchForecastData DEBUG step2 first row: ${JSON.stringify(portalOnlyRows[0])}`);
-  }
-
-  // Step 3: both portal_id + date range (the intended production query)
   const rows = await queryLookerExplore(
     'marketing_performance',
     'commit_campaign_forecast',
     fields,
     {
-      'fct_marketing_funnel_metrics.portal_id': portalId,
-      'commit_campaign_forecast.dynamic_date': `${startDate} to ${endDate}`,
+      'fct_marketing_funnel_metrics.portal_id': parseInt(portalId),
+      'commit_campaign_forecast.performance_date': `${startDate} to ${endDate}`,
     },
   );
-  console.log(`[looker] fetchForecastData DEBUG step3 (portal_id + date): ${rows.length} rows for portalId=${portalId}`);
-  if (rows.length > 0) {
-    console.log(`[looker] fetchForecastData DEBUG step3 first row: ${JSON.stringify(rows[0])}`);
-  }
 
-  // ── END DEBUG ──────────────────────────────────────────────────────────────────
+  console.log(`[looker] fetchForecastData: ${rows.length} rows for portalId=${portalId}`);
 
   return rows
-    .filter(r => r['commit_campaign_forecast.dynamic_date'])
+    .filter(r => r['commit_campaign_forecast.performance_date'])
     .map(r => ({
-      date: isoToAppDate(String(r['commit_campaign_forecast.dynamic_date'])),
+      date: isoToAppDate(String(r['commit_campaign_forecast.performance_date'])),
       snapshot: {
         spend:         n(r['commit_daily_forecast.total_spend_forecast']),
         funded:        n(r['commit_daily_forecast.total_funded_count_forecast']),

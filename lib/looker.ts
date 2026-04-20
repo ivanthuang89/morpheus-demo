@@ -226,7 +226,7 @@ export async function fetchForecastData(
   endDate: string,
 ): Promise<ForecastRow[]> {
   const fields = [
-    'commit_campaign_forecast.performance_date',
+    'commit_campaign_forecast.dynamic_date',
     'commit_daily_forecast.total_spend_forecast',
     'commit_daily_forecast.total_traffic_forecast',
     'commit_daily_forecast.total_starts_forecast',
@@ -236,28 +236,33 @@ export async function fetchForecastData(
     'commit_daily_forecast.total_raise_forecast',
   ];
 
-  const rows = await queryLookerExplore(
-    'marketing_performance',
-    'commit_campaign_forecast',
-    fields,
-    {
-      'fct_marketing_funnel_metrics.portal_id': portalId,
-      'commit_campaign_forecast.performance_date': `${startDate} to ${endDate}`,
-    },
-  );
-
-  console.log(`[looker] fetchForecastData: ${rows.length} rows for portalId=${portalId}`);
-
-  return rows
-    .filter(r => r['commit_campaign_forecast.performance_date'])
-    .map(r => ({
-      date: isoToAppDate(String(r['commit_campaign_forecast.performance_date'])),
-      snapshot: {
-        spend:         n(r['commit_daily_forecast.total_spend_forecast']),
-        funded:        n(r['commit_daily_forecast.total_funded_count_forecast']),
-        fundedDollars: n(r['commit_daily_forecast.total_raise_forecast']),
+  try {
+    const rows = await queryLookerExplore(
+      'marketing_performance',
+      'commit_campaign_forecast',
+      fields,
+      {
+        'fct_marketing_funnel_metrics.portal_id': portalId,
+        'commit_campaign_forecast.dynamic_date': `${startDate} to ${endDate}`,
       },
-    }));
+    );
+
+    console.log(`[looker] fetchForecastData: ${rows.length} rows for portalId=${portalId}`);
+
+    return rows
+      .filter(r => r['commit_campaign_forecast.dynamic_date'])
+      .map(r => ({
+        date: isoToAppDate(String(r['commit_campaign_forecast.dynamic_date'])),
+        snapshot: {
+          spend:         n(r['commit_daily_forecast.total_spend_forecast']),
+          funded:        n(r['commit_daily_forecast.total_funded_count_forecast']),
+          fundedDollars: n(r['commit_daily_forecast.total_raise_forecast']),
+        },
+      }));
+  } catch (err) {
+    console.error(`[looker] fetchForecastData failed (non-fatal) for portalId=${portalId}: ${err instanceof Error ? err.message : err}`);
+    return [];
+  }
 }
 
 // ── Geo demographics ───────────────────────────────────────────────────────────

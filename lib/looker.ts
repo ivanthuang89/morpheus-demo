@@ -243,14 +243,16 @@ export async function fetchForecastData(
       fields,
       {
         'fct_marketing_funnel_metrics.portal_id': portalId,
-        'commit_campaign_forecast.performance_date_date': `${startDate} to ${endDate}`,
       },
     );
 
     console.log(`[looker] fetchForecastData: ${rows.length} rows for portalId=${portalId}`);
 
     return rows
-      .filter(r => r['commit_campaign_forecast.performance_date_date'])
+      .filter(r => {
+        const d = String(r['commit_campaign_forecast.performance_date_date'] ?? '');
+        return d && d >= startDate && d <= endDate;  // client-side date range filter
+      })
       .map(r => ({
         date: isoToAppDate(String(r['commit_campaign_forecast.performance_date_date'])),
         snapshot: {

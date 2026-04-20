@@ -326,10 +326,11 @@ export async function buildPartnershipsData(sheetId: string): Promise<Partnershi
 
     const spend         = parseNum(spendRaw);
     const fundedDollars = parseNum(fundedRaw);
-    const roas          = parseNum(roasRaw);
+    // Compute ROAS client-side — do not trust col W which may be formatted incorrectly
+    const roas          = spend > 0 ? (fundedDollars / spend) * 100 : 0;
 
-    // Skip rows where all spend/funded/roas are zero — future placeholders with no actuals yet
-    if (spend === 0 && fundedDollars === 0 && roas === 0) continue;
+    // Skip rows where spend and funded are both zero — future placeholders with no actuals yet
+    if (spend === 0 && fundedDollars === 0) continue;
     // Skip totals rows
     if (/total/i.test(publisher) || /total/i.test(dateRaw)) continue;
 

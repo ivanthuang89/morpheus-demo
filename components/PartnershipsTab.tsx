@@ -945,7 +945,9 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
               </thead>
               <tbody className="divide-y divide-zinc-800">
                 {searchFiltered.map((row, i) => {
-                  const isStrong = row.roas >= 100;
+                  if (i === 0) console.log('[PartnershipsTab] Send Log first row:', JSON.stringify({ date: row.date, publisher: row.publisher, spend: row.spend, fundedDollars: row.fundedDollars, roas: row.roas }));
+                  const roas = row.spend > 0 ? Math.round((row.fundedDollars / row.spend) * 100) : 0;
+                  const isStrong = roas >= 100;
                   return (
                     <tr
                       key={i}
@@ -965,7 +967,7 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
                       <td className="px-3 py-3 text-right font-mono text-zinc-200">{fmtC(row.spend)}</td>
                       <td className="px-3 py-3 text-right font-mono text-zinc-200">{fmtC(row.fundedDollars)}</td>
                       <td className={`px-3 py-3 text-right font-mono font-semibold ${isStrong ? 'text-emerald-400' : 'text-red-400'}`}>
-                        {fmtP(row.roas)}
+                        {fmtP(roas)}
                       </td>
                       <td className="px-2 py-3 text-right">
                         {row.previewUrl && (

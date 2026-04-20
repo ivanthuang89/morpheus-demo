@@ -226,7 +226,7 @@ export async function fetchForecastData(
   endDate: string,
 ): Promise<ForecastRow[]> {
   const fields = [
-    'commit_campaign_forecast.dynamic_date',
+    'commit_campaign_forecast.performance_date_date',
     'commit_daily_forecast.total_spend_forecast',
     'commit_daily_forecast.total_traffic_forecast',
     'commit_daily_forecast.total_starts_forecast',
@@ -243,16 +243,16 @@ export async function fetchForecastData(
       fields,
       {
         'fct_marketing_funnel_metrics.portal_id': portalId,
-        'commit_campaign_forecast.dynamic_date': `${startDate} to ${endDate}`,
+        'commit_campaign_forecast.performance_date_date': `${startDate} to ${endDate}`,
       },
     );
 
     console.log(`[looker] fetchForecastData: ${rows.length} rows for portalId=${portalId}`);
 
     return rows
-      .filter(r => r['commit_campaign_forecast.dynamic_date'])
+      .filter(r => r['commit_campaign_forecast.performance_date_date'])
       .map(r => ({
-        date: isoToAppDate(String(r['commit_campaign_forecast.dynamic_date'])),
+        date: isoToAppDate(String(r['commit_campaign_forecast.performance_date_date'])),
         snapshot: {
           spend:         n(r['commit_daily_forecast.total_spend_forecast']),
           funded:        n(r['commit_daily_forecast.total_funded_count_forecast']),

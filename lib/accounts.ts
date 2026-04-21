@@ -69,4 +69,20 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
+  {
+    id: 'portal_4200',
+    name: 'ART',
+    portalId: '4200',
+    sheetId: '',
+    partnershipsSheetId: '',
+    keyDates: { period1: '', period2: '', period3: '', endDate: '' },
+  },
+  {
+    id: 'portal_4194',
+    name: 'Dit AgTech',
+    portalId: '4194',
+    sheetId: '',
+    partnershipsSheetId: '',
+    keyDates: { period1: '', period2: '', period3: '', endDate: '' },
+  },
 ];

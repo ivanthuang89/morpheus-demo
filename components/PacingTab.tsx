@@ -25,6 +25,7 @@ interface PacingTabProps {
   accountId?: string;
   accountName?: string;
   onNavigateToPartnerships?: () => void;
+  onNavigateToOverview?: () => void;
 }
 
 
@@ -565,7 +566,7 @@ function ChannelSubPage({ channel, daily, dateRange, customStart, customEnd, ran
   );
 }
 
-export default function PacingTab({ dateRange = 'last_30d', customStart = '', customEnd = '', accountId = '', accountName = '', onNavigateToPartnerships }: PacingTabProps) {
+export default function PacingTab({ dateRange = 'last_30d', customStart = '', customEnd = '', accountId = '', accountName = '', onNavigateToPartnerships, onNavigateToOverview }: PacingTabProps) {
   const [data, setData] = useState<PacingData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -709,6 +710,17 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
 
   return (
     <div className="space-y-6">
+
+      {/* Back to Overview */}
+      {onNavigateToOverview && (
+        <button
+          onClick={onNavigateToOverview}
+          className="text-xs transition-colors hover:text-zinc-300"
+          style={{ color: '#8899aa', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
+        >
+          ← Overview
+        </button>
+      )}
 
       {/* Header */}
       <div className="flex items-center gap-3">

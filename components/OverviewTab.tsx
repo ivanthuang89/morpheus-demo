@@ -25,7 +25,7 @@ interface OverviewTabProps {
   onNavigateToAccount: (accountId: string) => void;
 }
 
-type SortCol = 'name' | 'spend' | 'funded' | 'investors' | 'roas' | 'vsTarget' | 'daysLeft';
+type SortCol = 'name' | 'spend' | 'targetSpend' | 'vsSpend' | 'funded' | 'targetFunded' | 'vsFunded' | 'roas';
 type SortDir = 'asc' | 'desc';
 type StatusFilter = '' | 'Scale' | 'Monitor' | 'Cut';
 
@@ -185,21 +185,22 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
 
     rows.sort((a, b) => {
       const dir = sortDir === 'asc' ? 1 : -1;
-      if (sortCol === 'name')      return a.account.name.localeCompare(b.account.name) * dir;
-      if (sortCol === 'spend')     return (a.actualSpend - b.actualSpend) * dir;
-      if (sortCol === 'funded')    return (a.actualFunded - b.actualFunded) * dir;
-      if (sortCol === 'investors') return (a.actualFundedCount - b.actualFundedCount) * dir;
-      if (sortCol === 'roas')      return (a.actualRoas - b.actualRoas) * dir;
-      if (sortCol === 'vsTarget') {
-        const pctA = a.targetFunded > 0 ? (a.actualFunded - a.targetFunded) / a.targetFunded : -Infinity;
-        const pctB = b.targetFunded > 0 ? (b.actualFunded - b.targetFunded) / b.targetFunded : -Infinity;
-        return (pctA - pctB) * dir;
+      if (sortCol === 'name')        return a.account.name.localeCompare(b.account.name) * dir;
+      if (sortCol === 'spend')       return (a.actualSpend - b.actualSpend) * dir;
+      if (sortCol === 'targetSpend') return (a.targetSpend - b.targetSpend) * dir;
+      if (sortCol === 'vsSpend') {
+        const pA = a.targetSpend > 0 ? (a.actualSpend - a.targetSpend) / a.targetSpend : -Infinity;
+        const pB = b.targetSpend > 0 ? (b.actualSpend - b.targetSpend) / b.targetSpend : -Infinity;
+        return (pA - pB) * dir;
       }
-      if (sortCol === 'daysLeft') {
-        const dA = getDaysRemaining(a.account.keyDates?.endDate ?? '') ?? Infinity;
-        const dB = getDaysRemaining(b.account.keyDates?.endDate ?? '') ?? Infinity;
-        return (dA - dB) * dir;
+      if (sortCol === 'funded')        return (a.actualFunded - b.actualFunded) * dir;
+      if (sortCol === 'targetFunded')  return (a.targetFunded - b.targetFunded) * dir;
+      if (sortCol === 'vsFunded') {
+        const pA = a.targetFunded > 0 ? (a.actualFunded - a.targetFunded) / a.targetFunded : -Infinity;
+        const pB = b.targetFunded > 0 ? (b.actualFunded - b.targetFunded) / b.targetFunded : -Infinity;
+        return (pA - pB) * dir;
       }
+      if (sortCol === 'roas') return (a.actualRoas - b.actualRoas) * dir;
       return 0;
     });
     return rows;
@@ -305,28 +306,21 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
         <table className="w-full">
           <thead style={{ borderBottom: '1px solid #1a2d3d', background: 'rgba(0,0,0,0.2)' }}>
             <tr>
-              <th style={thStyle}    onClick={() => handleSort('name')}>Account <SortArrow col="name"      sortCol={sortCol} sortDir={sortDir} /></th>
-              <th style={thRStyle}   onClick={() => handleSort('spend')}>Spend <SortArrow col="spend"       sortCol={sortCol} sortDir={sortDir} /></th>
-              <th style={thRStyle}   onClick={() => handleSort('funded')}>Funded $ <SortArrow col="funded"  sortCol={sortCol} sortDir={sortDir} /></th>
-              <th style={thRStyle}   onClick={() => handleSort('investors')}>Investors <SortArrow col="investors" sortCol={sortCol} sortDir={sortDir} /></th>
-              <th style={thRStyle}   onClick={() => handleSort('roas')}>ROAS <SortArrow col="roas"         sortCol={sortCol} sortDir={sortDir} /></th>
-              <th style={thRStyle}   onClick={() => handleSort('vsTarget')}>vs Target <SortArrow col="vsTarget" sortCol={sortCol} sortDir={sortDir} /></th>
-              <th style={{ ...thStyle, textAlign: 'center' }}>Status</th>
-              <th style={thRStyle}   onClick={() => handleSort('daysLeft')}>Days Left <SortArrow col="daysLeft" sortCol={sortCol} sortDir={sortDir} /></th>
+              <th style={thStyle}  onClick={() => handleSort('name')}>Account <SortArrow col="name" sortCol={sortCol} sortDir={sortDir} /></th>
+              <th style={thRStyle} onClick={() => handleSort('spend')}>Spend <SortArrow col="spend" sortCol={sortCol} sortDir={sortDir} /></th>
+              <th style={thRStyle} onClick={() => handleSort('targetSpend')}>Target Spend <SortArrow col="targetSpend" sortCol={sortCol} sortDir={sortDir} /></th>
+              <th style={thRStyle} onClick={() => handleSort('vsSpend')}>vs Target <SortArrow col="vsSpend" sortCol={sortCol} sortDir={sortDir} /></th>
+              <th style={thRStyle} onClick={() => handleSort('funded')}>Funded $ <SortArrow col="funded" sortCol={sortCol} sortDir={sortDir} /></th>
+              <th style={thRStyle} onClick={() => handleSort('targetFunded')}>Target Funded $ <SortArrow col="targetFunded" sortCol={sortCol} sortDir={sortDir} /></th>
+              <th style={thRStyle} onClick={() => handleSort('vsFunded')}>vs Target <SortArrow col="vsFunded" sortCol={sortCol} sortDir={sortDir} /></th>
+              <th style={thRStyle} onClick={() => handleSort('roas')}>Funded ROAS <SortArrow col="roas" sortCol={sortCol} sortDir={sortDir} /></th>
             </tr>
           </thead>
           <tbody>
             {tableRows.map((card, i) => {
-              const { account, status, actualSpend, actualFunded, actualFundedCount, actualRoas, targetFunded } = card;
-              const rowStatus = status === 'loaded' ? getStatus(actualRoas, actualSpend) : null;
-              const days = getDaysRemaining(account.keyDates?.endDate ?? '');
-              const rowBg = i % 2 === 1 ? 'rgba(255,255,255,0.015)' : 'transparent';
-
-              const statusPill = rowStatus ? {
-                Scale:   { bg: 'rgba(34,197,94,0.12)',  border: 'rgba(34,197,94,0.35)',  color: '#22C55E' },
-                Monitor: { bg: 'rgba(245,158,11,0.12)', border: 'rgba(245,158,11,0.35)', color: '#F59E0B' },
-                Cut:     { bg: 'rgba(239,68,68,0.12)',  border: 'rgba(239,68,68,0.35)',  color: '#EF4444' },
-              }[rowStatus] : null;
+              const { account, status, actualSpend, targetSpend, actualFunded, targetFunded, actualRoas } = card;
+              const rowBg = i % 2 === 1 ? '#111f2d' : 'transparent';
+              const dash = <span style={{ color: '#4a5568' }}>—</span>;
 
               return (
                 <tr
@@ -336,32 +330,18 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
                   style={{ background: rowBg }}
                 >
                   <td style={tdStyle}>
-                    <span className="font-medium text-white hover:text-cyan-400 transition-colors">{account.name}</span>
+                    <span className="font-medium text-white">{account.name}</span>
                     {status === 'loading' && <span className="ml-2 text-[10px] animate-pulse" style={{ color: '#8899aa' }}>loading…</span>}
                     {status === 'error'   && <span className="ml-2 text-[10px]" style={{ color: '#EF4444' }}>error</span>}
                   </td>
-                  <td style={tdRStyle}>{status === 'loaded' ? fmtC(actualSpend) : '—'}</td>
-                  <td style={tdRStyle}>{status === 'loaded' ? fmtC(actualFunded) : '—'}</td>
-                  <td style={tdRStyle}>{status === 'loaded' && actualFundedCount > 0 ? Math.round(actualFundedCount).toLocaleString('en-US') : '—'}</td>
+                  <td style={tdRStyle}>{status === 'loaded' ? fmtC(actualSpend) : dash}</td>
+                  <td style={tdRStyle}>{status === 'loaded' && targetSpend > 0 ? fmtC(targetSpend) : dash}</td>
+                  <td style={tdRStyle}>{status === 'loaded' && targetSpend > 0 ? <DeltaPill actual={actualSpend} target={targetSpend} /> : dash}</td>
+                  <td style={tdRStyle}>{status === 'loaded' ? fmtC(actualFunded) : dash}</td>
+                  <td style={tdRStyle}>{status === 'loaded' && targetFunded > 0 ? fmtC(targetFunded) : dash}</td>
+                  <td style={tdRStyle}>{status === 'loaded' && targetFunded > 0 ? <DeltaPill actual={actualFunded} target={targetFunded} /> : dash}</td>
                   <td style={{ ...tdRStyle, color: status === 'loaded' ? roasColor(actualRoas, actualSpend) : '#8899aa', fontWeight: 600 }}>
-                    {status === 'loaded' && actualSpend > 0 ? fmtP(actualRoas) : '—'}
-                  </td>
-                  <td style={{ ...tdRStyle }}>
-                    {status === 'loaded' && targetFunded > 0
-                      ? <DeltaPill actual={actualFunded} target={targetFunded} />
-                      : <span style={{ color: '#4a5568' }}>—</span>}
-                  </td>
-                  <td style={{ ...tdStyle, textAlign: 'center' }}>
-                    {statusPill ? (
-                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full" style={{ backgroundColor: statusPill.bg, border: `1px solid ${statusPill.border}`, color: statusPill.color }}>
-                        {rowStatus}
-                      </span>
-                    ) : <span style={{ color: '#4a5568' }}>—</span>}
-                  </td>
-                  <td style={tdRStyle}>
-                    {days === null ? <span style={{ color: '#4a5568' }}>—</span>
-                      : days < 0 ? <span style={{ color: '#8899aa' }}>Ended</span>
-                      : <span style={{ color: days <= 7 ? '#EF4444' : days <= 14 ? '#F59E0B' : '#00B4D8' }}>{days}d</span>}
+                    {status === 'loaded' && actualSpend > 0 ? fmtP(actualRoas) : dash}
                   </td>
                 </tr>
               );

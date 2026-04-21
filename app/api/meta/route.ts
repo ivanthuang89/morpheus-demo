@@ -145,20 +145,22 @@ function computePriorRange(incoming: URLSearchParams): { since: string; until: s
 export async function GET(req: NextRequest) {
   console.log('[meta] Handler called — token present:', !!process.env.META_ACCESS_TOKEN, 'token length:', process.env.META_ACCESS_TOKEN?.length);
   const accessToken = process.env.META_ACCESS_TOKEN;
-  const adAccountId = process.env.META_AD_ACCOUNT_ID;
 
   if (!accessToken) {
     return NextResponse.json({ error: 'META_ACCESS_TOKEN not configured' }, { status: 500 });
   }
-  if (!adAccountId) {
-    return NextResponse.json({ error: 'META_AD_ACCOUNT_ID not configured' }, { status: 500 });
-  }
 
   try {
     const incoming = req.nextUrl.searchParams;
+    const rawAccountId = incoming.get('account_id');
+    if (!rawAccountId) {
+      return NextResponse.json({ error: 'account_id is required' }, { status: 400 });
+    }
+    const accountId = rawAccountId.startsWith('act_') ? rawAccountId : `act_${rawAccountId}`;
+
     const level = incoming.get('level') === 'ad' ? 'ad' : 'adset';
     const includeAdName = level === 'ad';
-    console.log(`[meta] Request — level=${level} date_preset=${incoming.get('date_preset')} since=${incoming.get('since')} until=${incoming.get('until')} account_id=${incoming.get('account_id') || adAccountId}`);
+    console.log(`[meta] Request — level=${level} date_preset=${incoming.get('date_preset')} since=${incoming.get('since')} until=${incoming.get('until')} account_id=${accountId}`);
 
     // Build current period params
     const params = new URLSearchParams({
@@ -175,10 +177,7 @@ export async function GET(req: NextRequest) {
         until: incoming.get('until'),
       }));
     }
-
-    const rawAccountId = incoming.get('account_id') || adAccountId;
-    const accountId = rawAccountId.startsWith('act_') ? rawAccountId : `act_${rawAccountId}`;
-    console.log(`[meta] Fetching — accountId=${accountId} fields=${includeAdName ? AD_FIELDS : ADSET_FIELDS} params=${[...params.entries()].filter(([k]) => k !== 'access_token').map(([k,v]) => `${k}=${v}`).join(' ')}`);
+    console.log(`[meta] Fetching — accountId=${accountId} fields=${includeAdName ? AD_FIELDS : ADSET_FIELDS} params=${[...params.entries()].filter(([k]) => k !== 'access_token').map(([k, v]) => `${k}=${v}`).join(' ')}`);
 
     // Build prior period params
     const priorRange = computePriorRange(incoming);

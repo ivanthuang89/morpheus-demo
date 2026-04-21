@@ -22,7 +22,7 @@ export const AD_ACCOUNTS: {
     keyDates: { period1: '', period2: '', period3: '', endDate: '2026-05-15' },
   },
   {
-    id: 'portal_4007',
+    id: 'act_756036956560992',
     name: 'EnergyX',
     portalId: '4007',
     sheetId: '',

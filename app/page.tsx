@@ -230,6 +230,7 @@ export default function Home() {
 
   // ── Auto-load Meta Ads data on mount and date/account changes ──────────────
   useEffect(() => {
+    if (!selectedAccountId.startsWith('act_')) return; // no Meta account configured
     if (dateRange === 'custom' && (!customStart || !customEnd)) return;
     let cancelled = false;
     const load = async () => {

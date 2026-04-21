@@ -358,6 +358,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
   }, []);
 
   const fetchData = useCallback(async (accountId: string, range: DateRange, start: string, end: string) => {
+    if (!accountId.startsWith('act_')) return; // no Meta account configured for this account
     setFetchLoading(true);
     setFetchError('');
     try {
@@ -712,6 +713,15 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
     : view === 'adset'
     ? tableW('adset', ADSET_COL_KEYS)
     : tableW('ad', AD_COL_KEYS);
+
+  if (!selectedAccountId.startsWith('act_')) {
+    return (
+      <div className="flex flex-col items-center justify-center py-24 text-zinc-500 gap-3">
+        <p className="text-sm font-medium text-zinc-400">Meta Ads not configured for this account.</p>
+        <p className="text-xs">Add a Meta ad account ID to lib/accounts.ts to enable this tab.</p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">

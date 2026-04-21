@@ -242,8 +242,7 @@ export async function fetchForecastData(
       'commit_campaign_forecast',
       fields,
       {
-        // TODO: make portal_uuid dynamic per account once confirmed working
-        'commit_campaign_forecast.portal_uuid': 'fa25f7b5-27fc-423b-ac40-7ef474a99ee2',
+        'fct_marketing_funnel_metrics.portal_id': portalId,
       },
     );
 

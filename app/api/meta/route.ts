@@ -143,6 +143,7 @@ function computePriorRange(incoming: URLSearchParams): { since: string; until: s
 }
 
 export async function GET(req: NextRequest) {
+  console.log('[meta] Handler called — token present:', !!process.env.META_ACCESS_TOKEN, 'token length:', process.env.META_ACCESS_TOKEN?.length);
   const accessToken = process.env.META_ACCESS_TOKEN;
   const adAccountId = process.env.META_AD_ACCOUNT_ID;
 

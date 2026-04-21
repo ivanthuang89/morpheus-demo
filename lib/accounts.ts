@@ -22,7 +22,7 @@ export const AD_ACCOUNTS: {
     keyDates: { period1: '', period2: '', period3: '', endDate: '2026-05-15' },
   },
   {
-    id: '',
+    id: 'portal_4007',
     name: 'EnergyX',
     portalId: '4007',
     sheetId: '',
@@ -30,7 +30,7 @@ export const AD_ACCOUNTS: {
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
-    id: '',
+    id: 'portal_4204',
     name: 'Frontieras',
     portalId: '4204',
     sheetId: '',
@@ -38,7 +38,7 @@ export const AD_ACCOUNTS: {
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
-    id: '',
+    id: 'portal_4289',
     name: 'TerraCycle',
     portalId: '4289',
     sheetId: '',
@@ -46,7 +46,7 @@ export const AD_ACCOUNTS: {
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
-    id: '',
+    id: 'portal_4128',
     name: 'Bouqs',
     portalId: '4128',
     sheetId: '',
@@ -54,7 +54,7 @@ export const AD_ACCOUNTS: {
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
-    id: '',
+    id: 'portal_4082',
     name: 'Tipsy Putt',
     portalId: '4082',
     sheetId: '',
@@ -62,7 +62,7 @@ export const AD_ACCOUNTS: {
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
-    id: '',
+    id: 'portal_4159',
     name: 'United States Tungsten',
     portalId: '4159',
     sheetId: '',

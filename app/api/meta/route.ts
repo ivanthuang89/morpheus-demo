@@ -157,6 +157,7 @@ export async function GET(req: NextRequest) {
     const incoming = req.nextUrl.searchParams;
     const level = incoming.get('level') === 'ad' ? 'ad' : 'adset';
     const includeAdName = level === 'ad';
+    console.log(`[meta] Request — level=${level} date_preset=${incoming.get('date_preset')} since=${incoming.get('since')} until=${incoming.get('until')} account_id=${incoming.get('account_id') || adAccountId}`);
 
     // Build current period params
     const params = new URLSearchParams({
@@ -176,6 +177,7 @@ export async function GET(req: NextRequest) {
 
     const rawAccountId = incoming.get('account_id') || adAccountId;
     const accountId = rawAccountId.startsWith('act_') ? rawAccountId : `act_${rawAccountId}`;
+    console.log(`[meta] Fetching — accountId=${accountId} fields=${includeAdName ? AD_FIELDS : ADSET_FIELDS} params=${[...params.entries()].filter(([k]) => k !== 'access_token').map(([k,v]) => `${k}=${v}`).join(' ')}`);
 
     // Build prior period params
     const priorRange = computePriorRange(incoming);
@@ -210,7 +212,9 @@ export async function GET(req: NextRequest) {
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    console.error(`[meta] route error: ${msg}`);
-    return NextResponse.json({ error: msg }, { status: 500 });
+    const stack = err instanceof Error ? err.stack ?? '' : '';
+    console.error(`[meta] Route error: ${msg}`);
+    console.error(`[meta] Stack: ${stack}`);
+    return NextResponse.json({ error: msg, stack: stack.split('\n').slice(0, 8).join(' | ') }, { status: 500 });
   }
 }

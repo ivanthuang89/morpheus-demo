@@ -507,13 +507,24 @@ export default function Home() {
               </button>
               <button
                 onClick={() => setPacingSubView('meta-ads-tracker')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+                className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors flex items-center gap-1.5 ${
                   pacingSubView === 'meta-ads-tracker'
                     ? 'bg-zinc-700 text-white'
                     : 'text-zinc-500 hover:text-zinc-300'
                 }`}
               >
                 Meta Ads Tracker
+                {metaLoading && selectedAccountId.startsWith('act_') && (
+                  <svg className="animate-spin w-2.5 h-2.5 shrink-0 text-zinc-400" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                  </svg>
+                )}
+                {!metaLoading && appData.current.length > 0 && selectedAccountId.startsWith('act_') && (
+                  <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-bold rounded-full bg-emerald-900/60 text-emerald-400 border border-emerald-700/50">
+                    {appData.current.length}
+                  </span>
+                )}
               </button>
               <button
                 onClick={() => setPacingSubView('snapshot')}

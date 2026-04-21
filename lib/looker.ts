@@ -137,6 +137,27 @@ async function discoverLookerModels(): Promise<void> {
   ));
 }
 
+// ── Portal discovery ───────────────────────────────────────────────────────────
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function fetchAllPortalIds(): Promise<any[]> {
+  const rows = await queryLookerExplore(
+    'marketing_performance',
+    'paid_media_metrics',
+    [
+      'dim_deal_portal.company_id',
+      'dim_deal_portal.portal_uid',
+      'dim_deal_portal.deal_id',
+      'dim_deal_portal.deal_id_with_name',
+    ],
+    {},
+    500,
+  );
+  console.log(`[looker] fetchAllPortalIds: ${rows.length} portals returned`);
+  console.log('[looker] fetchAllPortalIds full response:', JSON.stringify(rows, null, 2));
+  return rows;
+}
+
 // ── Daily pacing actuals ────────────────────────────────────────────────────────
 
 export interface LookerDailyRow {

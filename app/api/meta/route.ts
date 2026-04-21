@@ -83,7 +83,9 @@ async function fetchAllPages(
     };
 
     if (!res.ok || json.error) {
-      throw new Error(json.error?.message ?? `Meta API returned ${res.status}`);
+      const errBody = JSON.stringify(json);
+      console.error(`[meta] API error — status=${res.status} url=${url.split('?')[0]} body=${errBody.slice(0, 1000)}`);
+      throw new Error(json.error?.message ?? `Meta API returned ${res.status}: ${errBody}`);
     }
 
     for (const row of json.data ?? []) {
@@ -207,9 +209,8 @@ export async function GET(req: NextRequest) {
       fetched_at: new Date().toISOString(),
     });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Failed to fetch from Meta API' },
-      { status: 500 }
-    );
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`[meta] route error: ${msg}`);
+    return NextResponse.json({ error: msg }, { status: 500 });
   }
 }

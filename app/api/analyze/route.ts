@@ -3,10 +3,22 @@ import Anthropic from '@anthropic-ai/sdk';
 import { google } from 'googleapis';
 import { AD_ACCOUNTS, KeyDates } from '@/lib/accounts';
 import { parseAdSetName } from '@/lib/parseData';
-import { fetchSheetsData, buildSheetsContext, buildGeoContext, buildAgeContext, buildPartnershipsData, buildPartnershipsContext, type SheetRow, type PartnershipRow } from '@/lib/sheets';
+import { fetchSheetsData, buildSheetsContext, buildGeoContext, buildAgeContext, buildPartnershipsData, buildPartnershipsContext, type SheetRow, type PartnershipRow, type GeoRow, type AgeRow } from '@/lib/sheets';
 import { fetchDISRows, buildDISContext, getDisAuth } from '@/lib/dis';
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+
+// ── Module-level context cache ─────────────────────────────────────────────────
+interface ContextCache {
+  ts: number;
+  daily: SheetRow[];
+  geo: GeoRow[];
+  age: AgeRow[];
+  partnerships: PartnershipRow[];
+  contentAnalysis: CaRow[];
+}
+const contextCacheMap = new Map<string, ContextCache>();
+const CONTEXT_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
 /** Resolve any date range preset to explicit ISO YYYY-MM-DD start/end strings. */
 function computeEffectiveDates(
@@ -266,7 +278,7 @@ async function fetchContentAnalysisRows(issuerName: string, effectiveStart: stri
       return true;
     })
     .sort((a, b) => b.roas - a.roas)
-    .slice(0, 40);
+    .slice(0, 25);
 }
 
 function buildContentAnalysisContext(rows: CaRow[]): string {
@@ -459,43 +471,70 @@ export async function POST(req: NextRequest) {
     const resolvedSheetId = account?.sheetId ?? AD_ACCOUNTS[0].sheetId ?? '';
     const resolvedPartnershipsSheetId = account?.partnershipsSheetId ?? AD_ACCOUNTS[0].partnershipsSheetId ?? '';
 
-    // Run all external fetches in parallel
-    const [sheetsResult, partnershipsResult, disResult, caResult] = await Promise.allSettled([
-      fetchSheetsData(resolvedSheetId),
-      buildPartnershipsData(resolvedPartnershipsSheetId),
-      fetchDISRows(),
-      fetchContentAnalysisRows(accountName ?? '', effectiveStart, effectiveEnd),
-    ]);
+    // ── Context cache check ────────────────────────────────────────────────────
+    const cacheKey = dateRange === 'custom'
+      ? `${accountId ?? 'none'}_custom_${startDate ?? ''}_${endDate ?? ''}`
+      : `${accountId ?? 'none'}_${dateRange ?? 'last_30d'}`;
 
-    // Cross-channel Google Sheets context — FULL dataset, unfiltered
+    const cachedCtx = contextCacheMap.get(cacheKey);
     let dailyRows: SheetRow[] = [];
-    let sheetsContext = '';
-    let geoContext = '';
-    let ageContext = '';
-    if (sheetsResult.status === 'fulfilled') {
-      dailyRows = sheetsResult.value.daily;
-      console.log(`[analyze] sheets rows (full dataset): ${dailyRows.length}`);
-      sheetsContext = buildSheetsContext(dailyRows);
-      geoContext  = buildGeoContext(sheetsResult.value.geo);
-      ageContext  = buildAgeContext(sheetsResult.value.age);
+    let cachedGeo: GeoRow[] = [];
+    let cachedAge: AgeRow[] = [];
+    let rawPartnershipRows: PartnershipRow[] = [];
+    let contentAnalysisRows: CaRow[] = [];
+
+    if (cachedCtx && Date.now() - cachedCtx.ts < CONTEXT_CACHE_TTL) {
+      console.log(`[analyze] cache hit — accountId=${accountId ?? 'none'}`);
+      dailyRows          = cachedCtx.daily;
+      cachedGeo          = cachedCtx.geo;
+      cachedAge          = cachedCtx.age;
+      rawPartnershipRows = cachedCtx.partnerships;
+      contentAnalysisRows = cachedCtx.contentAnalysis;
+    } else {
+      console.log(`[analyze] cache miss — accountId=${accountId ?? 'none'}`);
+      const [sheetsResult, partnershipsResult, caResult] = await Promise.allSettled([
+        fetchSheetsData(resolvedSheetId),
+        buildPartnershipsData(resolvedPartnershipsSheetId),
+        fetchContentAnalysisRows(accountName ?? '', effectiveStart, effectiveEnd),
+      ]);
+      if (sheetsResult.status === 'fulfilled') {
+        dailyRows = sheetsResult.value.daily;
+        // Top 15 states by funded investors
+        cachedGeo = [...sheetsResult.value.geo].sort((a, b) => b.funded - a.funded).slice(0, 15);
+        cachedAge = sheetsResult.value.age; // all age rows (~7)
+      }
+      if (partnershipsResult.status === 'fulfilled') rawPartnershipRows = partnershipsResult.value;
+      if (caResult.status === 'fulfilled') contentAnalysisRows = caResult.value; // already sorted by ROAS, sliced to 25
+      contextCacheMap.set(cacheKey, { ts: Date.now(), daily: dailyRows, geo: cachedGeo, age: cachedAge, partnerships: rawPartnershipRows, contentAnalysis: contentAnalysisRows });
     }
 
-    // Partnerships context — filtered to selected date range (per-publisher send detail)
-    let rawPartnershipRows: PartnershipRow[] = [];
+    // DIS data — cross-account, fetch uncached
+    const disResult = await fetchDISRows().catch(() => null);
+    const disContext = disResult ? buildDISContext(disResult) : '';
+
+    // Daily rows capped to last 30 days for agent context (agents need recent performance, not full history)
+    const todayISO = new Date().toISOString().slice(0, 10);
+    const last30ISO = (() => { const d = new Date(); d.setDate(d.getDate() - 30); return d.toISOString().slice(0, 10); })();
+    const dailyLast30 = filterDailyByRange(dailyRows, last30ISO, todayISO);
+
+    // Build context strings
+    const sheetsContext = buildSheetsContext(dailyLast30);
+    const geoContext    = buildGeoContext(cachedGeo);
+    const ageContext    = buildAgeContext(cachedAge);
+
+    // Partnerships — filtered to date range, capped top 15 by ROAS
     let partnershipsContext = '';
-    if (partnershipsResult.status === 'fulfilled') {
-      rawPartnershipRows = partnershipsResult.value;
-      if (rawPartnershipRows.length > 0) {
-        const pStart = new Date(effectiveStart + 'T00:00:00');
-        const pEnd   = new Date(effectiveEnd   + 'T23:59:59');
-        const filteredPartnershipRows = rawPartnershipRows.filter(r => {
-          const d = parsePartnershipDate(r.date);
-          return d && d >= pStart && d <= pEnd;
-        });
-        const rowsForContext = filteredPartnershipRows.length > 0 ? filteredPartnershipRows : rawPartnershipRows;
-        const terminologyNote = `\n\nNote: "Newsletters" and "Partnerships" refer to the same channel. When the user asks about newsletter performance, publisher performance, or sponsored sends, reference the partnerships data below.`;
-        partnershipsContext = terminologyNote + buildPartnershipsContext(rowsForContext);
-      }
+    if (rawPartnershipRows.length > 0) {
+      const pStart = new Date(effectiveStart + 'T00:00:00');
+      const pEnd   = new Date(effectiveEnd   + 'T23:59:59');
+      const filteredPartnershipRows = rawPartnershipRows.filter(r => {
+        const d = parsePartnershipDate(r.date);
+        return d && d >= pStart && d <= pEnd;
+      });
+      const rowsForContext = filteredPartnershipRows.length > 0 ? filteredPartnershipRows : rawPartnershipRows;
+      const cappedRows = [...rowsForContext].sort((a, b) => b.roas - a.roas).slice(0, 15);
+      const terminologyNote = `\n\nNote: "Newsletters" and "Partnerships" refer to the same channel. When the user asks about newsletter performance, publisher performance, or sponsored sends, reference the partnerships data below.`;
+      partnershipsContext = terminologyNote + buildPartnershipsContext(cappedRows);
     }
 
     // Dual partnerships context — period-filtered summary of both views
@@ -506,18 +545,14 @@ export async function POST(req: NextRequest) {
       effectiveEnd,
     );
 
-    // Publisher intelligence from historical DIS dataset
-    let disContext = '';
-    if (disResult.status === 'fulfilled') {
-      disContext = buildDISContext(disResult.value);
+    // Content Analysis — newsletter placement intelligence (excluded from report mode)
+    let contentAnalysisContext = '';
+    if (!reportMode) {
+      contentAnalysisContext = buildContentAnalysisContext(contentAnalysisRows);
     }
 
-    // Content Analysis — newsletter placement intelligence (Creative Director + Paid Media Expert only)
-    let contentAnalysisContext = '';
-    if (!reportMode && caResult.status === 'fulfilled') {
-      contentAnalysisContext = buildContentAnalysisContext(caResult.value);
-      console.log(`[analyze] content analysis rows: ${caResult.value.length}`);
-    }
+    // Log context sizes
+    console.log(`[analyze] context — daily=${dailyLast30.length} geo=${cachedGeo.length} age=${cachedAge.length} partnerships=${rawPartnershipRows.length} content=${contentAnalysisRows.length}`);
 
     // Ground truth — always injected so totals are never ambiguous
     const groundTruth = buildGroundTruth(adSets, accountName, dateLabel);

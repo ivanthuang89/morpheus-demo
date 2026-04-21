@@ -17,9 +17,9 @@ const SEARCHES: { label: string; filter: string }[] = [
   { label: 'Frontieras',           filter: '%Frontieras%' },
   { label: 'TerraCycle',           filter: '%TerraCycle%' },
   { label: 'Bouqs',                filter: '%Bouqs%' },
-  { label: 'ART',                  filter: '%ART%' },
+  { label: 'ART',                  filter: '%Automated Retail%' },
   { label: 'Tipsy Putt',           filter: '%Tipsy%' },
-  { label: 'Dit AgTech',           filter: '%Dit%' },
+  { label: 'Dit AgTech',           filter: '%DIT AgTech%' },
   { label: 'United States Tungsten', filter: '%Tungsten%' },
 ];
 

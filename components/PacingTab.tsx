@@ -722,6 +722,11 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
         </button>
       )}
 
+      {/* Account name title */}
+      {accountName && (
+        <h1 style={{ fontSize: 24, fontWeight: 700, color: '#e2e8f0', margin: 0 }}>{accountName}</h1>
+      )}
+
       {/* Header */}
       <div className="flex items-center gap-3">
         <h2 className="text-lg font-semibold text-white">Pacing</h2>

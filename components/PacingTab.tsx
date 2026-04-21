@@ -109,6 +109,7 @@ interface ChannelEntry {
   roas: number;
   pixelFundedDollars: number;
   pixelRoas: number;
+  cpPixelFunded: number;
 }
 
 const CHANNEL_TYPE_MAP: Record<string, 'paid' | 'comms' | 'referral' | 'partnerships' | 'organic'> = {
@@ -516,6 +517,7 @@ function ChannelSubPage({ channel, daily, dateRange, customStart, customEnd, ran
       roas: spend > 0 ? (fundedDollars / spend) * 100 : 0,
       pixelFundedDollars,
       pixelRoas: spend > 0 && pixelFundedDollars > 0 ? (pixelFundedDollars / spend) * 100 : 0,
+      cpPixelFunded: 0,
     };
   }, [channel.name, daily, dateRange, customStart, customEnd]);
 
@@ -573,7 +575,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
   const [typeFilter,      setTypeFilter]      = useState<TypeFilter>('');
   const [statusFilter,    setStatusFilter]    = useState<StatusFilter>('');
   const [selectedChannel, setSelectedChannel] = useState<ChannelEntry | null>(null);
-  const [chSortCol,       setChSortCol]       = useState<'name' | 'spend' | 'fundedDollars' | 'funded' | 'roas' | 'pixelFundedDollars' | 'pixelRoas'>('roas');
+  const [chSortCol,       setChSortCol]       = useState<'name' | 'spend' | 'fundedDollars' | 'funded' | 'cpFunded' | 'roas' | 'pixelFundedDollars' | 'cpPixelFunded' | 'pixelRoas'>('roas');
   const [chSortDir,       setChSortDir]       = useState<SortDir>('desc');
 
   useEffect(() => {
@@ -657,6 +659,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
       roas: d.spend > 0 ? (d.fundedDollars / d.spend) * 100 : 0,
       pixelFundedDollars: d.pixelFundedDollars,
       pixelRoas: d.spend > 0 && d.pixelFundedDollars > 0 ? (d.pixelFundedDollars / d.spend) * 100 : 0,
+      cpPixelFunded: 0, // pixel investor count not available in current data model
     }))
     .sort((a, b) => b.spend - a.spend);
 
@@ -777,13 +780,14 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
 
             const sortedChannels = [...filteredChannels].sort((a, b) => {
               const dir = chSortDir === 'desc' ? -1 : 1;
-              if (chSortCol === 'name')              return a.name.localeCompare(b.name) * dir;
-              if (chSortCol === 'spend')             return (a.spend - b.spend) * dir;
-              if (chSortCol === 'fundedDollars')     return (a.fundedDollars - b.fundedDollars) * dir;
-              if (chSortCol === 'funded')            return (a.funded - b.funded) * dir;
-              if (chSortCol === 'roas')              return (a.roas - b.roas) * dir;
+              if (chSortCol === 'name')               return a.name.localeCompare(b.name) * dir;
+              if (chSortCol === 'spend')              return (a.spend - b.spend) * dir;
+              if (chSortCol === 'fundedDollars')      return (a.fundedDollars - b.fundedDollars) * dir;
               if (chSortCol === 'pixelFundedDollars') return (a.pixelFundedDollars - b.pixelFundedDollars) * dir;
-              if (chSortCol === 'pixelRoas')         return (a.pixelRoas - b.pixelRoas) * dir;
+              if (chSortCol === 'cpFunded')           return (a.cpFunded - b.cpFunded) * dir;
+              if (chSortCol === 'cpPixelFunded')      return (a.cpPixelFunded - b.cpPixelFunded) * dir;
+              if (chSortCol === 'roas')               return (a.roas - b.roas) * dir;
+              if (chSortCol === 'pixelRoas')          return (a.pixelRoas - b.pixelRoas) * dir;
               return 0;
             });
 
@@ -815,10 +819,11 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                       <th style={thS} onClick={() => handleChSort('name')}>Channel{arrow('name')}</th>
                       <th style={thC} onClick={() => handleChSort('spend')}>Spend{arrow('spend')}</th>
                       <th style={thC} onClick={() => handleChSort('fundedDollars')}>Funded ${arrow('fundedDollars')}</th>
-                      <th style={thC} onClick={() => handleChSort('funded')}>Funded Investors{arrow('funded')}</th>
-                      <th style={thC} onClick={() => handleChSort('roas')}>Funded ROAS{arrow('roas')}</th>
                       {hasPixel && <th style={thC} onClick={() => handleChSort('pixelFundedDollars')}>Funded $ (Pixel){arrow('pixelFundedDollars')}</th>}
-                      {hasPixel && <th style={thC} onClick={() => handleChSort('pixelRoas')}>ROAS (Pixel){arrow('pixelRoas')}</th>}
+                      <th style={thC} onClick={() => handleChSort('cpFunded')}>Cost per Funded{arrow('cpFunded')}</th>
+                      {hasPixel && <th style={thC} onClick={() => handleChSort('cpPixelFunded')}>Cost per Funded (Pixel){arrow('cpPixelFunded')}</th>}
+                      <th style={thC} onClick={() => handleChSort('roas')}>Funded ROAS{arrow('roas')}</th>
+                      {hasPixel && <th style={thC} onClick={() => handleChSort('pixelRoas')}>Funded ROAS (Pixel){arrow('pixelRoas')}</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -839,13 +844,12 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                           </td>
                           <td style={tdC}>{ch.spend > 0 ? fmtD(ch.spend) : dash}</td>
                           <td style={tdC}>{ch.fundedDollars > 0 ? fmtD(ch.fundedDollars) : dash}</td>
-                          <td style={tdC}>{ch.funded > 0 ? Math.round(ch.funded).toLocaleString('en-US') : dash}</td>
+                          {hasPixel && <td style={tdC}>{ch.pixelFundedDollars > 0 ? fmtD(ch.pixelFundedDollars) : dash}</td>}
+                          <td style={tdC}>{ch.cpFunded > 0 ? fmtD(ch.cpFunded) : dash}</td>
+                          {hasPixel && <td style={tdC}>{ch.cpPixelFunded > 0 ? fmtD(ch.cpPixelFunded) : dash}</td>}
                           <td style={{ ...tdC, fontWeight: 600, color: roasClr(ch.roas, ch.spend) }}>
                             {ch.spend > 0 ? ch.roas.toFixed(0) + '%' : dash}
                           </td>
-                          {hasPixel && (
-                            <td style={tdC}>{ch.pixelFundedDollars > 0 ? fmtD(ch.pixelFundedDollars) : dash}</td>
-                          )}
                           {hasPixel && (
                             <td style={{ ...tdC, fontWeight: 600, color: ch.pixelFundedDollars > 0 ? roasClr(ch.pixelRoas, ch.spend) : '#8899aa' }}>
                               {ch.pixelFundedDollars > 0 ? ch.pixelRoas.toFixed(0) + '%' : dash}

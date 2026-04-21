@@ -21,5 +21,28 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '1lDCmBRzPCHq-6bdadSkni80La25FjfHkk9wGaKEDZOc', // Partnerships tab (Google Sheets)
     keyDates: { period1: '', period2: '', period3: '', endDate: '2026-05-15' },
   },
-  // Add other accounts here once their Looker Looks are built and portalId is confirmed
+  {
+    id: '',
+    name: 'Tipsy Putt',
+    portalId: '4082',
+    sheetId: '',
+    partnershipsSheetId: '',
+    keyDates: { period1: '', period2: '', period3: '', endDate: '' },
+  },
+  {
+    id: '',
+    name: 'Bouqs',
+    portalId: '4128',
+    sheetId: '',
+    partnershipsSheetId: '',
+    keyDates: { period1: '', period2: '', period3: '', endDate: '' },
+  },
+  {
+    id: '',
+    name: 'United States Tungsten',
+    portalId: '4159',
+    sheetId: '',
+    partnershipsSheetId: '',
+    keyDates: { period1: '', period2: '', period3: '', endDate: '' },
+  },
 ];

@@ -207,12 +207,24 @@ export default function Home() {
 
   // ── Global account selector ────────────────────────────────────────────────
   const [selectedAccountId, setSelectedAccountId] = useState<string>(AD_ACCOUNTS[0].id);
+  const [accountContextActive, setAccountContextActive] = useState(false);
 
   const handleAccountChange = (accountId: string) => {
     setSelectedAccountId(accountId);
     const account = accounts.find(a => a.id === accountId);
     setAppData(prev => ({ ...prev, current: [], accountId, accountName: account?.name ?? '' }));
     setFetchKey(k => k + 1);
+  };
+
+  const handleNavigateToAccount = (accountId: string) => {
+    handleAccountChange(accountId);
+    setAccountContextActive(true);
+    setActiveTab('pacing');
+  };
+
+  const handleBackToOverview = () => {
+    setAccountContextActive(false);
+    setActiveTab('overview');
   };
 
   // ── Global date range state ────────────────────────────────────────────────
@@ -235,6 +247,8 @@ export default function Home() {
     let cancelled = false;
     const load = async () => {
       setMetaLoading(true);
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 5000);
       try {
         const params = new URLSearchParams();
         params.set('account_id', selectedAccountId);
@@ -256,7 +270,8 @@ export default function Home() {
         } else {
           params.set('date_preset', dateRange);
         }
-        const res = await fetch(`/api/meta?${params.toString()}`);
+        const res = await fetch(`/api/meta?${params.toString()}`, { signal: controller.signal });
+        clearTimeout(timeoutId);
         if (cancelled || !res.ok) return;
         const json = await res.json();
         if (cancelled) return;
@@ -271,7 +286,8 @@ export default function Home() {
             accountId: selectedAccountId,
           });
         }
-      } catch { /* silent — background load */ } finally {
+      } catch { /* silent — background load, times out after 5s */ } finally {
+        clearTimeout(timeoutId);
         if (!cancelled) setMetaLoading(false);
       }
     };
@@ -342,20 +358,30 @@ export default function Home() {
             <nav className="flex-1 flex items-center min-w-0">
               <div className={`flex items-center ${navMode === 'dis' ? 'overflow-x-auto' : ''}`}>
                 {navMode === 'morpheus' ? (
-                  TABS.map(tab => (
+                  TABS.map(tab => {
+                    const disabled = tab.id !== 'overview' && !accountContextActive;
+                    return (
                     <button
                       key={tab.id}
-                      onClick={() => setActiveTab(tab.id)}
+                      onClick={() => {
+                        if (disabled) return;
+                        if (tab.id === 'overview') handleBackToOverview();
+                        else setActiveTab(tab.id);
+                      }}
                       onMouseDown={e => e.preventDefault()}
+                      title={disabled ? 'Select an account to view' : undefined}
                       className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
-                        activeTab === tab.id
+                        disabled ? 'opacity-40 cursor-not-allowed' : ''
+                      } ${
+                        activeTab === tab.id && !disabled
                           ? 'text-white bg-zinc-800'
-                          : 'text-zinc-500 hover:text-zinc-300'
+                          : disabled ? 'text-zinc-500' : 'text-zinc-500 hover:text-zinc-300'
                       }`}
                     >
                       {tab.label}
                     </button>
-                  ))
+                    );
+                  })
                 ) : (
                   DIS_TABS.map(tab => (
                     <button
@@ -379,15 +405,6 @@ export default function Home() {
             <div className="flex items-center gap-1.5 shrink-0">
               {navMode === 'morpheus' && (
                 <>
-                  {/* Account selector */}
-                  <select
-                    value={selectedAccountId}
-                    onChange={e => handleAccountChange(e.target.value)}
-                    className="bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1 text-zinc-300 text-xs focus:outline-none focus:border-cyan-500 cursor-pointer"
-                  >
-                    {accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
-                  </select>
-
                   {/* Date range pill */}
                   <DateRangePill
                     dateRange={dateRange}
@@ -417,6 +434,35 @@ export default function Home() {
 
           </div>
         </div>
+
+        {/* Account context subheader — visible only when an account is selected */}
+        {navMode === 'morpheus' && accountContextActive && (
+          <div className="border-t border-zinc-800">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center justify-between h-10">
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={handleBackToOverview}
+                  onMouseDown={e => e.preventDefault()}
+                  className="text-xs transition-colors hover:text-zinc-300"
+                  style={{ color: '#8899aa', cursor: 'pointer', background: 'none', border: 'none', padding: 0 }}
+                >
+                  ← Overview
+                </button>
+                <div className="w-px h-4 bg-zinc-700" />
+                <span style={{ fontSize: 18, fontWeight: 700, color: '#e2e8f0' }}>
+                  {accounts.find(a => a.id === selectedAccountId)?.name}
+                </span>
+              </div>
+              <select
+                value={selectedAccountId}
+                onChange={e => handleAccountChange(e.target.value)}
+                className="bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1 text-zinc-300 text-xs focus:outline-none focus:border-cyan-500 cursor-pointer"
+              >
+                {accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </select>
+            </div>
+          </div>
+        )}
       </header>
 
       {/* Main Content */}
@@ -440,10 +486,7 @@ export default function Home() {
             dateRange={dateRange}
             customStart={customStart}
             customEnd={customEnd}
-            onNavigateToAccount={(accountId) => {
-              handleAccountChange(accountId);
-              setActiveTab('pacing');
-            }}
+            onNavigateToAccount={handleNavigateToAccount}
           />
         )}
 
@@ -496,7 +539,6 @@ export default function Home() {
                 accountId={selectedAccountId}
                 accountName={appData.accountName ?? AD_ACCOUNTS.find(a => a.id === selectedAccountId)?.name ?? ''}
                 onNavigateToPartnerships={() => setActiveTab('partnerships')}
-                onNavigateToOverview={() => setActiveTab('overview')}
               />
             )}
             {pacingSubView === 'meta-ads-tracker' && (

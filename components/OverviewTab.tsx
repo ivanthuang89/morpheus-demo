@@ -27,7 +27,6 @@ interface OverviewTabProps {
 
 type SortCol = 'name' | 'spend' | 'targetSpend' | 'vsSpend' | 'funded' | 'targetFunded' | 'vsFunded' | 'roas';
 type SortDir = 'asc' | 'desc';
-type StatusFilter = '' | 'Scale' | 'Monitor' | 'Cut';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -94,13 +93,6 @@ function getDaysRemaining(endDate: string): number | null {
   return Math.ceil((end.getTime() - today.getTime()) / 86400000);
 }
 
-function getStatus(roas: number, spend: number): StatusFilter {
-  if (spend === 0) return '';
-  if (roas >= 150) return 'Scale';
-  if (roas < 100)  return 'Cut';
-  return 'Monitor';
-}
-
 // ── Sub-components ────────────────────────────────────────────────────────────
 
 function DeltaPill({ actual, target }: { actual: number; target: number }) {
@@ -130,8 +122,6 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
   );
   const [sortCol, setSortCol] = useState<SortCol>('roas');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('');
-
   useEffect(() => {
     setCards(accounts.map(a => ({ account: a, status: 'loading', actualSpend: 0, targetSpend: 0, actualFunded: 0, targetFunded: 0, actualRoas: 0, actualFundedCount: 0 })));
 
@@ -163,25 +153,15 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
   const totals = useMemo(() => {
     const totalSpend        = loaded.reduce((s, c) => s + c.actualSpend, 0);
     const totalFunded       = loaded.reduce((s, c) => s + c.actualFunded, 0);
-    const totalInvestors    = loaded.reduce((s, c) => s + c.actualFundedCount, 0);
     const blendedRoas       = totalSpend > 0 ? (totalFunded / totalSpend) * 100 : 0;
     const targetSpend       = loaded.reduce((s, c) => s + c.targetSpend, 0);
     const targetFunded      = loaded.reduce((s, c) => s + c.targetFunded, 0);
-    return { totalSpend, totalFunded, totalInvestors, blendedRoas, targetSpend, targetFunded };
-  }, [loaded]);
-
-  // Health counts
-  const healthCounts = useMemo(() => {
-    const scale   = loaded.filter(c => getStatus(c.actualRoas, c.actualSpend) === 'Scale').length;
-    const monitor = loaded.filter(c => getStatus(c.actualRoas, c.actualSpend) === 'Monitor').length;
-    const cut     = loaded.filter(c => getStatus(c.actualRoas, c.actualSpend) === 'Cut').length;
-    return { scale, monitor, cut };
+    return { totalSpend, totalFunded, blendedRoas, targetSpend, targetFunded };
   }, [loaded]);
 
   // Sorted + filtered rows
   const tableRows = useMemo(() => {
-    let rows = [...cards];
-    if (statusFilter) rows = rows.filter(c => getStatus(c.actualRoas, c.actualSpend) === statusFilter);
+    const rows = [...cards];
 
     rows.sort((a, b) => {
       const dir = sortDir === 'asc' ? 1 : -1;
@@ -204,14 +184,12 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
       return 0;
     });
     return rows;
-  }, [cards, sortCol, sortDir, statusFilter]);
+  }, [cards, sortCol, sortDir]);
 
   const handleSort = (col: SortCol) => {
     if (col === sortCol) setSortDir(d => d === 'asc' ? 'desc' : 'asc');
     else { setSortCol(col); setSortDir('desc'); }
   };
-
-  const toggleStatusFilter = (s: StatusFilter) => setStatusFilter(prev => prev === s ? '' : s);
 
   const dateLabel = getDateLabel(dateRange, customStart, customEnd);
   const allLoading = cards.every(c => c.status === 'loading');
@@ -231,9 +209,9 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
   };
 
   const thStyle: React.CSSProperties = { fontSize: 11, color: '#8899aa', fontWeight: 500, padding: '8px 16px', textAlign: 'left', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' };
-  const thRStyle: React.CSSProperties = { ...thStyle, textAlign: 'right' };
+  const thCStyle: React.CSSProperties = { ...thStyle, textAlign: 'center' };
   const tdStyle: React.CSSProperties = { fontSize: 12, color: '#cbd5e1', padding: '10px 16px', borderBottom: '1px solid #1a2d3d' };
-  const tdRStyle: React.CSSProperties = { ...tdStyle, textAlign: 'right', fontFamily: 'ui-monospace, monospace' };
+  const tdCStyle: React.CSSProperties = { ...tdStyle, textAlign: 'center', fontFamily: 'ui-monospace, monospace' };
 
   return (
     <div className="space-y-5">
@@ -249,57 +227,21 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
 
       {/* SECTION 1 — Portfolio Summary Bar */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        {[
-          { label: 'Total Spend',       value: fmtC(totals.totalSpend),     target: totals.targetSpend,  actual: totals.totalSpend,  color: '#e2e8f0' },
-          { label: 'Total Funded $',    value: fmtC(totals.totalFunded),    target: totals.targetFunded, actual: totals.totalFunded, color: '#e2e8f0' },
-          { label: 'Blended ROAS',      value: totals.totalSpend > 0 ? fmtP(totals.blendedRoas) : '—', target: 0, actual: 0, color: roasColor(totals.blendedRoas, totals.totalSpend) },
-          { label: 'Funded Investors',  value: Math.round(totals.totalInvestors).toLocaleString('en-US'), target: 0, actual: 0, color: '#e2e8f0' },
-        ].map(({ label, value, target, actual, color }) => (
-          <div key={label} className="bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-3.5">
-            <p className="text-[10px] uppercase tracking-wide mb-1" style={{ color: '#8899aa' }}>{label}</p>
-            <p className="text-xl font-bold" style={{ color }}>{value}</p>
-            {target > 0 && (
-              <div className="flex items-center gap-1.5 mt-1">
-                <span className="text-[10px]" style={{ color: '#8899aa' }}>vs target</span>
-                <DeltaPill actual={actual} target={target} />
-              </div>
-            )}
+        {(() => {
+          const costPerFunded = totals.totalFunded > 0 ? totals.totalSpend / totals.totalFunded : null;
+          return [
+            { label: 'Total Funded $',    value: fmtC(totals.totalFunded),    color: '#e2e8f0' },
+            { label: 'Blended ROAS',      value: totals.totalSpend > 0 ? fmtP(totals.blendedRoas) : '—', color: roasColor(totals.blendedRoas, totals.totalSpend) },
+            { label: 'Total Spend',       value: fmtC(totals.totalSpend),     color: '#e2e8f0' },
+            { label: 'Cost per Funded $', value: costPerFunded !== null ? `$${costPerFunded.toFixed(2)}` : '—', color: '#e2e8f0' },
+          ];
+        })().map(({ label, value, color }) => (
+          <div key={label} className="border rounded-xl px-4 py-4 text-center" style={{ backgroundColor: '#1a2d3d', borderColor: 'rgba(0,180,216,0.15)' }}>
+            <p className="text-[10px] uppercase tracking-wide mb-2" style={{ color: '#8899aa' }}>{label}</p>
+            <p className="font-bold" style={{ color, fontSize: 38 }}>{value}</p>
           </div>
         ))}
       </div>
-
-      {/* SECTION 2 — Portfolio Health Strip */}
-      {loaded.length > 0 && (
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-[10px] uppercase tracking-wide mr-1" style={{ color: '#8899aa' }}>Filter:</span>
-          {([
-            { label: 'Scale',   count: healthCounts.scale,   value: 'Scale' as StatusFilter,   bg: 'rgba(34,197,94,0.12)',   border: 'rgba(34,197,94,0.35)',   color: '#22C55E' },
-            { label: 'Monitor', count: healthCounts.monitor, value: 'Monitor' as StatusFilter, bg: 'rgba(245,158,11,0.12)',  border: 'rgba(245,158,11,0.35)',  color: '#F59E0B' },
-            { label: 'Cut',     count: healthCounts.cut,     value: 'Cut' as StatusFilter,     bg: 'rgba(239,68,68,0.12)',   border: 'rgba(239,68,68,0.35)',   color: '#EF4444' },
-          ] as const).map(({ label, count, value, bg, border, color }) => {
-            const active = statusFilter === value;
-            return (
-              <button
-                key={label}
-                onClick={() => toggleStatusFilter(value)}
-                className="text-xs font-semibold px-3 py-1 rounded-full transition-all"
-                style={{
-                  backgroundColor: active ? bg : 'rgba(255,255,255,0.03)',
-                  border: `1px solid ${active ? border : '#2d3748'}`,
-                  color: active ? color : '#8899aa',
-                }}
-              >
-                {label} <span className="ml-1 font-bold">{count}</span>
-              </button>
-            );
-          })}
-          {statusFilter && (
-            <button onClick={() => setStatusFilter('')} className="text-[10px] px-2 py-1 rounded-full" style={{ color: '#8899aa', border: '1px solid #2d3748' }}>
-              Clear
-            </button>
-          )}
-        </div>
-      )}
 
       {/* SECTION 3 — Accounts Table */}
       <div className="bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden">
@@ -307,13 +249,13 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
           <thead style={{ borderBottom: '1px solid #1a2d3d', background: 'rgba(0,0,0,0.2)' }}>
             <tr>
               <th style={thStyle}  onClick={() => handleSort('name')}>Account <SortArrow col="name" sortCol={sortCol} sortDir={sortDir} /></th>
-              <th style={thRStyle} onClick={() => handleSort('spend')}>Spend <SortArrow col="spend" sortCol={sortCol} sortDir={sortDir} /></th>
-              <th style={thRStyle} onClick={() => handleSort('targetSpend')}>Target Spend <SortArrow col="targetSpend" sortCol={sortCol} sortDir={sortDir} /></th>
-              <th style={thRStyle} onClick={() => handleSort('vsSpend')}>vs Target <SortArrow col="vsSpend" sortCol={sortCol} sortDir={sortDir} /></th>
-              <th style={thRStyle} onClick={() => handleSort('funded')}>Funded $ <SortArrow col="funded" sortCol={sortCol} sortDir={sortDir} /></th>
-              <th style={thRStyle} onClick={() => handleSort('targetFunded')}>Target Funded $ <SortArrow col="targetFunded" sortCol={sortCol} sortDir={sortDir} /></th>
-              <th style={thRStyle} onClick={() => handleSort('vsFunded')}>vs Target <SortArrow col="vsFunded" sortCol={sortCol} sortDir={sortDir} /></th>
-              <th style={thRStyle} onClick={() => handleSort('roas')}>Funded ROAS <SortArrow col="roas" sortCol={sortCol} sortDir={sortDir} /></th>
+              <th style={thCStyle} onClick={() => handleSort('spend')}>Spend <SortArrow col="spend" sortCol={sortCol} sortDir={sortDir} /></th>
+              <th style={thCStyle} onClick={() => handleSort('targetSpend')}>Target Spend <SortArrow col="targetSpend" sortCol={sortCol} sortDir={sortDir} /></th>
+              <th style={thCStyle} onClick={() => handleSort('vsSpend')}>vs Target <SortArrow col="vsSpend" sortCol={sortCol} sortDir={sortDir} /></th>
+              <th style={thCStyle} onClick={() => handleSort('funded')}>Funded $ <SortArrow col="funded" sortCol={sortCol} sortDir={sortDir} /></th>
+              <th style={thCStyle} onClick={() => handleSort('targetFunded')}>Target Funded $ <SortArrow col="targetFunded" sortCol={sortCol} sortDir={sortDir} /></th>
+              <th style={thCStyle} onClick={() => handleSort('vsFunded')}>vs Target <SortArrow col="vsFunded" sortCol={sortCol} sortDir={sortDir} /></th>
+              <th style={thCStyle} onClick={() => handleSort('roas')}>Funded ROAS <SortArrow col="roas" sortCol={sortCol} sortDir={sortDir} /></th>
             </tr>
           </thead>
           <tbody>
@@ -334,13 +276,13 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
                     {status === 'loading' && <span className="ml-2 text-[10px] animate-pulse" style={{ color: '#8899aa' }}>loading…</span>}
                     {status === 'error'   && <span className="ml-2 text-[10px]" style={{ color: '#EF4444' }}>error</span>}
                   </td>
-                  <td style={tdRStyle}>{status === 'loaded' ? fmtC(actualSpend) : dash}</td>
-                  <td style={tdRStyle}>{status === 'loaded' && targetSpend > 0 ? fmtC(targetSpend) : dash}</td>
-                  <td style={tdRStyle}>{status === 'loaded' && targetSpend > 0 ? <DeltaPill actual={actualSpend} target={targetSpend} /> : dash}</td>
-                  <td style={tdRStyle}>{status === 'loaded' ? fmtC(actualFunded) : dash}</td>
-                  <td style={tdRStyle}>{status === 'loaded' && targetFunded > 0 ? fmtC(targetFunded) : dash}</td>
-                  <td style={tdRStyle}>{status === 'loaded' && targetFunded > 0 ? <DeltaPill actual={actualFunded} target={targetFunded} /> : dash}</td>
-                  <td style={{ ...tdRStyle, color: status === 'loaded' ? roasColor(actualRoas, actualSpend) : '#8899aa', fontWeight: 600 }}>
+                  <td style={tdCStyle}>{status === 'loaded' ? fmtC(actualSpend) : dash}</td>
+                  <td style={tdCStyle}>{status === 'loaded' && targetSpend > 0 ? fmtC(targetSpend) : dash}</td>
+                  <td style={tdCStyle}>{status === 'loaded' && targetSpend > 0 ? <DeltaPill actual={actualSpend} target={targetSpend} /> : dash}</td>
+                  <td style={tdCStyle}>{status === 'loaded' ? fmtC(actualFunded) : dash}</td>
+                  <td style={tdCStyle}>{status === 'loaded' && targetFunded > 0 ? fmtC(targetFunded) : dash}</td>
+                  <td style={tdCStyle}>{status === 'loaded' && targetFunded > 0 ? <DeltaPill actual={actualFunded} target={targetFunded} /> : dash}</td>
+                  <td style={{ ...tdCStyle, color: status === 'loaded' ? roasColor(actualRoas, actualSpend) : '#8899aa', fontWeight: 600 }}>
                     {status === 'loaded' && actualSpend > 0 ? fmtP(actualRoas) : dash}
                   </td>
                 </tr>

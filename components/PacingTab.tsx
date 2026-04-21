@@ -570,25 +570,11 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
   const [data, setData] = useState<PacingData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [typeFilter,   setTypeFilter]   = useState<TypeFilter>('');
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('');
+  const [typeFilter,      setTypeFilter]      = useState<TypeFilter>('');
+  const [statusFilter,    setStatusFilter]    = useState<StatusFilter>('');
   const [selectedChannel, setSelectedChannel] = useState<ChannelEntry | null>(null);
-
-  // Scroll sync refs for mirrored top scrollbar
-  const topScrollRef   = useRef<HTMLDivElement>(null);
-  const cardsWrapperRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const wrapper = cardsWrapperRef.current;
-    const top     = topScrollRef.current;
-    if (!wrapper || !top) return;
-    let syncing = false;
-    const onWrapper = () => { if (!syncing) { syncing = true; top.scrollLeft = wrapper.scrollLeft; syncing = false; } };
-    const onTop     = () => { if (!syncing) { syncing = true; wrapper.scrollLeft = top.scrollLeft; syncing = false; } };
-    wrapper.addEventListener('scroll', onWrapper);
-    top.addEventListener('scroll', onTop);
-    return () => { wrapper.removeEventListener('scroll', onWrapper); top.removeEventListener('scroll', onTop); };
-  }, [data]);
+  const [chSortCol,       setChSortCol]       = useState<'name' | 'spend' | 'fundedDollars' | 'funded' | 'roas'>('roas');
+  const [chSortDir,       setChSortDir]       = useState<SortDir>('desc');
 
   useEffect(() => {
     const cacheKey = accountId ?? '';
@@ -711,22 +697,6 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
   return (
     <div className="space-y-6">
 
-      {/* Back to Overview */}
-      {onNavigateToOverview && (
-        <button
-          onClick={onNavigateToOverview}
-          className="text-xs transition-colors hover:text-zinc-300"
-          style={{ color: '#8899aa', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
-        >
-          ← Overview
-        </button>
-      )}
-
-      {/* Account name title */}
-      {accountName && (
-        <h1 style={{ fontSize: 24, fontWeight: 700, color: '#e2e8f0', margin: 0 }}>{accountName}</h1>
-      )}
-
       {/* Header */}
       <div className="flex items-center gap-3">
         <h2 className="text-lg font-semibold text-white">Pacing</h2>
@@ -774,7 +744,6 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
             <h3 className="text-sm font-semibold text-zinc-300">Channel Breakdown ({rangeLabel})</h3>
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 mb-3">
-            {/* Type group */}
             <div className="flex items-center gap-1">
               <span className="text-[10px] text-zinc-500 uppercase tracking-wide mr-0.5">Type</span>
               {TYPE_CHIPS.map(({ label, value }) => {
@@ -787,9 +756,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                 );
               })}
             </div>
-            {/* Subtle divider */}
             <div className="hidden sm:block w-px h-4 bg-zinc-700" />
-            {/* Status group */}
             <div className="flex items-center gap-1">
               <span className="text-[10px] text-zinc-500 uppercase tracking-wide mr-0.5">Status</span>
               {STATUS_CHIPS.map(({ label, value }) => {
@@ -804,115 +771,78 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
             </div>
           </div>
 
-          {/* Mirrored top scrollbar */}
-          <div
-            ref={topScrollRef}
-            className="overflow-x-auto overflow-y-hidden border-b border-zinc-800"
-            style={{ height: '10px' }}
-          >
-            <div style={{ minWidth: '560px', height: '1px' }} />
-          </div>
+          {/* Channel table */}
+          {(() => {
+            const sortedChannels = [...filteredChannels].sort((a, b) => {
+              const dir = chSortDir === 'desc' ? -1 : 1;
+              if (chSortCol === 'name')         return a.name.localeCompare(b.name) * dir;
+              if (chSortCol === 'spend')        return (a.spend - b.spend) * dir;
+              if (chSortCol === 'fundedDollars') return (a.fundedDollars - b.fundedDollars) * dir;
+              if (chSortCol === 'funded')       return (a.funded - b.funded) * dir;
+              if (chSortCol === 'roas')         return (a.roas - b.roas) * dir;
+              return 0;
+            });
 
-          {/* Scrollable cards container */}
-          <div ref={cardsWrapperRef} className="overflow-x-auto w-full">
-            <div style={{ minWidth: '560px' }} className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-              {filteredChannels.map(ch => {
-                const isPro = /prospecting/i.test(ch.name);
-                const isRtg = /retargeting/i.test(ch.name);
-                const rec = getChannelRec(ch);
-                const type = getChannelType(ch.name);
-                const isSimple = type === 'comms' || type === 'referral' || type === 'organic';
+            const handleChSort = (col: typeof chSortCol) => {
+              if (col === chSortCol) setChSortDir(d => d === 'desc' ? 'asc' : 'desc');
+              else { setChSortCol(col); setChSortDir('desc'); }
+            };
 
-                return (
-                  <div
-                    key={ch.name}
-                    className="bg-zinc-900 border border-zinc-700 rounded-xl p-3 transition-colors hover:bg-zinc-800/70 cursor-pointer"
-                    onClick={() => type === 'partnerships' && onNavigateToPartnerships ? onNavigateToPartnerships() : setSelectedChannel(ch)}
-                  >
-                    {/* Card header */}
-                    <div className="flex items-start justify-between mb-2">
-                      <div>
-                        <p className="text-sm font-semibold text-white leading-tight flex items-center gap-1.5">
-                          {ch.name}
-                          <span className="text-zinc-500 text-xs">→</span>
-                        </p>
-                        {(isPro || isRtg) && (
-                          <span className="inline-block mt-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-zinc-700 text-zinc-400 uppercase tracking-wide">
-                            {isPro ? 'PRO' : 'RTG'}
-                          </span>
-                        )}
-                      </div>
-                      <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1 ${rec.badge}`}>
-                        <span className={`w-1.5 h-1.5 rounded-full ${rec.dot}`} />
-                        {rec.label}
-                      </span>
-                    </div>
+            const arrow = (col: typeof chSortCol) => {
+              if (col !== chSortCol) return <span style={{ color: '#4a5568', marginLeft: 3 }}>↕</span>;
+              return <span style={{ color: '#00B4D8', marginLeft: 3 }}>{chSortDir === 'desc' ? '↓' : '↑'}</span>;
+            };
 
-                    {isSimple ? (
-                      /* Comms / Referral — simplified: Funded $ + Investors only */
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <div>
-                          <p className="text-[10px] uppercase tracking-wide mb-0.5" style={{ color: '#8EACC8' }}>Funded $</p>
-                          <p className="text-xs font-semibold text-white">{fmt2(ch.fundedDollars)}</p>
-                        </div>
-                        <div>
-                          <p className="text-[10px] uppercase tracking-wide mb-0.5" style={{ color: '#8EACC8' }}>Funded Investors</p>
-                          <p className="text-xs font-semibold text-white">{fmtInt(ch.funded)}</p>
-                        </div>
-                      </div>
-                    ) : (
-                      /* Paid / Other — full metrics */
-                      <>
-                        <div className="grid grid-cols-2 gap-1.5">
-                          {/* Spend */}
-                          <div>
-                            <p className="text-[10px] uppercase tracking-wide mb-0.5" style={{ color: '#8EACC8' }}>Spend</p>
-                            <p className="text-xs font-semibold text-white">{fmt2(ch.spend)}</p>
-                          </div>
+            const roasClr = (roas: number, spend: number) =>
+              spend === 0 ? '#8899aa' : roas >= 150 ? '#22C55E' : roas >= 100 ? '#F59E0B' : '#EF4444';
 
-                          {/* Funded ROAS */}
-                          <div>
-                            <p className="text-[10px] uppercase tracking-wide mb-0.5" style={{ color: '#8EACC8' }}>Funded ROAS</p>
-                            <p className="text-xs font-semibold" style={{ color: ch.roas >= 150 ? '#22C55E' : ch.roas < 50 ? '#EF4444' : '#F59E0B' }}>
-                              {fmtPct(ch.roas)}
-                            </p>
-                          </div>
+            const thS: React.CSSProperties = { fontSize: 11, color: '#8899aa', fontWeight: 500, padding: '8px 16px', textAlign: 'left', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' };
+            const thC: React.CSSProperties = { ...thS, textAlign: 'center' };
+            const tdS: React.CSSProperties = { fontSize: 12, color: '#cbd5e1', padding: '10px 16px', borderBottom: '1px solid #1a2d3d' };
+            const tdC: React.CSSProperties = { ...tdS, textAlign: 'center', fontFamily: 'ui-monospace, monospace' };
 
-                          {/* Funded $ */}
-                          <div>
-                            <p className="text-[10px] uppercase tracking-wide mb-0.5" style={{ color: '#8EACC8' }}>Funded $</p>
-                            <p className="text-xs font-semibold text-white">{fmt2(ch.fundedDollars)}</p>
-                          </div>
-
-                          {/* Cost per Funded */}
-                          <div>
-                            <p className="text-[10px] uppercase tracking-wide mb-0.5" style={{ color: '#8EACC8' }}>Cost per Funded</p>
-                            <p className="text-xs font-semibold text-white">{ch.cpFunded > 0 ? fmt2(ch.cpFunded) : '—'}</p>
-                          </div>
-                        </div>
-
-                        {/* Pixel metrics — show for any channel with non-zero Funded $ (Pixel) data */}
-                        {ch.pixelFundedDollars > 0 && (
-                          <div className="mt-1.5 pt-1.5 border-t border-zinc-800 grid grid-cols-2 gap-1.5">
-                            <div>
-                              <p className="text-[10px] uppercase tracking-wide mb-0.5" style={{ color: '#8EACC8' }}>Funded $ (Pixel)</p>
-                              <p className="text-xs font-semibold text-white">{fmt2(ch.pixelFundedDollars)}</p>
-                            </div>
-                            <div>
-                              <p className="text-[10px] uppercase tracking-wide mb-0.5" style={{ color: '#8EACC8' }}>ROAS (Pixel)</p>
-                              <p className="text-xs font-semibold" style={{ color: ch.pixelRoas > 200 ? '#22C55E' : ch.pixelRoas < 50 ? '#EF4444' : '#F59E0B' }}>
-                                {fmtPct(ch.pixelRoas)}
-                              </p>
-                            </div>
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+            return (
+              <div className="bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden">
+                <table className="w-full">
+                  <thead style={{ borderBottom: '1px solid #1a2d3d', background: 'rgba(0,0,0,0.2)' }}>
+                    <tr>
+                      <th style={thS}  onClick={() => handleChSort('name')}>Channel{arrow('name')}</th>
+                      <th style={thC}  onClick={() => handleChSort('spend')}>Spend{arrow('spend')}</th>
+                      <th style={thC}  onClick={() => handleChSort('fundedDollars')}>Funded ${arrow('fundedDollars')}</th>
+                      <th style={thC}  onClick={() => handleChSort('funded')}>Funded Investors{arrow('funded')}</th>
+                      <th style={thC}  onClick={() => handleChSort('roas')}>Funded ROAS{arrow('roas')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sortedChannels.map((ch, i) => {
+                      const type = getChannelType(ch.name);
+                      const rec  = getChannelRec(ch);
+                      const dash = <span style={{ color: '#4a5568' }}>—</span>;
+                      return (
+                        <tr
+                          key={ch.name}
+                          onClick={() => type === 'partnerships' && onNavigateToPartnerships ? onNavigateToPartnerships() : setSelectedChannel(ch)}
+                          className="cursor-pointer hover:bg-cyan-900/10 transition-colors"
+                          style={{ background: i % 2 === 1 ? '#111f2d' : 'transparent' }}
+                        >
+                          <td style={tdS}>
+                            <span className="font-medium text-white">{ch.name}</span>
+                            <span className={`ml-2 text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${rec.badge}`}>{rec.label}</span>
+                          </td>
+                          <td style={tdC}>{ch.spend > 0 ? '$' + Math.round(ch.spend).toLocaleString('en-US') : dash}</td>
+                          <td style={tdC}>{ch.fundedDollars > 0 ? '$' + Math.round(ch.fundedDollars).toLocaleString('en-US') : dash}</td>
+                          <td style={tdC}>{ch.funded > 0 ? Math.round(ch.funded).toLocaleString('en-US') : dash}</td>
+                          <td style={{ ...tdC, fontWeight: 600, color: roasClr(ch.roas, ch.spend) }}>
+                            {ch.spend > 0 ? ch.roas.toFixed(0) + '%' : dash}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            );
+          })()}
         </div>
       )}
     </div>

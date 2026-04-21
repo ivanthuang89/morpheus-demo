@@ -9,6 +9,7 @@ const PORTAL_FIELDS = [
   'dim_deal_portal.portal_uid',
   'dim_deal_portal.deal_id',
   'dim_deal_portal.deal_id_with_name',
+  'dim_deal_portal.portal_current_state',
 ];
 
 const SEARCHES: { label: string; filter: string }[] = [

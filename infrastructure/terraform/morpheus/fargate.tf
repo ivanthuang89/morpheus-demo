@@ -68,6 +68,8 @@ resource "aws_iam_role_policy" "ecs_task_execution_secrets" {
           aws_secretsmanager_secret.auth_password.arn,
           aws_secretsmanager_secret.meta_access_token.arn,
           aws_secretsmanager_secret.slack_bot_token.arn,
+          aws_secretsmanager_secret.looker_client_id.arn,
+          aws_secretsmanager_secret.looker_client_secret.arn,
           aws_secretsmanager_secret.tunnel_token.arn,
         ]
       },
@@ -139,6 +141,7 @@ resource "aws_ecs_task_definition" "morpheus" {
         { name = "ACCOUNTS_SHEET_ID", value = "1xdJqLvDAAJGNF1pedWGmco9WsQf7zGdJsKrLJ7Ky-1Q" },
         { name = "AGE_MATCH_SHEET_ID", value = "11SWzJU9_PqaZ2_r4XkrEBfWqNdAKqViQwtCLQU-uBfo" },
         { name = "CONTENT_ANALYSIS_SHEET_ID", value = "1hrApvNnLcRGQ3QeewRg9uKtwc270Rv1w5Q1tk22IeEw" },
+        { name = "LOOKER_BASE_URL", value = "https://internal.looker.dealmaker.tech" },
       ]
 
       secrets = [
@@ -148,6 +151,8 @@ resource "aws_ecs_task_definition" "morpheus" {
         { name = "AUTH_PASSWORD", valueFrom = aws_secretsmanager_secret.auth_password.arn },
         { name = "META_ACCESS_TOKEN", valueFrom = aws_secretsmanager_secret.meta_access_token.arn },
         { name = "SLACK_BOT_TOKEN", valueFrom = aws_secretsmanager_secret.slack_bot_token.arn },
+        { name = "LOOKER_CLIENT_ID", valueFrom = aws_secretsmanager_secret.looker_client_id.arn },
+        { name = "LOOKER_CLIENT_SECRET", valueFrom = aws_secretsmanager_secret.looker_client_secret.arn },
       ]
 
       logConfiguration = {

@@ -211,6 +211,9 @@ docker compose down
 | `META_ACCESS_TOKEN` | No | `.env` / Secrets Manager | Meta Graph API access token |
 | `META_AD_ACCOUNT_ID` | No | `.env` | Meta ad account ID |
 | `SLACK_BOT_TOKEN` | No | `.env` / Secrets Manager | Slack bot token for pulse notifications |
+| `LOOKER_BASE_URL` | No | `.env` / Terraform | Looker instance base URL (`https://internal.looker.dealmaker.tech`) |
+| `LOOKER_CLIENT_ID` | No | `.env` / Secrets Manager | Looker API client ID |
+| `LOOKER_CLIENT_SECRET` | No | `.env` / Secrets Manager | Looker API client secret |
 | `ACCOUNTS_SHEET_ID` | No | `.env` | Google Sheet ID for accounts config (has fallback) |
 | `AGE_MATCH_SHEET_ID` | No | `.env` | Google Sheet ID for age matching (has hardcoded fallback) |
 | `CONTENT_ANALYSIS_SHEET_ID` | No | `.env` | Google Sheet ID for content analysis |
@@ -279,7 +282,7 @@ All in `infrastructure/terraform/morpheus/`:
 | `variables.tf` | Input variables with defaults (app name, VPC, AZs, domain, budget, GitHub repo) |
 | `morpheus.auto.tfvars` | Dev values (VPC ID, alert emails) |
 | `kms.tf` | KMS key for encryption |
-| `secrets.tf` | 7 Secrets Manager secrets (Anthropic, auth x3, Meta, Slack, tunnel token) |
+| `secrets.tf` | 9 Secrets Manager secrets (Anthropic, auth x3, Meta, Slack, Looker client ID + secret, tunnel token) |
 | `ecr.tf` | ECR repo `morpheus-app` with 60-day lifecycle cleanup |
 | `network.tf` | Private subnets, route table pointing to spacejam's shared NAT gateway |
 | `security_groups.tf` | Fargate task SG (egress only) |
@@ -384,6 +387,16 @@ aws secretsmanager put-secret-value \
 aws secretsmanager put-secret-value \
   --secret-id morpheus_slack_bot_token \
   --secret-string 'xoxb-...' \
+  --profile $PROFILE --region $REGION
+
+aws secretsmanager put-secret-value \
+  --secret-id morpheus_looker_client_id \
+  --secret-string 'your-looker-client-id' \
+  --profile $PROFILE --region $REGION
+
+aws secretsmanager put-secret-value \
+  --secret-id morpheus_looker_client_secret \
+  --secret-string 'your-looker-client-secret' \
   --profile $PROFILE --region $REGION
 
 aws secretsmanager put-secret-value \

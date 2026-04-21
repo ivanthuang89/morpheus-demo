@@ -99,6 +99,38 @@ resource "aws_secretsmanager_secret_version" "slack_bot_token" {
   }
 }
 
+# --- Looker client ID ---
+resource "aws_secretsmanager_secret" "looker_client_id" {
+  name        = "${var.name_prefix}_looker_client_id"
+  description = "Looker API client ID for ${var.app_name}"
+  kms_key_id  = aws_kms_key.morpheus.arn
+}
+
+resource "aws_secretsmanager_secret_version" "looker_client_id" {
+  secret_id     = aws_secretsmanager_secret.looker_client_id.id
+  secret_string = "REPLACE_ME"
+
+  lifecycle {
+    ignore_changes = [secret_string]
+  }
+}
+
+# --- Looker client secret ---
+resource "aws_secretsmanager_secret" "looker_client_secret" {
+  name        = "${var.name_prefix}_looker_client_secret"
+  description = "Looker API client secret for ${var.app_name}"
+  kms_key_id  = aws_kms_key.morpheus.arn
+}
+
+resource "aws_secretsmanager_secret_version" "looker_client_secret" {
+  secret_id     = aws_secretsmanager_secret.looker_client_secret.id
+  secret_string = "REPLACE_ME"
+
+  lifecycle {
+    ignore_changes = [secret_string]
+  }
+}
+
 # --- Cloudflare Tunnel token ---
 # Created in Cloudflare Zero Trust dashboard → Networks → Tunnels
 # Configure hostname: morpheus.dealmaker-labs.com → http://localhost:3000

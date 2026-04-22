@@ -676,11 +676,12 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
 
   const filteredChannels = channelList.filter(ch => {
     const type = getChannelType(ch.name);
-    // Non-paid channels (comms, referral, organic) always appear regardless of filter
-    if (type !== 'paid') return true;
-    // Paid channels (including Partnerships) are subject to type + status filters
+    // Type filter applies to all channels:
+    //   All=show everything, Paid=paid only, Comms=Email only,
+    //   Referral=Referral only, Organic=Direct/Other/Organic only
     if (typeFilter && type !== typeFilter) return false;
-    if (statusFilter && getChannelRec(ch).label !== statusFilter) return false;
+    // Status filter (Scale/Monitor/Cut) applies to paid channels only
+    if (statusFilter && type === 'paid' && getChannelRec(ch).label !== statusFilter) return false;
     return true;
   });
 

@@ -51,23 +51,35 @@ function resolveChannelName(r: LookerDailyRow): string | null | '__skip__' {
   const mf = r.marketingFunnel.trim();
   const ch = r.channel.trim();
 
-  if (!mf && !ch) return null;           // Totals row → actuals
+  if (!mf && !ch) return null;  // Totals row → actuals
+
+  // Non-paid channels: resolve by channel name regardless of marketing funnel.
+  // These channels don't have funnel sub-rows so must be handled BEFORE the
+  // __skip__ guard (which would otherwise drop them when mf is empty).
+  if (ch === 'Email')    return 'Email';
+  if (ch === 'Direct')   return 'Direct';
+  if (ch === 'Other')    return 'Other';
+  if (ch === 'Referral') return 'Referral';
+  if (ch === 'Organic')  return 'Organic';
+
+  // Merge all Partnership/* combos into a single "Partnerships" card (paid)
+  if (ch.startsWith('Partnership')) return 'Partnerships';
 
   // Skip standalone channel-only rows where the channel already appears
   // broken out by funnel (e.g. bare "Facebook" duplicates "Facebook Prospecting")
   if (ch && !mf) return '__skip__';
 
-  const combined = ch ? `${ch} ${mf}` : mf;   // e.g. "Facebook Prospecting" or "Prospecting"
+  // Handle mf-only rows (ch is empty) — Looker sometimes returns these
+  if (!ch) {
+    if (mf === 'Email')                return 'Email';
+    if (mf === 'Direct')               return 'Direct';
+    if (mf === 'Other')                return 'Other';
+    if (['Referral', 'Referral Retargeting'].includes(mf))                         return 'Referral';
+    if (['Organic', 'Organic Prospecting', 'Organic Retargeting'].includes(mf))    return 'Organic';
+    if (mf.startsWith('Partnership'))  return 'Partnerships';
+  }
 
-  // Merge all Partnership/* funnel combos into a single "Partnerships" card
-  if (combined.startsWith('Partnership')) return 'Partnerships';
-
-  // Merge organic-intent channels into a single "Organic" card
-  if (['Direct', 'Other', 'Organic', 'Organic Prospecting', 'Organic Retargeting'].includes(combined)) return 'Organic';
-
-  // Merge referral channels into a single "Referral" card
-  if (['Referral', 'Referral Retargeting'].includes(combined)) return 'Referral';
-
+  const combined = `${ch} ${mf}`.trim();
   return combined;
 }
 

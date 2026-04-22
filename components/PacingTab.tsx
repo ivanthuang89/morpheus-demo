@@ -150,12 +150,15 @@ function getChannelType(name: string): 'paid' | 'comms' | 'referral' | 'organic'
   return CHANNEL_TYPE_MAP[name] ?? 'other';
 }
 
+// Channels that are attribution/tracking only — not optimizable paid media.
+// They get no type badge and are excluded from Scale/Monitor/Cut filtering.
+const NON_OPTIMIZABLE = new Set(['Email', 'Direct', 'Other', 'Referral']);
+function isNonOptimizable(name: string): boolean { return NON_OPTIMIZABLE.has(name); }
+
 function getChannelRec(ch: ChannelEntry) {
-  const type = getChannelType(ch.name);
-  if (type === 'comms')
-    return { label: 'Comms', color: 'border-zinc-700', badge: 'bg-zinc-800 text-zinc-400', dot: 'bg-zinc-500' };
-  if (type === 'referral')
-    return { label: 'Referral', color: 'border-zinc-700', badge: 'bg-zinc-800 text-zinc-400', dot: 'bg-zinc-500' };
+  // Non-optimizable channels: no type badge
+  if (isNonOptimizable(ch.name))
+    return { label: '', color: 'border-zinc-800', badge: '', dot: '' };
   if (ch.name === 'Partnerships')
     return { label: 'Partnerships', color: 'border-zinc-700', badge: 'bg-zinc-800 text-zinc-400', dot: 'bg-zinc-500' };
   if (ch.funded === 0)
@@ -534,10 +537,12 @@ function ChannelSubPage({ channel, daily, dateRange, customStart, customEnd, ran
         >‹ Back to Pacing</button>
         <h2 className="text-lg font-semibold text-white mt-3 flex items-center gap-2">
           {channel.name}
-          <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1 ${rec.badge}`}>
-            <span className={`w-1.5 h-1.5 rounded-full ${rec.dot}`} />
-            {rec.label}
-          </span>
+          {rec.label && (
+            <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1 ${rec.badge}`}>
+              <span className={`w-1.5 h-1.5 rounded-full ${rec.dot}`} />
+              {rec.label}
+            </span>
+          )}
         </h2>
       </div>
       <div className={`grid gap-4 ${colClass}`}>
@@ -675,12 +680,12 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
     : 'Last 30 Days';
 
   const filteredChannels = channelList.filter(ch => {
+    // Non-optimizable channels are excluded when any status filter is active
+    if (statusFilter && isNonOptimizable(ch.name)) return false;
     const type = getChannelType(ch.name);
-    // Type filter applies to all channels:
-    //   All=show everything, Paid=paid only, Comms=Email only,
-    //   Referral=Referral only, Organic=Direct/Other/Organic only
+    // Type filter: All=everything, Paid=paid only, Comms=Email, Referral=Referral, Organic=Direct/Other/Organic
     if (typeFilter && type !== typeFilter) return false;
-    // Status filter (Scale/Monitor/Cut) applies to paid channels only
+    // Scale/Monitor/Cut applies to paid channels only
     if (statusFilter && type === 'paid' && getChannelRec(ch).label !== statusFilter) return false;
     return true;
   });
@@ -796,8 +801,9 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
           {/* Channel table */}
           {(() => {
             const hasPixel = channelList.some(ch => ch.pixelFundedDollars > 0);
+            const colSpan = 5 + (hasPixel ? 2 : 0);
 
-            const sortedChannels = [...filteredChannels].sort((a, b) => {
+            const sorted = [...filteredChannels].sort((a, b) => {
               const dir = chSortDir === 'desc' ? -1 : 1;
               if (chSortCol === 'name')               return a.name.localeCompare(b.name) * dir;
               if (chSortCol === 'spend')              return (a.spend - b.spend) * dir;
@@ -808,6 +814,11 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
               if (chSortCol === 'pixelRoas')          return (a.pixelRoas - b.pixelRoas) * dir;
               return 0;
             });
+
+            // Split into optimizable (paid) and attribution-only groups
+            const optimizableRows  = sorted.filter(ch => !isNonOptimizable(ch.name));
+            const attributionRows  = sorted.filter(ch =>  isNonOptimizable(ch.name));
+            const showDivider = optimizableRows.length > 0 && attributionRows.length > 0;
 
             const handleChSort = (col: typeof chSortCol) => {
               if (col === chSortCol) setChSortDir(d => d === 'desc' ? 'asc' : 'desc');
@@ -829,6 +840,39 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
             const tdS: React.CSSProperties = { fontSize: 12, color: '#cbd5e1', padding: '10px 16px', borderBottom: '1px solid #1a2d3d' };
             const tdC: React.CSSProperties = { ...tdS, textAlign: 'center', fontFamily: 'ui-monospace, monospace' };
 
+            const renderRow = (ch: ChannelEntry, i: number, isAttribution: boolean) => {
+              const rec  = getChannelRec(ch);
+              const dash = <span style={{ color: '#4a5568' }}>—</span>;
+              const rowBg = isAttribution
+                ? (i % 2 === 1 ? '#0e1c28' : '#0b1620')
+                : (i % 2 === 1 ? '#111f2d' : 'transparent');
+              return (
+                <tr
+                  key={ch.name}
+                  onClick={() => ch.name === 'Partnerships' && onNavigateToPartnerships ? onNavigateToPartnerships() : setSelectedChannel(ch)}
+                  className="cursor-pointer hover:bg-cyan-900/10 transition-colors"
+                  style={{ background: rowBg }}
+                >
+                  <td style={tdS}>
+                    <span className="font-medium text-white">{ch.name}</span>
+                    {rec.label && <span className={`ml-2 text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${rec.badge}`}>{rec.label}</span>}
+                  </td>
+                  <td style={tdC}>{ch.spend > 0 ? fmtD(ch.spend) : dash}</td>
+                  <td style={tdC}>{ch.fundedDollars > 0 ? fmtD(ch.fundedDollars) : dash}</td>
+                  {hasPixel && <td style={tdC}>{ch.pixelFundedDollars > 0 ? fmtD(ch.pixelFundedDollars) : dash}</td>}
+                  <td style={tdC}>{ch.cpFunded > 0 ? fmtD(ch.cpFunded) : dash}</td>
+                  <td style={{ ...tdC, fontWeight: 600, color: roasClr(ch.roas, ch.spend) }}>
+                    {ch.spend > 0 ? ch.roas.toFixed(0) + '%' : dash}
+                  </td>
+                  {hasPixel && (
+                    <td style={{ ...tdC, fontWeight: 600, color: ch.pixelFundedDollars > 0 ? roasClr(ch.pixelRoas, ch.spend) : '#8899aa' }}>
+                      {ch.pixelFundedDollars > 0 ? ch.pixelRoas.toFixed(0) + '%' : dash}
+                    </td>
+                  )}
+                </tr>
+              );
+            };
+
             return (
               <div className="bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden">
                 <table className="w-full">
@@ -844,36 +888,15 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                     </tr>
                   </thead>
                   <tbody>
-                    {sortedChannels.map((ch, i) => {
-                      const type = getChannelType(ch.name);
-                      const rec  = getChannelRec(ch);
-                      const dash = <span style={{ color: '#4a5568' }}>—</span>;
-                      return (
-                        <tr
-                          key={ch.name}
-                          onClick={() => ch.name === 'Partnerships' && onNavigateToPartnerships ? onNavigateToPartnerships() : setSelectedChannel(ch)}
-                          className="cursor-pointer hover:bg-cyan-900/10 transition-colors"
-                          style={{ background: i % 2 === 1 ? '#111f2d' : 'transparent' }}
-                        >
-                          <td style={tdS}>
-                            <span className="font-medium text-white">{ch.name}</span>
-                            <span className={`ml-2 text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${rec.badge}`}>{rec.label}</span>
-                          </td>
-                          <td style={tdC}>{ch.spend > 0 ? fmtD(ch.spend) : dash}</td>
-                          <td style={tdC}>{ch.fundedDollars > 0 ? fmtD(ch.fundedDollars) : dash}</td>
-                          {hasPixel && <td style={tdC}>{ch.pixelFundedDollars > 0 ? fmtD(ch.pixelFundedDollars) : dash}</td>}
-                          <td style={tdC}>{ch.cpFunded > 0 ? fmtD(ch.cpFunded) : dash}</td>
-                          <td style={{ ...tdC, fontWeight: 600, color: roasClr(ch.roas, ch.spend) }}>
-                            {ch.spend > 0 ? ch.roas.toFixed(0) + '%' : dash}
-                          </td>
-                          {hasPixel && (
-                            <td style={{ ...tdC, fontWeight: 600, color: ch.pixelFundedDollars > 0 ? roasClr(ch.pixelRoas, ch.spend) : '#8899aa' }}>
-                              {ch.pixelFundedDollars > 0 ? ch.pixelRoas.toFixed(0) + '%' : dash}
-                            </td>
-                          )}
-                        </tr>
-                      );
-                    })}
+                    {optimizableRows.map((ch, i) => renderRow(ch, i, false))}
+                    {showDivider && (
+                      <tr>
+                        <td colSpan={colSpan} style={{ padding: '5px 16px', background: '#0a131c', borderTop: '1px solid #1a2d3d', borderBottom: '1px solid #1a2d3d' }}>
+                          <span style={{ fontSize: 10, color: '#3d5a6a', fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase' }}>Attribution only</span>
+                        </td>
+                      </tr>
+                    )}
+                    {attributionRows.map((ch, i) => renderRow(ch, i, true))}
                   </tbody>
                 </table>
               </div>

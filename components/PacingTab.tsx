@@ -621,20 +621,24 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
   const rows = filterByDateRange(data.forecast ?? [], dateRange, customStart, customEnd)
     .filter(r => r.actuals.spend > 0 || r.snapshot.spend > 0);
 
+  // KPI totals — sourced exclusively from actuals (Looker Totals row), never from channel sums
   let actualSpend = 0, targetSpend = 0;
   let actualFunded = 0, targetFunded = 0;
+  let actualPixelFunded = 0;
   for (const r of rows) {
-    actualSpend  += r.actuals.spend;
-    actualFunded += r.actuals.fundedDollars;
-    targetSpend  += r.snapshot.spend;
-    targetFunded += r.snapshot.fundedDollars;
+    actualSpend       += r.actuals.spend;
+    actualFunded      += r.actuals.fundedDollars;
+    actualPixelFunded += r.actuals.pixelFundedDollars;
+    targetSpend       += r.snapshot.spend;
+    targetFunded      += r.snapshot.fundedDollars;
   }
 
-  const actualRoas = actualSpend > 0 ? (actualFunded / actualSpend) * 100 : 0;
-  const targetRoas = targetSpend > 0 ? (targetFunded / targetSpend) * 100 : 0;
-  const spendPct   = pctDelta(actualSpend, targetSpend);
-  const funded$Pct = pctDelta(actualFunded, targetFunded);
-  const roasPct    = pctDelta(actualRoas, targetRoas);
+  const actualRoas      = actualSpend > 0 ? (actualFunded / actualSpend) * 100 : 0;
+  const actualPixelRoas = actualSpend > 0 && actualPixelFunded > 0 ? (actualPixelFunded / actualSpend) * 100 : 0;
+  const targetRoas      = targetSpend > 0 ? (targetFunded / targetSpend) * 100 : 0;
+  const spendPct        = pctDelta(actualSpend, targetSpend);
+  const funded$Pct      = pctDelta(actualFunded, targetFunded);
+  const roasPct         = pctDelta(actualRoas, targetRoas);
 
   // Channel aggregates
   const filteredDaily = filterByDateRange(data.daily ?? [], dateRange, customStart, customEnd);
@@ -673,12 +677,14 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
 
   const filteredChannels = channelList.filter(ch => {
     const type = getChannelType(ch.name);
+    const isPaid = type === 'paid';
+    // Non-paid channels (comms, referral, organic, partnerships) always appear in the table
+    // regardless of any filter — they contribute to Looker Totals and must never be hidden
+    if (!isPaid) return true;
+    // Type filter applies to paid channels only
     if (typeFilter && type !== typeFilter) return false;
-    if (statusFilter) {
-      // Status filters (Scale/Monitor/Cut) only apply to paid channels
-      if (type !== 'paid') return false;
-      if (getChannelRec(ch).label !== statusFilter) return false;
-    }
+    // Status filter applies to paid channels only
+    if (statusFilter && getChannelRec(ch).label !== statusFilter) return false;
     return true;
   });
 
@@ -708,27 +714,43 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
         )}
       </div>
 
-      {/* 3 Summary cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-5">
-          <p className="text-xs font-medium uppercase tracking-wide mb-3" style={{ color: '#8EACC8' }}>Total Spend</p>
-          <p className="text-2xl font-bold text-white">{fmt2(actualSpend)}</p>
-          <p className="text-xs mt-1.5" style={{ color: '#8EACC8' }}>Target: {fmt2(targetSpend)}</p>
-          <span className={`inline-block mt-2 text-xs font-semibold px-2 py-0.5 rounded-full ${deltaBg(spendPct)}`} style={{ color: deltaColor(spendPct) }}>{deltaLabel(spendPct)}</span>
-        </div>
-        <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-5">
-          <p className="text-xs font-medium uppercase tracking-wide mb-3" style={{ color: '#8EACC8' }}>Funded $</p>
-          <p className="text-2xl font-bold text-white">{fmt2(actualFunded)}</p>
-          <p className="text-xs mt-1.5" style={{ color: '#8EACC8' }}>Target: {fmt2(targetFunded)}</p>
-          <span className={`inline-block mt-2 text-xs font-semibold px-2 py-0.5 rounded-full ${deltaBg(funded$Pct)}`} style={{ color: deltaColor(funded$Pct) }}>{deltaLabel(funded$Pct)}</span>
-        </div>
-        <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-5">
-          <p className="text-xs font-medium uppercase tracking-wide mb-3" style={{ color: '#8EACC8' }}>Funded ROAS</p>
-          <p className="text-2xl font-bold text-white">{fmtPct(actualRoas)}</p>
-          <p className="text-xs mt-1.5" style={{ color: '#8EACC8' }}>Target: {fmtPct(targetRoas)}</p>
-          <span className={`inline-block mt-2 text-xs font-semibold px-2 py-0.5 rounded-full ${deltaBg(roasPct)}`} style={{ color: deltaColor(roasPct) }}>{deltaLabel(roasPct)}</span>
-        </div>
-      </div>
+      {/* 5 Summary cards */}
+      {(() => {
+        const roasColor = (roas: number) =>
+          roas >= 150 ? '#22C55E' : roas >= 100 ? '#F59E0B' : '#EF4444';
+        return (
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-4">
+              <p className="text-xs font-medium uppercase tracking-wide mb-2" style={{ color: '#8EACC8' }}>Total Spend</p>
+              <p className="text-xl font-bold text-white">{fmt2(actualSpend)}</p>
+              <p className="text-xs mt-1" style={{ color: '#8EACC8' }}>Target: {fmt2(targetSpend)}</p>
+              <span className={`inline-block mt-1.5 text-xs font-semibold px-2 py-0.5 rounded-full ${deltaBg(spendPct)}`} style={{ color: deltaColor(spendPct) }}>{deltaLabel(spendPct)}</span>
+            </div>
+            <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-4">
+              <p className="text-xs font-medium uppercase tracking-wide mb-2" style={{ color: '#8EACC8' }}>Funded $</p>
+              <p className="text-xl font-bold text-white">{fmt2(actualFunded)}</p>
+              <p className="text-xs mt-1" style={{ color: '#8EACC8' }}>Target: {fmt2(targetFunded)}</p>
+              <span className={`inline-block mt-1.5 text-xs font-semibold px-2 py-0.5 rounded-full ${deltaBg(funded$Pct)}`} style={{ color: deltaColor(funded$Pct) }}>{deltaLabel(funded$Pct)}</span>
+            </div>
+            <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-4">
+              <p className="text-xs font-medium uppercase tracking-wide mb-2" style={{ color: '#8EACC8' }}>Funded $ (Pixel)</p>
+              <p className="text-xl font-bold text-white">{actualPixelFunded > 0 ? fmt2(actualPixelFunded) : '—'}</p>
+            </div>
+            <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-4">
+              <p className="text-xs font-medium uppercase tracking-wide mb-2" style={{ color: '#8EACC8' }}>Funded ROAS</p>
+              <p className="text-xl font-bold text-white">{fmtPct(actualRoas)}</p>
+              <p className="text-xs mt-1" style={{ color: '#8EACC8' }}>Target: {fmtPct(targetRoas)}</p>
+              <span className={`inline-block mt-1.5 text-xs font-semibold px-2 py-0.5 rounded-full ${deltaBg(roasPct)}`} style={{ color: deltaColor(roasPct) }}>{deltaLabel(roasPct)}</span>
+            </div>
+            <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-4">
+              <p className="text-xs font-medium uppercase tracking-wide mb-2" style={{ color: '#8EACC8' }}>Funded ROAS (Pixel)</p>
+              <p className="text-xl font-bold" style={{ color: actualPixelRoas > 0 ? roasColor(actualPixelRoas) : '#e2e8f0' }}>
+                {actualPixelRoas > 0 ? fmtPct(actualPixelRoas) : '—'}
+              </p>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Campaign Performance chart */}
       <CampaignPerformanceChart

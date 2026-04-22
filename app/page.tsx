@@ -75,10 +75,136 @@ interface DateRangePillProps {
   setCustomEnd: (v: string) => void;
 }
 
+// ── Mini calendar for two-step custom date range selection ──────────────────
+function MiniCalendar({
+  customStart, customEnd,
+  onSelectStart, onSelectEnd, onClose,
+}: {
+  customStart: string; customEnd: string;
+  onSelectStart: (v: string) => void;
+  onSelectEnd: (v: string) => void;
+  onClose: () => void;
+}) {
+  const today = new Date();
+  const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  const initDate  = customStart ? new Date(customStart + 'T00:00:00') : today;
+
+  const [viewYear,  setViewYear]  = useState(initDate.getFullYear());
+  const [viewMonth, setViewMonth] = useState(initDate.getMonth());
+  // 'start' = waiting for first click; 'end' = start is set, waiting for end
+  const [step, setStep] = useState<'start' | 'end'>(customStart ? 'end' : 'start');
+  const navCooldown = useRef(false);
+
+  const navigate = (dir: -1 | 1) => {
+    // Debounce: ignore rapid double-clicks on nav arrows
+    if (navCooldown.current) return;
+    navCooldown.current = true;
+    setTimeout(() => { navCooldown.current = false; }, 100);
+    const next = viewMonth + dir;
+    if (next < 0)  { setViewYear(y => y - 1); setViewMonth(11); }
+    else if (next > 11) { setViewYear(y => y + 1); setViewMonth(0); }
+    else { setViewMonth(next); }
+  };
+
+  const toIso = (y: number, m: number, d: number) =>
+    `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+
+  const handleDayClick = (iso: string) => {
+    if (step === 'start') {
+      onSelectStart(iso);
+      setStep('end');
+    } else if (!customStart || iso >= customStart) {
+      // Valid end date — complete the range and close
+      onSelectEnd(iso);
+      onClose();
+    } else {
+      // Clicked before current start — treat as new start
+      onSelectStart(iso);
+      setStep('end');
+    }
+  };
+
+  const firstDow    = new Date(viewYear, viewMonth, 1).getDay();
+  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+  const cells: (number | null)[] = [
+    ...Array(firstDow).fill(null),
+    ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
+  ];
+
+  const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  const navBtn: React.CSSProperties = {
+    background: 'none', border: 'none', cursor: 'pointer', color: '#8899aa',
+    fontSize: 15, padding: '2px 8px', borderRadius: 4, lineHeight: 1,
+  };
+
+  return (
+    <div style={{ padding: '10px 12px', borderTop: '1px solid #27272a', width: 236, userSelect: 'none' }}>
+      {/* Step hint */}
+      <p style={{ fontSize: 10, color: '#5a7a8a', textAlign: 'center', marginBottom: 8, minHeight: 14 }}>
+        {step === 'start'
+          ? 'Click a start date'
+          : `From ${customStart} — click end date`}
+      </p>
+      {/* Month / year navigation */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+        <button
+          style={navBtn}
+          onMouseDown={e => e.preventDefault()}
+          onClick={() => navigate(-1)}
+        >‹</button>
+        <span style={{ fontSize: 12, fontWeight: 600, color: '#e2e8f0' }}>
+          {MONTHS[viewMonth]} {viewYear}
+        </span>
+        <button
+          style={navBtn}
+          onMouseDown={e => e.preventDefault()}
+          onClick={() => navigate(1)}
+        >›</button>
+      </div>
+      {/* Day-of-week header */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', marginBottom: 3 }}>
+        {['S','M','T','W','T','F','S'].map((d, i) => (
+          <div key={i} style={{ fontSize: 9, color: '#3d5a6a', textAlign: 'center' }}>{d}</div>
+        ))}
+      </div>
+      {/* Date cells — click-only, no hover selection */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 1 }}>
+        {cells.map((d, i) => {
+          if (d === null) return <div key={i} />;
+          const iso       = toIso(viewYear, viewMonth, d);
+          const isStart   = iso === customStart;
+          const isEnd     = iso === customEnd;
+          const inRange   = !!(customStart && customEnd && iso > customStart && iso < customEnd);
+          const isPending = step === 'end' && iso === customStart && !customEnd;
+          const isToday   = iso === todayIso;
+          return (
+            <button
+              key={i}
+              onMouseDown={e => e.preventDefault()}
+              onClick={() => handleDayClick(iso)}
+              style={{
+                fontSize: 11,
+                padding: '4px 0',
+                textAlign: 'center',
+                borderRadius: 4,
+                border: isToday && !isStart && !isEnd ? '1px solid #1a4a5a' : '1px solid transparent',
+                background: isStart || isEnd ? '#0e7490' : isPending ? '#155e75' : inRange ? '#082f49' : 'transparent',
+                color: isStart || isEnd || isPending ? '#f0f9ff' : inRange ? '#7dd3fc' : '#a0b4c4',
+                cursor: 'pointer',
+              }}
+            >
+              {d}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function DateRangePill({ dateRange, customStart, customEnd, setDateRange, setCustomStart, setCustomEnd }: DateRangePillProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
-  const endDateRef   = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -92,16 +218,6 @@ function DateRangePill({ dateRange, customStart, customEnd, setDateRange, setCus
   const handleSelect = (value: string) => {
     setDateRange(value);
     if (value !== 'custom') setOpen(false);
-  };
-
-  const handleStartChange = (v: string) => {
-    setCustomStart(v);
-    if (v) setTimeout(() => endDateRef.current?.showPicker?.(), 50);
-  };
-
-  const handleEndChange = (v: string) => {
-    setCustomEnd(v);
-    if (customStart && v) setOpen(false);
   };
 
   const label = getDateLabel(dateRange, customStart, customEnd);
@@ -137,23 +253,13 @@ function DateRangePill({ dateRange, customStart, customEnd, setDateRange, setCus
             </button>
           ))}
           {dateRange === 'custom' && (
-            <div className="px-3 pb-3 pt-1 border-t border-zinc-700 space-y-1.5">
-              <input
-                type="date"
-                value={customStart}
-                onChange={e => handleStartChange(e.target.value)}
-                className="w-full bg-zinc-800 border border-zinc-700 rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-cyan-500"
-                style={{ colorScheme: 'dark' }}
-              />
-              <input
-                ref={endDateRef}
-                type="date"
-                value={customEnd}
-                onChange={e => handleEndChange(e.target.value)}
-                className="w-full bg-zinc-800 border border-zinc-700 rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-cyan-500"
-                style={{ colorScheme: 'dark' }}
-              />
-            </div>
+            <MiniCalendar
+              customStart={customStart}
+              customEnd={customEnd}
+              onSelectStart={setCustomStart}
+              onSelectEnd={setCustomEnd}
+              onClose={() => setOpen(false)}
+            />
           )}
         </div>
       )}

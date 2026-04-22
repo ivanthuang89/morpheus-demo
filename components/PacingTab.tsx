@@ -112,7 +112,7 @@ interface ChannelEntry {
   cpPixelFunded: number;
 }
 
-const CHANNEL_TYPE_MAP: Record<string, 'paid' | 'comms' | 'referral' | 'partnerships' | 'organic'> = {
+const CHANNEL_TYPE_MAP: Record<string, 'paid' | 'comms' | 'referral' | 'organic'> = {
   // Paid
   'Facebook Prospecting':           'paid',
   'Facebook Retargeting':           'paid',
@@ -132,7 +132,7 @@ const CHANNEL_TYPE_MAP: Record<string, 'paid' | 'comms' | 'referral' | 'partners
   'Taboola Retargeting':            'paid',
   'Twitter Prospecting':            'paid',
   'Twitter Retargeting':            'paid',
-  'Partnerships':                   'partnerships',
+  'Partnerships':                   'paid',
   // Comms
   'Email':                          'comms',
   // Referral
@@ -146,7 +146,7 @@ const CHANNEL_TYPE_MAP: Record<string, 'paid' | 'comms' | 'referral' | 'partners
   'Organic Retargeting':            'organic',
 };
 
-function getChannelType(name: string): 'paid' | 'comms' | 'referral' | 'partnerships' | 'organic' | 'other' {
+function getChannelType(name: string): 'paid' | 'comms' | 'referral' | 'organic' | 'other' {
   return CHANNEL_TYPE_MAP[name] ?? 'other';
 }
 
@@ -156,7 +156,7 @@ function getChannelRec(ch: ChannelEntry) {
     return { label: 'Comms', color: 'border-zinc-700', badge: 'bg-zinc-800 text-zinc-400', dot: 'bg-zinc-500' };
   if (type === 'referral')
     return { label: 'Referral', color: 'border-zinc-700', badge: 'bg-zinc-800 text-zinc-400', dot: 'bg-zinc-500' };
-  if (type === 'partnerships')
+  if (ch.name === 'Partnerships')
     return { label: 'Partnerships', color: 'border-zinc-700', badge: 'bg-zinc-800 text-zinc-400', dot: 'bg-zinc-500' };
   if (ch.funded === 0)
     return { label: 'No Data', color: 'border-zinc-700', badge: 'bg-zinc-800 text-zinc-500', dot: 'bg-zinc-600' };
@@ -172,16 +172,15 @@ const sheetsCacheMap = new Map<string, { daily: SheetRow[]; forecast: SheetRow[]
 const sheetsCacheTimeMap = new Map<string, number>();
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
-type TypeFilter   = '' | 'paid' | 'comms' | 'referral' | 'partnerships' | 'organic';
+type TypeFilter   = '' | 'paid' | 'comms' | 'referral' | 'organic';
 type StatusFilter = '' | 'Scale' | 'Monitor' | 'Cut';
 
 const TYPE_CHIPS:   { label: string; value: TypeFilter }[]   = [
-  { label: 'All',          value: '' },
-  { label: 'Paid',         value: 'paid' },
-  { label: 'Partnerships', value: 'partnerships' },
-  { label: 'Comms',        value: 'comms' },
-  { label: 'Referral',     value: 'referral' },
-  { label: 'Organic',      value: 'organic' },
+  { label: 'All',      value: '' },
+  { label: 'Paid',     value: 'paid' },
+  { label: 'Comms',    value: 'comms' },
+  { label: 'Referral', value: 'referral' },
+  { label: 'Organic',  value: 'organic' },
 ];
 const STATUS_CHIPS: { label: string; value: StatusFilter }[] = [
   { label: 'Scale',   value: 'Scale' },
@@ -677,13 +676,10 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
 
   const filteredChannels = channelList.filter(ch => {
     const type = getChannelType(ch.name);
-    const isPaid = type === 'paid';
-    // Non-paid channels (comms, referral, organic, partnerships) always appear in the table
-    // regardless of any filter — they contribute to Looker Totals and must never be hidden
-    if (!isPaid) return true;
-    // Type filter applies to paid channels only
+    // Non-paid channels (comms, referral, organic) always appear regardless of filter
+    if (type !== 'paid') return true;
+    // Paid channels (including Partnerships) are subject to type + status filters
     if (typeFilter && type !== typeFilter) return false;
-    // Status filter applies to paid channels only
     if (statusFilter && getChannelRec(ch).label !== statusFilter) return false;
     return true;
   });
@@ -854,7 +850,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                       return (
                         <tr
                           key={ch.name}
-                          onClick={() => type === 'partnerships' && onNavigateToPartnerships ? onNavigateToPartnerships() : setSelectedChannel(ch)}
+                          onClick={() => ch.name === 'Partnerships' && onNavigateToPartnerships ? onNavigateToPartnerships() : setSelectedChannel(ch)}
                           className="cursor-pointer hover:bg-cyan-900/10 transition-colors"
                           style={{ background: i % 2 === 1 ? '#111f2d' : 'transparent' }}
                         >

@@ -561,7 +561,7 @@ function ContentRepoView({ caStats }: { caStats: { placements: number; publisher
   const [repoDateFilter, setRepoDateFilter] = useState<'all' | '2025' | '2026' | 'custom'>('all');
   const [repoCustomStart, setRepoCustomStart] = useState('');
   const [repoCustomEnd, setRepoCustomEnd] = useState('');
-  const [repoSortOrder, setRepoSortOrder] = useState<'newest' | 'oldest'>('newest');
+  const [repoSortOrder, setRepoSortOrder] = useState<'newest' | 'oldest' | 'roas_desc' | 'roas_asc'>('newest');
 
   useEffect(() => {
     fetch('/api/content-analysis')
@@ -606,6 +606,15 @@ function ContentRepoView({ caStats }: { caStats: { placements: number; publisher
       r.issuer.toLowerCase().includes(q)
     );
     return [...out].sort((a, b) => {
+      if (repoSortOrder === 'roas_desc' || repoSortOrder === 'roas_asc') {
+        // Zero/null ROAS always sinks to the bottom regardless of direction
+        const aR = a.roas ?? 0;
+        const bR = b.roas ?? 0;
+        if (aR === 0 && bR === 0) return 0;
+        if (aR === 0) return 1;
+        if (bR === 0) return -1;
+        return repoSortOrder === 'roas_desc' ? bR - aR : aR - bR;
+      }
       const aTime = parseDisDate(a.date)?.getTime() ?? 0;
       const bTime = parseDisDate(b.date)?.getTime() ?? 0;
       return repoSortOrder === 'newest' ? bTime - aTime : aTime - bTime;
@@ -674,12 +683,17 @@ function ContentRepoView({ caStats }: { caStats: { placements: number; publisher
               />
             </>
           )}
-          <button
-            onClick={() => setRepoSortOrder(s => s === 'newest' ? 'oldest' : 'newest')}
-            className="ml-auto text-xs px-2.5 py-1 rounded-md bg-zinc-800 border border-zinc-700 text-zinc-400 hover:text-zinc-200 transition-colors font-medium"
+          <select
+            value={repoSortOrder}
+            onChange={e => setRepoSortOrder(e.target.value as typeof repoSortOrder)}
+            className="ml-auto text-xs px-2.5 py-1 rounded-md bg-zinc-800 border border-zinc-700 text-zinc-400 focus:outline-none focus:border-zinc-500 cursor-pointer"
+            style={{ colorScheme: 'dark' }}
           >
-            {repoSortOrder === 'newest' ? 'Newest First' : 'Oldest First'}
-          </button>
+            <option value="newest">Newest First</option>
+            <option value="oldest">Oldest First</option>
+            <option value="roas_desc">ROAS: High to Low</option>
+            <option value="roas_asc">ROAS: Low to High</option>
+          </select>
         </div>
         <div className="flex items-center justify-between gap-2 mb-3">
           <span className="text-xs text-zinc-600">
@@ -763,9 +777,12 @@ function ContentRepoView({ caStats }: { caStats: { placements: number; publisher
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 onClick={e => e.stopPropagation()}
-                                className="inline-block mt-1.5 text-[11px] text-zinc-500 hover:text-zinc-300 transition-colors"
+                                className="inline-flex items-center gap-1 mt-2"
+                                style={{ fontSize: 11, fontWeight: 700, color: 'white', background: '#00897B', borderRadius: 4, padding: '4px 8px', textDecoration: 'none', transition: 'background 150ms' }}
+                                onMouseEnter={e => (e.currentTarget.style.background = '#00695C')}
+                                onMouseLeave={e => (e.currentTarget.style.background = '#00897B')}
                               >
-                                View PDF ↗
+                                ↗ View PDF
                               </a>
                             )}
                           </div>

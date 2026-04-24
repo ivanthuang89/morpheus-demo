@@ -152,22 +152,42 @@ function getChannelType(name: string): 'paid' | 'comms' | 'referral' | 'organic'
 
 // Channels that are attribution/tracking only — not optimizable paid media.
 // They get no type badge and are excluded from Scale/Monitor/Cut filtering.
-const NON_OPTIMIZABLE = new Set(['Email', 'Direct', 'Other', 'Referral']);
+const NON_OPTIMIZABLE = new Set(['Email', 'Direct', 'Other', 'Referral', 'Organic']);
 function isNonOptimizable(name: string): boolean { return NON_OPTIMIZABLE.has(name); }
 
-function getChannelRec(ch: ChannelEntry) {
-  // Non-optimizable channels: no type badge
+// Determines threshold tier from channel name.
+// Retargeting channels have a higher ROAS bar than Prospecting/Branded/default.
+function getFunnelType(name: string): 'retargeting' | 'prospecting' {
+  return name.includes('Retargeting') ? 'retargeting' : 'prospecting';
+}
+
+function getChannelRec(ch: ChannelEntry): {
+  label: string; color: string; badge: string; dot: string; usingTagFallback: boolean;
+} {
+  // Non-optimizable: no badge ever
   if (isNonOptimizable(ch.name))
-    return { label: '', color: 'border-zinc-800', badge: '', dot: '' };
+    return { label: '', color: 'border-zinc-800', badge: '', dot: '', usingTagFallback: false };
+  // Partnerships: fixed label, not ROAS-classified
   if (ch.name === 'Partnerships')
-    return { label: 'Partnerships', color: 'border-zinc-700', badge: 'bg-zinc-800 text-zinc-400', dot: 'bg-zinc-500' };
-  if (ch.funded === 0)
-    return { label: 'No Data', color: 'border-zinc-700', badge: 'bg-zinc-800 text-zinc-500', dot: 'bg-zinc-600' };
-  if (ch.roas >= 150)
-    return { label: 'Scale', color: 'border-emerald-800', badge: 'bg-emerald-950 text-emerald-400', dot: 'bg-emerald-400' };
-  if (ch.roas < 50 && ch.spend > 500)
-    return { label: 'Cut', color: 'border-red-900', badge: 'bg-red-950 text-red-400', dot: 'bg-red-500' };
-  return { label: 'Monitor', color: 'border-amber-900/60', badge: 'bg-amber-950 text-amber-400', dot: 'bg-amber-400' };
+    return { label: 'Partnerships', color: 'border-zinc-700', badge: 'bg-zinc-800 text-zinc-400', dot: 'bg-zinc-500', usingTagFallback: false };
+  // No spend data yet
+  if (ch.spend === 0)
+    return { label: 'No Data', color: 'border-zinc-700', badge: 'bg-zinc-800 text-zinc-500', dot: 'bg-zinc-600', usingTagFallback: false };
+
+  // Primary signal: pixel ROAS. Fall back to tag ROAS when pixel data is absent.
+  const usingTagFallback = ch.pixelFundedDollars === 0;
+  const effectiveRoas    = usingTagFallback ? ch.roas : ch.pixelRoas;
+
+  // Thresholds differ by funnel type
+  const isRetargeting = getFunnelType(ch.name) === 'retargeting';
+  const scaleAt  = isRetargeting ? 200 : 100;
+  const cutBelow = isRetargeting ? 100 :  70;
+
+  if (effectiveRoas >= scaleAt)
+    return { label: 'Scale',   color: 'border-emerald-800', badge: 'bg-emerald-950 text-emerald-400', dot: 'bg-emerald-400', usingTagFallback };
+  if (effectiveRoas < cutBelow)
+    return { label: 'Cut',     color: 'border-red-900',     badge: 'bg-red-950 text-red-400',         dot: 'bg-red-500',    usingTagFallback };
+  return   { label: 'Monitor', color: 'border-amber-900/60',badge: 'bg-amber-950 text-amber-400',     dot: 'bg-amber-400',  usingTagFallback };
 }
 
 // Module-level cache so tab switches don't re-fetch (per account)
@@ -538,9 +558,14 @@ function ChannelSubPage({ channel, daily, dateRange, customStart, customEnd, ran
         <h2 className="text-lg font-semibold text-white mt-3 flex items-center gap-2">
           {channel.name}
           {rec.label && (
-            <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1 ${rec.badge}`}>
-              <span className={`w-1.5 h-1.5 rounded-full ${rec.dot}`} />
-              {rec.label}
+            <span className="flex items-center gap-1">
+              <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1 ${rec.badge}`}>
+                <span className={`w-1.5 h-1.5 rounded-full ${rec.dot}`} />
+                {rec.label}
+              </span>
+              {rec.usingTagFallback && (
+                <span style={{ fontSize: 9, color: '#4a5568', fontFamily: 'ui-monospace, monospace', letterSpacing: '0.04em' }} title="Using tag ROAS (no pixel data)">T</span>
+              )}
             </span>
           )}
         </h2>
@@ -855,7 +880,14 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                 >
                   <td style={tdS}>
                     <span className="font-medium text-white">{ch.name}</span>
-                    {rec.label && <span className={`ml-2 text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${rec.badge}`}>{rec.label}</span>}
+                    {rec.label && (
+                      <>
+                        <span className={`ml-2 text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${rec.badge}`}>{rec.label}</span>
+                        {rec.usingTagFallback && (
+                          <span style={{ fontSize: 9, color: '#4a5568', fontFamily: 'ui-monospace, monospace', marginLeft: 4 }} title="Using tag ROAS (no pixel data)">T</span>
+                        )}
+                      </>
+                    )}
                   </td>
                   <td style={tdC}>{ch.spend > 0 ? fmtD(ch.spend) : dash}</td>
                   <td style={tdC}>{ch.fundedDollars > 0 ? fmtD(ch.fundedDollars) : dash}</td>

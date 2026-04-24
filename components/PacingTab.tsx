@@ -894,7 +894,14 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                   {hasPixel && <td style={tdC}>{ch.pixelFundedDollars > 0 ? fmtD(ch.pixelFundedDollars) : dash}</td>}
                   <td style={tdC}>{ch.cpFunded > 0 ? fmtD(ch.cpFunded) : dash}</td>
                   <td style={{ ...tdC, fontWeight: 600, color: roasClr(ch.roas, ch.spend) }}>
-                    {ch.spend > 0 ? ch.roas.toFixed(0) + '%' : dash}
+                    {ch.spend > 0 ? (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        {ch.roas.toFixed(0) + '%'}
+                        {rec.usingTagFallback && (
+                          <span style={{ fontSize: 9, fontWeight: 500, background: '#334155', color: '#94A3B8', borderRadius: 3, padding: '1px 4px', letterSpacing: '0.02em' }}>tag</span>
+                        )}
+                      </span>
+                    ) : dash}
                   </td>
                   {hasPixel && (
                     <td style={{ ...tdC, fontWeight: 600, color: ch.pixelFundedDollars > 0 ? roasClr(ch.pixelRoas, ch.spend) : '#8899aa' }}>

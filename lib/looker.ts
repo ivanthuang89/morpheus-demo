@@ -50,16 +50,18 @@ export async function queryLookerExplore(
   fields: string[],
   filters: Record<string, string>,
   limit = 5000,
+  offset = 0,
 ): Promise<Record<string, unknown>[]> {
   const token = await getLookerToken();
 
-  const body = {
+  const body: Record<string, unknown> = {
     model,
     view: explore,
     fields,
     filters,
     limit: String(limit),
   };
+  if (offset > 0) body.offset = String(offset);
 
   const queryUrl = `${LOOKER_BASE}/api/4.0/queries/run/json`;
   const bodyJson = JSON.stringify(body);
@@ -398,7 +400,18 @@ export interface LookerNewsletterRow {
   funded:    number;
 }
 
+const NEWSLETTER_PAGE_SIZE = 5000;
+const NEWSLETTER_CACHE_TTL = 60 * 60 * 1000; // 60 minutes
+let newsletterCache: { data: LookerNewsletterRow[]; ts: number } | null = null;
+
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
 export async function fetchNewsletterData(portalId?: string): Promise<LookerNewsletterRow[]> {
+  if (newsletterCache && Date.now() - newsletterCache.ts < NEWSLETTER_CACHE_TTL) {
+    console.log(`[looker] fetchNewsletterData: cache hit — ${newsletterCache.data.length} rows`);
+    return newsletterCache.data;
+  }
+
   const fields = [
     'int_partnership_metrics.flight_date',
     'int_partnership_metrics.portal_name',
@@ -412,16 +425,31 @@ export async function fetchNewsletterData(portalId?: string): Promise<LookerNews
   const filters: Record<string, string> = {};
   if (portalId) filters['int_partnership_metrics.portal_id'] = portalId;
 
-  const allRaw = await queryLookerExplore(
-    'marketing_performance',
-    'partnership_metrics',
-    fields,
-    filters,
-    10000,
-  );
+  const allRaw: Record<string, unknown>[] = [];
+  let offset = 0;
+  let page = 0;
 
-  const scope = portalId ? ` for portalId=${portalId}` : ' (all portals)';
-  console.log(`[looker] fetchNewsletterData: ${allRaw.length} rows${scope}`);
+  while (true) {
+    page++;
+    if (page > 1) await sleep(200);
+
+    const pageRows = await queryLookerExplore(
+      'marketing_performance',
+      'partnership_metrics',
+      fields,
+      filters,
+      NEWSLETTER_PAGE_SIZE,
+      offset,
+    );
+
+    console.log(`[looker] fetchNewsletterData: page ${page} returned ${pageRows.length} rows`);
+    allRaw.push(...pageRows);
+
+    if (pageRows.length < NEWSLETTER_PAGE_SIZE) break;
+    offset += NEWSLETTER_PAGE_SIZE;
+  }
+
+  console.log(`[looker] fetchNewsletterData: complete — ${allRaw.length} total rows across ${page} pages`);
 
   const mapped = allRaw
     .filter(r => r['int_partnership_metrics.flight_date'])
@@ -444,6 +472,7 @@ export async function fetchNewsletterData(portalId?: string): Promise<LookerNews
     console.log(`[looker] fetchNewsletterData: date range ${dates[0]} → ${dates[dates.length - 1]}`);
   }
 
+  newsletterCache = { data: mapped, ts: Date.now() };
   return mapped;
 }
 

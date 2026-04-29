@@ -263,7 +263,7 @@ export async function fetchDailyPacingData(
     'fct_marketing_funnel_metrics.portal_id',
   ];
 
-  const { rows, pages } = await queryLookerExplorePaginated(
+  const rows = await queryLookerExplore(
     'marketing_performance',
     'paid_media_metrics',
     fields,
@@ -271,9 +271,10 @@ export async function fetchDailyPacingData(
       'fct_marketing_funnel_metrics.portal_id': portalId,
       'fct_marketing_funnel_metrics.date_date': `${startDate} to ${endDate}`,
     },
+    5000,
   );
 
-  console.log(`[looker] fetchDailyPacingData: ${rows.length} rows across ${pages} page(s) for portalId=${portalId}`);
+  console.log(`[looker] fetchDailyPacingData: ${rows.length} rows for portalId=${portalId}`);
 
   return rows
     .filter(r => r['fct_marketing_funnel_metrics.date_date'])

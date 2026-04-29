@@ -326,6 +326,60 @@ export async function fetchGeoData(portalId: string): Promise<GeoRow[]> {
     }));
 }
 
+// ── Newsletter / partnership sends ─────────────────────────────────────────────
+
+export interface LookerNewsletterRow {
+  isoDate:   string;  // raw ISO date ("2026-03-15") — use for deriving DOW/month/year
+  date:      string;  // app format ("3/15/26")
+  client:    string;  // portal_name
+  publisher: string;
+  placement: string;
+  spend:     number;
+  fundedRoas: number; // funded_to_spend_ratio * 100 (as %)
+  funded:    number;
+}
+
+export async function fetchNewsletterData(portalId?: string): Promise<LookerNewsletterRow[]> {
+  const fields = [
+    'int_partnership_metrics.flight_date',
+    'int_partnership_metrics.portal_name',
+    'int_partnership_metrics.publisher',
+    'int_partnership_metrics.placement',
+    'int_partnership_metrics.total_cost',
+    'int_partnership_metrics.funded_to_spend_ratio',
+    'int_partnership_metrics.total_funded_count',
+  ];
+
+  const filters: Record<string, string> = {};
+  if (portalId) filters['int_partnership_metrics.portal_id'] = portalId;
+
+  const rows = await queryLookerExplore(
+    'marketing_performance',
+    'partnership_metrics',
+    fields,
+    filters,
+    5000,
+  );
+
+  console.log(`[looker] fetchNewsletterData: ${rows.length} rows${portalId ? ` for portalId=${portalId}` : ' (all portals)'}`);
+
+  return rows
+    .filter(r => r['int_partnership_metrics.flight_date'])
+    .map(r => {
+      const iso = String(r['int_partnership_metrics.flight_date'] ?? '');
+      return {
+        isoDate:    iso,
+        date:       isoToAppDate(iso),
+        client:     String(r['int_partnership_metrics.portal_name'] ?? ''),
+        publisher:  String(r['int_partnership_metrics.publisher'] ?? ''),
+        placement:  String(r['int_partnership_metrics.placement'] ?? ''),
+        spend:      n(r['int_partnership_metrics.total_cost']),
+        fundedRoas: n(r['int_partnership_metrics.funded_to_spend_ratio']) * 100,
+        funded:     n(r['int_partnership_metrics.total_funded_count']),
+      };
+    });
+}
+
 // ── Age demographics ───────────────────────────────────────────────────────────
 
 export async function fetchAgeData(portalId: string): Promise<AgeRow[]> {

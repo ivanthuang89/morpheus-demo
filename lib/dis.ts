@@ -1,4 +1,5 @@
 import { google } from 'googleapis';
+import { fetchNewsletterData } from './looker';
 
 export interface DisRow {
   client: string;
@@ -52,52 +53,45 @@ export function getDisAuth(extraScopes: string[] = []) {
 export async function fetchDISRows(): Promise<DisRow[]> {
   if (disCache && Date.now() - disCache.ts < CACHE_TTL) return disCache.data;
 
-  console.log('[fetchDISRows] cache miss — fetching DB | Newsletter sheet from Google Sheets');
-  const sheets = google.sheets({ version: 'v4', auth: getDisAuth() });
+  console.log('[fetchDISRows] cache miss — fetching newsletter data from Looker (partnership_metrics)');
+  const lookerRows = await fetchNewsletterData(); // no portalId = cross-portfolio
 
-  // Use spreadsheets.get with includeGridData to capture hyperlinks from col D
-  const res = await sheets.spreadsheets.get({
-    spreadsheetId: DIS_SHEET_ID,
-    ranges: ["'DB | Newsletter'!A1:AC10000"],
-    includeGridData: true,
-  });
-
-  const gridData = res.data.sheets?.[0]?.data?.[0]?.rowData ?? [];
-  // Row 0 = group labels, Row 1 = real column headers, data from Row 2+
-  const rows: DisRow[] = [];
-
-  for (let i = 2; i < gridData.length; i++) {
-    const cols = gridData[i]?.values ?? [];
-    const getVal = (idx: number) => cols[idx]?.formattedValue?.trim() ?? '';
-
-    const dateRaw   = getVal(1);
-    const publisher = getVal(2);
-    if (!dateRaw || !publisher) continue;
-
-    rows.push({
-      client:        getVal(0),
-      date:          dateRaw,
-      publisher,
-      placement:     getVal(3),
-      pdfUrl:        cols[3]?.hyperlink || undefined,
-      spend:         parseNum(getVal(4)),
-      starts:        parseNum(getVal(6)),
-      tofuCount:     parseNum(getVal(7)),
-      tofuDollars:   parseNum(getVal(8)),
-      funded:        parseNum(getVal(9)),
-      fundedDollars: parseNum(getVal(10)),
-      cpFunded:      parseNum(getVal(14)),
-      tofuRoas:      parseNum(getVal(19)),
-      fundedRoas:    parseNum(getVal(20)),
-      dayOfWeek:     getVal(22),
-      month:         getVal(23),
-      year:          getVal(24),
-      campaignStage: parseCampaignStage(getVal(28)),
+  const rows: DisRow[] = lookerRows
+    .filter(r => r.publisher)
+    .map(r => {
+      // Derive day-of-week, month, year from the ISO date
+      const d = new Date(r.isoDate + 'T00:00:00');
+      const valid = !isNaN(d.getTime());
+      const dayOfWeek = valid ? d.toLocaleDateString('en-US', { weekday: 'long' }) : '';
+      const month     = valid ? d.toLocaleDateString('en-US', { month: 'long' })   : '';
+      const year      = valid ? String(d.getFullYear())                              : '';
+      // Approximate fundedDollars from spend × ROAS (total_funded_amount not in explore)
+      const fundedDollars = r.spend > 0 && r.fundedRoas > 0
+        ? r.spend * (r.fundedRoas / 100)
+        : 0;
+      return {
+        client:        r.client,
+        date:          r.date,
+        publisher:     r.publisher,
+        placement:     r.placement,
+        pdfUrl:        undefined,
+        spend:         r.spend,
+        starts:        0,
+        tofuCount:     0,
+        tofuDollars:   0,
+        funded:        r.funded,
+        fundedDollars,
+        cpFunded:      r.funded > 0 ? r.spend / r.funded : 0,
+        tofuRoas:      0,
+        fundedRoas:    r.fundedRoas,
+        dayOfWeek,
+        month,
+        year,
+        campaignStage: 'Evergreen',
+      };
     });
-  }
 
-  const withPdf = rows.filter(r => r.pdfUrl).length;
-  console.log(`[DIS] fetched ${rows.length} rows (includeGridData), ${withPdf} with PDF URL`);
+  console.log(`[DIS] Looker newsletter rows mapped: ${rows.length}`);
   disCache = { data: rows, ts: Date.now() };
   return rows;
 }

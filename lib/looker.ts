@@ -358,12 +358,12 @@ export async function fetchNewsletterData(portalId?: string): Promise<LookerNews
     'partnership_metrics',
     fields,
     filters,
-    5000,
+    50000,
   );
 
   console.log(`[looker] fetchNewsletterData: ${rows.length} rows${portalId ? ` for portalId=${portalId}` : ' (all portals)'}`);
 
-  return rows
+  const mapped = rows
     .filter(r => r['int_partnership_metrics.flight_date'])
     .map(r => {
       const iso = String(r['int_partnership_metrics.flight_date'] ?? '');
@@ -378,6 +378,13 @@ export async function fetchNewsletterData(portalId?: string): Promise<LookerNews
         funded:     n(r['int_partnership_metrics.total_funded_count']),
       };
     });
+
+  if (mapped.length > 0) {
+    const dates = mapped.map(r => r.isoDate).filter(Boolean).sort();
+    console.log(`[looker] fetchNewsletterData: date range ${dates[0]} → ${dates[dates.length - 1]}`);
+  }
+
+  return mapped;
 }
 
 // ── Age demographics ───────────────────────────────────────────────────────────

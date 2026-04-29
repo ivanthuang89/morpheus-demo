@@ -54,7 +54,13 @@ export async function fetchDISRows(): Promise<DisRow[]> {
   if (disCache && Date.now() - disCache.ts < CACHE_TTL) return disCache.data;
 
   console.log('[fetchDISRows] cache miss — fetching newsletter data from Looker (partnership_metrics)');
-  const lookerRows = await fetchNewsletterData(); // no portalId = cross-portfolio
+  let lookerRows: Awaited<ReturnType<typeof fetchNewsletterData>>;
+  try {
+    lookerRows = await fetchNewsletterData(); // no portalId = cross-portfolio
+  } catch (err) {
+    console.error('[fetchDISRows] fetchNewsletterData failed — returning empty rows:', err);
+    return [];
+  }
 
   const rows: DisRow[] = lookerRows
     .filter(r => r.publisher)

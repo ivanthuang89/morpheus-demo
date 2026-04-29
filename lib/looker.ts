@@ -97,6 +97,64 @@ export async function queryLookerExplore(
   return rows;
 }
 
+// ── Paginated query helper ─────────────────────────────────────────────────────
+// Fetches all rows by looping with offset until a page returns fewer than PAGE_SIZE.
+
+const PAGINATED_PAGE_SIZE = 5000;
+
+export async function queryLookerExplorePaginated(
+  model: string,
+  explore: string,
+  fields: string[],
+  filters: Record<string, string>,
+): Promise<{ rows: Record<string, unknown>[]; pages: number }> {
+  const queryUrl = `${LOOKER_BASE}/api/4.0/queries/run/json`;
+  const allRows: Record<string, unknown>[] = [];
+  let offset = 0;
+  let page = 0;
+
+  while (true) {
+    page++;
+    const token = await getLookerToken(); // cached; safe to call per page
+    const body = {
+      model,
+      view: explore,
+      fields,
+      filters,
+      limit: String(PAGINATED_PAGE_SIZE),
+      offset: String(offset),
+    };
+
+    console.log(`[looker] ${model}/${explore} paginated page=${page} offset=${offset}`);
+
+    const res = await fetch(queryUrl, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    if (!res.ok) {
+      const text = await res.text();
+      throw new Error(`[looker] Paginated query failed for ${model}/${explore} page=${page}: ${res.status} — ${text.slice(0, 500)}`);
+    }
+
+    const rawText = await res.text();
+    let data: unknown;
+    try { data = JSON.parse(rawText); } catch (e) {
+      throw new Error(`[looker] Failed to parse JSON for ${model}/${explore} page=${page}: ${e}`);
+    }
+
+    const pageRows = Array.isArray(data) ? data as Record<string, unknown>[] : [];
+    allRows.push(...pageRows);
+    console.log(`[looker] ${model}/${explore} page=${page} returned ${pageRows.length} rows (total so far: ${allRows.length})`);
+
+    if (pageRows.length < PAGINATED_PAGE_SIZE) break; // last page
+    offset += PAGINATED_PAGE_SIZE;
+  }
+
+  return { rows: allRows, pages: page };
+}
+
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
 function n(v: unknown): number {
@@ -205,7 +263,7 @@ export async function fetchDailyPacingData(
     'fct_marketing_funnel_metrics.portal_id',
   ];
 
-  const rows = await queryLookerExplore(
+  const { rows, pages } = await queryLookerExplorePaginated(
     'marketing_performance',
     'paid_media_metrics',
     fields,
@@ -215,7 +273,7 @@ export async function fetchDailyPacingData(
     },
   );
 
-  console.log(`[looker] fetchDailyPacingData: ${rows.length} rows for portalId=${portalId}`);
+  console.log(`[looker] fetchDailyPacingData: ${rows.length} rows across ${pages} page(s) for portalId=${portalId}`);
 
   return rows
     .filter(r => r['fct_marketing_funnel_metrics.date_date'])
@@ -353,15 +411,14 @@ export async function fetchNewsletterData(portalId?: string): Promise<LookerNews
   const filters: Record<string, string> = {};
   if (portalId) filters['int_partnership_metrics.portal_id'] = portalId;
 
-  const rows = await queryLookerExplore(
+  const { rows, pages } = await queryLookerExplorePaginated(
     'marketing_performance',
     'partnership_metrics',
     fields,
     filters,
-    50000,
   );
 
-  console.log(`[looker] fetchNewsletterData: ${rows.length} rows${portalId ? ` for portalId=${portalId}` : ' (all portals)'}`);
+  console.log(`[looker] fetchNewsletterData: ${rows.length} rows across ${pages} page(s)${portalId ? ` for portalId=${portalId}` : ' (all portals)'}`);
 
   const mapped = rows
     .filter(r => r['int_partnership_metrics.flight_date'])

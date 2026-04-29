@@ -397,10 +397,6 @@ export interface LookerNewsletterRow {
   funded:    number;
 }
 
-const NEWSLETTER_PAGE_SIZE    = 5000;
-const NEWSLETTER_MAX_PAGES    = 10;   // hard cap: 50,000 rows max
-const NEWSLETTER_PAGE_TIMEOUT = 15_000;
-
 export async function fetchNewsletterData(portalId?: string): Promise<LookerNewsletterRow[]> {
   const fields = [
     'int_partnership_metrics.flight_date',
@@ -415,61 +411,13 @@ export async function fetchNewsletterData(portalId?: string): Promise<LookerNews
   const filters: Record<string, string> = {};
   if (portalId) filters['int_partnership_metrics.portal_id'] = portalId;
 
-  const token     = await getLookerToken();
-  const queryUrl  = `${LOOKER_BASE}/api/4.0/queries/run/json`;
-
-  // Fetch a single page with a 15s timeout; returns [] on failure so callers
-  // can collect whatever data arrived rather than failing entirely.
-  const fetchPage = async (offset: number): Promise<Record<string, unknown>[]> => {
-    const controller = new AbortController();
-    const tid = setTimeout(() => controller.abort(), NEWSLETTER_PAGE_TIMEOUT);
-    try {
-      const res = await fetch(queryUrl, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: 'marketing_performance',
-          view:  'partnership_metrics',
-          fields,
-          filters,
-          limit:  String(NEWSLETTER_PAGE_SIZE),
-          offset: String(offset),
-        }),
-        signal: controller.signal,
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = JSON.parse(await res.text());
-      return Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
-    } catch (err) {
-      console.warn(`[looker] fetchNewsletterData offset=${offset} failed/timed out: ${err}`);
-      return [];
-    } finally {
-      clearTimeout(tid);
-    }
-  };
-
-  // Phase 1: probe page 1 to determine whether more pages exist
-  const probe = await fetchPage(0);
-
-  let allRaw: Record<string, unknown>[];
-
-  if (probe.length < NEWSLETTER_PAGE_SIZE) {
-    // All data fits in one page
-    allRaw = probe;
-  } else {
-    // Fire remaining pages in parallel (pages 2 … MAX_PAGES)
-    const remainingOffsets = Array.from(
-      { length: NEWSLETTER_MAX_PAGES - 1 },
-      (_, i) => NEWSLETTER_PAGE_SIZE * (i + 1),
-    );
-    console.log(`[looker] fetchNewsletterData: fetching ${remainingOffsets.length} additional pages in parallel`);
-    if (remainingOffsets.length === NEWSLETTER_MAX_PAGES - 1) {
-      console.warn(`[looker] fetchNewsletterData: hard cap of ${NEWSLETTER_MAX_PAGES} pages (${NEWSLETTER_MAX_PAGES * NEWSLETTER_PAGE_SIZE} rows) reached`);
-    }
-    const settled = await Promise.allSettled(remainingOffsets.map(off => fetchPage(off)));
-    const additional = settled.flatMap(r => r.status === 'fulfilled' ? r.value : []);
-    allRaw = probe.concat(additional);
-  }
+  const allRaw = await queryLookerExplore(
+    'marketing_performance',
+    'partnership_metrics',
+    fields,
+    filters,
+    10000,
+  );
 
   const scope = portalId ? ` for portalId=${portalId}` : ' (all portals)';
   console.log(`[looker] fetchNewsletterData: ${allRaw.length} rows${scope}`);

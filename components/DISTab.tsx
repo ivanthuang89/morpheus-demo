@@ -2038,18 +2038,6 @@ function IssuerMatchView({
       .catch(() => {});
   }, []);
 
-  // Filter to active clients only (at least one send >= Jan 2024)
-  const activeClients = useMemo(() => {
-    const JAN_2024 = new Date(2024, 0, 1);
-    const active = new Set<string>();
-    for (const r of rows) {
-      if (!r.client) continue;
-      const d = parseDisDate(r.date);
-      if (d && d >= JAN_2024) active.add(r.client);
-    }
-    return clients.filter(c => active.has(c));
-  }, [rows, clients]);
-
   const handleFind = async () => {
     if (!issuerName.trim()) return;
     if (abortRef.current) abortRef.current.abort();
@@ -2141,11 +2129,10 @@ function IssuerMatchView({
           <h3 className="text-sm font-semibold text-white mb-1">Find Best Publishers for an Issuer</h3>
           <p className="text-xs text-zinc-500 mb-4">
             Select an issuer and campaign stage to get AI-ranked publisher recommendations. Scores are weighted by send volume confidence.
-            <span className="ml-1.5 text-zinc-600">({activeClients.length} active issuers since Jan 2024)</span>
           </p>
           <div className="flex gap-3 flex-wrap">
             <SearchableSelect
-              options={activeClients}
+              options={clients}
               value={issuerName}
               onChange={setIssuerName}
               placeholder="Search active issuers…"

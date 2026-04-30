@@ -2724,6 +2724,7 @@ export default function DISTab({
       fetch('/api/age-match').then(r => r.json()).catch(() => null),
       fetch('/api/content-analysis').then(r => r.json()).catch(() => null),
     ]).then(([disData, ageData, caData]) => {
+      console.log('[DISTab] /api/dis response — clients:', disData?.clients, '| rows:', disData?.rows?.length, '| publishers:', disData?.publishers?.length);
       setData(disData);
       if (ageData && !ageData.error) setAgeMatchData(ageData);
       if (caData?.rows?.length) {

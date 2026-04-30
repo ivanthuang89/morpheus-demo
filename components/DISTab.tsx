@@ -171,6 +171,11 @@ function roasColor(n: number): string {
   return n >= 200 ? 'text-emerald-400' : n >= 100 ? 'text-amber-400' : 'text-red-400';
 }
 
+const DEAL_SUFFIX_RE = /\s+-\s+(?=.*\b(?:Reg(?:ulation)?\s+(?:A\+?|CF|D|S)|506[bc])\b).*/i;
+function stripDealType(name: string): string {
+  return name.replace(DEAL_SUFFIX_RE, '').trim();
+}
+
 function parseDisDate(dateStr: string): Date | null {
   if (!dateStr) return null;
   const mdy = dateStr.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
@@ -2097,7 +2102,7 @@ function IssuerMatchView({
     const resultLines = results.map((r, i) =>
       `${i + 1}. ${r.publisher}: weightedScore=${Math.round(r.weightedScore)}%, predictedRoas=${r.predictedRoas}%, sends=${r.relevantSends}, confidence=${r.confidence}, affinityScore=${r.affinityScore}%, reasoning="${r.reasoning}"`
     ).join('\n');
-    const issuerRows = rows.filter(r => r.client === issuerName);
+    const issuerRows = rows.filter(r => stripDealType(r.client) === issuerName);
     const pubStats = new Map<string, { sends: number; spend: number; fundedDollars: number }>();
     for (const r of issuerRows) {
       if (!r.publisher || r.spend === 0) continue;
@@ -2781,7 +2786,7 @@ export default function DISTab({
   // ── Computed ─────────────────────────────────────────────────────────────────
   const clientFilteredRows = useMemo(() => {
     if (!data) return [];
-    return selectedClient ? data.rows.filter(r => r.client === selectedClient) : data.rows;
+    return selectedClient ? data.rows.filter(r => stripDealType(r.client) === selectedClient) : data.rows;
   }, [data, selectedClient]);
 
   const dateFilteredRows = useMemo(() => {

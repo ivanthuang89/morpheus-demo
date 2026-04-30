@@ -1,14 +1,19 @@
 import { NextResponse } from 'next/server';
 import { fetchDISRows } from '@/lib/dis';
 
+// Strip deal-type suffix from portal names so multiple portals for the
+// same issuer (e.g. "Miso Robotics - Reg A", "Miso Robotics - Reg CF")
+// collapse to a single entry ("Miso Robotics").
+const DEAL_SUFFIX_RE = /\s+-\s+(?=.*\b(?:Reg(?:ulation)?\s+(?:A\+?|CF|D|S)|506[bc])\b).*/i;
+export function stripDealType(name: string): string {
+  return name.replace(DEAL_SUFFIX_RE, '').trim();
+}
+
 export async function GET() {
   try {
     const rows = await fetchDISRows();
     const publishers = [...new Set(rows.map(r => r.publisher).filter(Boolean))].sort();
-    const clients = [...new Set(rows.map(r => r.client).filter(Boolean))].sort();
-    console.log(`[/api/dis] rows=${rows.length} publishers=${publishers.length} clients=${clients.length}`);
-    console.log(`[/api/dis] sample clients (first 5):`, clients.slice(0, 5));
-    console.log(`[/api/dis] sample row client fields (first 3):`, rows.slice(0, 3).map(r => r.client));
+    const clients = [...new Set(rows.map(r => r.client).filter(Boolean).map(stripDealType))].sort();
     return NextResponse.json({ rows, publishers, clients });
   } catch (err) {
     return NextResponse.json(

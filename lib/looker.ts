@@ -422,11 +422,6 @@ export async function fetchNewsletterData(portalId?: string): Promise<LookerNews
 
   const scope = portalId ? ` for portalId=${portalId}` : ' (all portals)';
   console.log(`[looker] fetchNewsletterData: ${allRaw.length} rows${scope}`);
-  if (allRaw.length > 0) {
-    console.log('[looker] fetchNewsletterData: sample raw row keys:', Object.keys(allRaw[0]));
-    console.log('[looker] fetchNewsletterData: sample portal_name values (first 5):',
-      allRaw.slice(0, 5).map(r => r['int_partnership_metrics.portal_name']));
-  }
 
   const mapped = allRaw
     .filter(r => r['int_partnership_metrics.flight_date'])

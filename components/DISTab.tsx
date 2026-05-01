@@ -560,6 +560,7 @@ function ContentRepoView({ caStats }: { caStats: { placements: number; publisher
 
   const [pubFilter, setPubFilter] = useState('');
   const [issuerFilter, setIssuerFilter] = useState('');
+  const [placementFilter, setPlacementFilter] = useState('');
   const [keyword, setKeyword] = useState('');
   const [page, setPage] = useState(1);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -577,8 +578,14 @@ function ContentRepoView({ caStats }: { caStats: { placements: number; publisher
 
   const publishers = useMemo(() => Array.from(new Set(allRows.map(r => r.publisher))).sort(), [allRows]);
   const issuers = useMemo(() => Array.from(new Set(allRows.map(r => r.issuer).filter(Boolean))).sort(), [allRows]);
+  const placements = useMemo(() =>
+    pubFilter ? Array.from(new Set(allRows.filter(r => r.publisher === pubFilter).map(r => r.placement).filter(Boolean))).sort() : [],
+    [allRows, pubFilter]
+  );
 
-  const isFiltering = pubFilter || issuerFilter || keyword.trim();
+  useEffect(() => { setPlacementFilter(''); }, [pubFilter]);
+
+  const isFiltering = pubFilter || issuerFilter || placementFilter || keyword.trim();
 
   const dateFilteredRows = useMemo(() => {
     if (repoDateFilter === 'all') return allRows;
@@ -604,6 +611,7 @@ function ContentRepoView({ caStats }: { caStats: { placements: number; publisher
     const q = keyword.trim().toLowerCase();
     let out = dateFilteredRows;
     if (pubFilter) out = out.filter(r => r.publisher === pubFilter);
+    if (placementFilter) out = out.filter(r => r.placement === placementFilter);
     if (issuerFilter) out = out.filter(r => r.issuer === issuerFilter);
     if (q) out = out.filter(r =>
       r.placementText.toLowerCase().includes(q) ||
@@ -624,10 +632,10 @@ function ContentRepoView({ caStats }: { caStats: { placements: number; publisher
       const bTime = parseDisDate(b.date)?.getTime() ?? 0;
       return repoSortOrder === 'newest' ? bTime - aTime : aTime - bTime;
     });
-  }, [dateFilteredRows, pubFilter, issuerFilter, keyword, repoSortOrder]);
+  }, [dateFilteredRows, pubFilter, placementFilter, issuerFilter, keyword, repoSortOrder]);
 
   // Reset page on filter change
-  useEffect(() => { setPage(1); }, [pubFilter, issuerFilter, keyword, repoDateFilter, repoCustomStart, repoCustomEnd, repoSortOrder]);
+  useEffect(() => { setPage(1); }, [pubFilter, placementFilter, issuerFilter, keyword, repoDateFilter, repoCustomStart, repoCustomEnd, repoSortOrder]);
 
   const shown = filtered.slice(0, page * REPO_PAGE);
 
@@ -635,7 +643,7 @@ function ContentRepoView({ caStats }: { caStats: { placements: number; publisher
     setExpanded(prev => { const n = new Set(prev); n.has(key) ? n.delete(key) : n.add(key); return n; });
   }
 
-  function clearFilters() { setPubFilter(''); setIssuerFilter(''); setKeyword(''); }
+  function clearFilters() { setPubFilter(''); setPlacementFilter(''); setIssuerFilter(''); setKeyword(''); }
 
   if (!loaded) {
     return (
@@ -716,6 +724,15 @@ function ContentRepoView({ caStats }: { caStats: { placements: number; publisher
             placeholder="Search publishers…"
             className="min-w-[180px] flex-1"
           />
+{pubFilter && (
+            <SearchableSelect
+              options={placements}
+              value={placementFilter}
+              onChange={setPlacementFilter}
+              placeholder="Filter placement…"
+              className="min-w-[180px] flex-1"
+            />
+          )}
           <SearchableSelect
             options={issuers}
             value={issuerFilter}

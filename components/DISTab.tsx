@@ -176,6 +176,10 @@ function stripDealType(name: string): string {
   return name.replace(DEAL_SUFFIX_RE, '').trim();
 }
 
+function normalizePlacement(p: string): string {
+  return p.replace(/^\((.+)\)$/, '$1').trim();
+}
+
 function parseDisDate(dateStr: string): Date | null {
   if (!dateStr) return null;
   const mdy = dateStr.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
@@ -577,13 +581,24 @@ function ContentRepoView({ caStats }: { caStats: { placements: number; publisher
   }, []);
 
   const publishers = useMemo(() => Array.from(new Set(allRows.map(r => r.publisher))).sort(), [allRows]);
-  const issuers = useMemo(() => Array.from(new Set(allRows.map(r => r.issuer).filter(Boolean))).sort(), [allRows]);
-  const placements = useMemo(() =>
-    pubFilter ? Array.from(new Set(allRows.filter(r => r.publisher === pubFilter).map(r => r.placement).filter(Boolean))).sort() : [],
-    [allRows, pubFilter]
-  );
+  const issuers = useMemo(() => {
+    let base = allRows;
+    if (pubFilter) base = base.filter(r => r.publisher === pubFilter);
+    if (placementFilter) base = base.filter(r => normalizePlacement(r.placement) === placementFilter);
+    return Array.from(new Set(base.map(r => r.issuer).filter(Boolean))).sort();
+  }, [allRows, pubFilter, placementFilter]);
+  const placements = useMemo(() => {
+    if (!pubFilter) return [];
+    const seen = new Map<string, string>();
+    for (const p of allRows.filter(r => r.publisher === pubFilter).map(r => r.placement).filter(Boolean)) {
+      const norm = normalizePlacement(p);
+      if (!seen.has(norm)) seen.set(norm, norm);
+    }
+    return Array.from(seen.values()).sort();
+  }, [allRows, pubFilter]);
 
-  useEffect(() => { setPlacementFilter(''); }, [pubFilter]);
+  useEffect(() => { setPlacementFilter(''); setIssuerFilter(''); }, [pubFilter]);
+  useEffect(() => { setIssuerFilter(''); }, [placementFilter]);
 
   const isFiltering = pubFilter || issuerFilter || placementFilter || keyword.trim();
 
@@ -611,7 +626,7 @@ function ContentRepoView({ caStats }: { caStats: { placements: number; publisher
     const q = keyword.trim().toLowerCase();
     let out = dateFilteredRows;
     if (pubFilter) out = out.filter(r => r.publisher === pubFilter);
-    if (placementFilter) out = out.filter(r => r.placement === placementFilter);
+    if (placementFilter) out = out.filter(r => normalizePlacement(r.placement) === placementFilter);
     if (issuerFilter) out = out.filter(r => r.issuer === issuerFilter);
     if (q) out = out.filter(r =>
       r.placementText.toLowerCase().includes(q) ||
@@ -1737,6 +1752,7 @@ function SearchableSelect({
           {filtered.map((o, i) => (
             <li
               key={o}
+              title={o}
               onMouseDown={() => select(o)}
               className={`px-3 py-2 text-sm cursor-pointer truncate ${i === hiIdx ? 'bg-zinc-700 text-white' : 'text-zinc-200 hover:bg-zinc-700'}`}
             >

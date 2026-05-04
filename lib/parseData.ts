@@ -276,6 +276,7 @@ function parseAPIItem(item: Record<string, unknown>, index: number, thresholds: 
   const impressions = getNum(['Impressions', 'impressions']);
   const clicks = getNum(['Link clicks', 'clicks', 'link_clicks']);
   const purchases = Math.round(getNum(['Purchases', 'purchases', 'conversions', 'results']));
+  const starts = Math.round(getNum(['Starts', 'starts']));
   const revenue = getNum([
     'Website purchases conversion value',
     'purchase_value', 'revenue', 'conversion_values', 'value',
@@ -307,6 +308,7 @@ function parseAPIItem(item: Record<string, unknown>, index: number, thresholds: 
     ctr,
     impressions,
     clicks,
+    starts: starts > 0 ? starts : undefined,
     outcome,
     nextStep,
     thumbnail_url: typeof item['thumbnail_url'] === 'string' ? item['thumbnail_url'] : undefined,

@@ -12,6 +12,7 @@ export interface AdSetRow {
   ctr: number;
   impressions: number;
   clicks: number;
+  starts?: number;
   outcome: OutcomeType;
   nextStep: string;
   adName?: string;

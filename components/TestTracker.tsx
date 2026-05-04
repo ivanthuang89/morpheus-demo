@@ -105,7 +105,7 @@ const OUTCOME_OPTIONS: OutcomeType[] = [
 const COL_DEF_W: Record<string, number> = {
   adSetName: 280, adName: 280,
   conceptName: 260,
-  spend: 100, revenue: 100,
+  spend: 100, starts: 90, cpStart: 110, revenue: 100,
   purchases: 100, roas: 100, cpa: 100,
   ctr: 100, impressions: 100, clicks: 100,
   funnel: 90, format: 90, adSetCount: 80,
@@ -118,7 +118,7 @@ const COL_MIN_W: Record<string, number> = {
 const colDefW = (k: string) => COL_DEF_W[k] ?? 120;
 const colMinW = (k: string) => COL_MIN_W[k] ?? 80;
 
-const ADSET_COL_KEYS    = ['adSetName','funnel','format','spend','revenue','roas','cpa','ctr','status'] as const;
+const ADSET_COL_KEYS    = ['adSetName','funnel','format','spend','starts','cpStart','revenue','roas','cpa','ctr','status'] as const;
 const AD_COL_KEYS       = ['adName','adSetName','campaignName','spend','impressions','clicks','revenue','roas','ctr'] as const;
 const CONCEPT_COL_KEYS  = ['conceptName','adSetCount','spend','revenue','roas','purchases','cpa','ctr'] as const;
 
@@ -988,6 +988,8 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                   <Th k="funnel" label="Funnel" viewKey="adset" />
                   <Th k="format" label="Format" center viewKey="adset" />
                   <Th k="spend" label="Spend" center viewKey="adset" />
+                  <Th k="starts" label="Starts" center viewKey="adset" />
+                  <th className="px-3 py-3 text-center text-xs font-semibold text-zinc-400 uppercase tracking-wide">Cost/Start</th>
                   <Th k="revenue" label="Revenue" center viewKey="adset" />
                   <Th k="roas" label="ROAS" center viewKey="adset" />
                   <Th k="cpa" label="CPA" center viewKey="adset" />
@@ -1015,6 +1017,8 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                       </span>
                     </td>
                     <td className="px-3 py-3 text-center font-mono text-zinc-200">{formatCurrency(row.spend)}</td>
+                    <td className="px-3 py-3 text-center font-mono text-zinc-200">{row.starts ? row.starts.toLocaleString('en-US') : '—'}</td>
+                    <td className="px-3 py-3 text-center font-mono text-zinc-200">{row.starts ? formatCurrency(row.spend / row.starts) : '—'}</td>
                     <td className="px-3 py-3 text-center font-mono text-zinc-200">{formatCurrency(row.revenue)}</td>
                     <td className={`px-3 py-3 text-center font-mono font-semibold ${roasColor(row.roas, row.funnel, thresholds)}`}>{formatROAS(row.roas)}</td>
                     <td className={`px-3 py-3 text-center font-mono ${cpaColor(row.cpa, row.funnel, thresholds)}`}>{row.cpa > 0 ? formatCurrency(row.cpa) : '—'}</td>

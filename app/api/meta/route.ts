@@ -47,6 +47,8 @@ function getActionValue(actions: MetaAction[] | undefined, type: string): number
 function transformRow(row: MetaInsightRow, includeAdName = false) {
   const purchases = getActionValue(row.actions, 'purchase') ||
     getActionValue(row.actions, 'offsite_conversion.fb_pixel_purchase');
+  const starts = getActionValue(row.actions, 'offsite_conversion.fb_pixel_lead') ||
+    getActionValue(row.actions, 'lead');
   const revenue = getActionValue(row.action_values, 'purchase') ||
     getActionValue(row.action_values, 'offsite_conversion.fb_pixel_purchase');
   const impressions = parseInt(row.impressions ?? '0') || 0;
@@ -60,6 +62,7 @@ function transformRow(row: MetaInsightRow, includeAdName = false) {
     'Amount spent (USD)': parseFloat(row.spend ?? '0') || 0,
     'Impressions': impressions,
     'Link clicks': clicks,
+    'Starts': starts,
     'Purchases': purchases,
     'Website purchases conversion value': revenue,
     'Unique CTR (link click-through rate)': ctr,

@@ -110,6 +110,8 @@ interface ChannelEntry {
   pixelFundedDollars: number;
   pixelRoas: number;
   cpPixelFunded: number;
+  starts: number;
+  cpStart: number;
 }
 
 const CHANNEL_TYPE_MAP: Record<string, 'paid' | 'comms' | 'referral' | 'organic'> = {
@@ -521,7 +523,7 @@ function ChannelSubPage({ channel, daily, dateRange, customStart, customEnd, ran
   // Recompute aggregates live so KPI cards update when date selector changes
   const liveChannel = useMemo(() => {
     const filtered = filterByDateRange(daily, dateRange, customStart, customEnd);
-    let spend = 0, fundedDollars = 0, funded = 0, pixelFundedDollars = 0;
+    let spend = 0, fundedDollars = 0, funded = 0, pixelFundedDollars = 0, starts = 0;
     for (const row of filtered) {
       const ch = row.channels[channel.name];
       if (!ch) continue;
@@ -529,6 +531,7 @@ function ChannelSubPage({ channel, daily, dateRange, customStart, customEnd, ran
       fundedDollars += ch.fundedDollars;
       funded += ch.funded;
       pixelFundedDollars += (ch.pixelFundedDollars ?? 0);
+      starts += ch.starts ?? 0;
     }
     return {
       name: channel.name,
@@ -540,6 +543,8 @@ function ChannelSubPage({ channel, daily, dateRange, customStart, customEnd, ran
       pixelFundedDollars,
       pixelRoas: spend > 0 && pixelFundedDollars > 0 ? (pixelFundedDollars / spend) * 100 : 0,
       cpPixelFunded: 0,
+      starts,
+      cpStart: starts > 0 ? spend / starts : 0,
     };
   }, [channel.name, daily, dateRange, customStart, customEnd]);
 
@@ -604,7 +609,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
   const [typeFilter,      setTypeFilter]      = useState<TypeFilter>('');
   const [statusFilter,    setStatusFilter]    = useState<StatusFilter>('');
   const [selectedChannel, setSelectedChannel] = useState<ChannelEntry | null>(null);
-  const [chSortCol,       setChSortCol]       = useState<'name' | 'spend' | 'fundedDollars' | 'cpFunded' | 'roas' | 'pixelFundedDollars' | 'pixelRoas'>('roas');
+  const [chSortCol,       setChSortCol]       = useState<'name' | 'spend' | 'starts' | 'cpStart' | 'fundedDollars' | 'cpFunded' | 'roas' | 'pixelFundedDollars' | 'pixelRoas'>('roas');
   const [chSortDir,       setChSortDir]       = useState<SortDir>('desc');
 
   useEffect(() => {
@@ -654,15 +659,18 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
   let actualSpend = 0, targetSpend = 0;
   let actualFunded = 0, targetFunded = 0;
   let actualPixelFunded = 0;
+  let actualStarts = 0;
   for (const r of rows) {
     actualSpend       += r.actuals.spend;
     actualFunded      += r.actuals.fundedDollars;
     actualPixelFunded += r.actuals.pixelFundedDollars;
+    actualStarts      += r.actuals.starts ?? 0;
     targetSpend       += r.snapshot.spend;
     targetFunded      += r.snapshot.fundedDollars;
   }
 
   const actualRoas      = actualSpend > 0 ? (actualFunded / actualSpend) * 100 : 0;
+  const cpStart         = actualStarts > 0 ? actualSpend / actualStarts : 0;
   const actualPixelRoas = actualSpend > 0 && actualPixelFunded > 0 ? (actualPixelFunded / actualSpend) * 100 : 0;
   const targetRoas      = targetSpend > 0 ? (targetFunded / targetSpend) * 100 : 0;
   const spendPct        = pctDelta(actualSpend, targetSpend);
@@ -671,14 +679,15 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
 
   // Channel aggregates
   const filteredDaily = filterByDateRange(data.daily ?? [], dateRange, customStart, customEnd);
-  const channelData: Record<string, { spend: number; fundedDollars: number; funded: number; pixelFundedDollars: number }> = {};
+  const channelData: Record<string, { spend: number; fundedDollars: number; funded: number; pixelFundedDollars: number; starts: number }> = {};
   for (const r of filteredDaily) {
     for (const [ch, m] of Object.entries(r.channels ?? {})) {
-      if (!channelData[ch]) channelData[ch] = { spend: 0, fundedDollars: 0, funded: 0, pixelFundedDollars: 0 };
+      if (!channelData[ch]) channelData[ch] = { spend: 0, fundedDollars: 0, funded: 0, pixelFundedDollars: 0, starts: 0 };
       channelData[ch].spend               += m.spend;
       channelData[ch].fundedDollars       += m.fundedDollars;
       channelData[ch].funded              += m.funded;
       channelData[ch].pixelFundedDollars  += m.pixelFundedDollars ?? 0;
+      channelData[ch].starts              += m.starts ?? 0;
     }
   }
   const channelList: ChannelEntry[] = Object.entries(channelData)
@@ -693,6 +702,8 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
       pixelFundedDollars: d.pixelFundedDollars,
       pixelRoas: d.spend > 0 && d.pixelFundedDollars > 0 ? (d.pixelFundedDollars / d.spend) * 100 : 0,
       cpPixelFunded: 0, // pixel investor count not available in current data model
+      starts:   d.starts,
+      cpStart:  d.starts > 0 ? d.spend / d.starts : 0,
     }))
     .sort((a, b) => b.spend - a.spend);
 
@@ -746,12 +757,20 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
         const roasColor = (roas: number) =>
           roas >= 150 ? '#22C55E' : roas >= 100 ? '#F59E0B' : '#EF4444';
         return (
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-7 gap-3">
             <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-4">
               <p className="text-xs font-medium uppercase tracking-wide mb-2" style={{ color: '#8EACC8' }}>Total Spend</p>
               <p className="text-xl font-bold text-white">{fmt2(actualSpend)}</p>
               <p className="text-xs mt-1" style={{ color: '#8EACC8' }}>Target: {fmt2(targetSpend)}</p>
               <span className={`inline-block mt-1.5 text-xs font-semibold px-2 py-0.5 rounded-full ${deltaBg(spendPct)}`} style={{ color: deltaColor(spendPct) }}>{deltaLabel(spendPct)}</span>
+            </div>
+            <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-4">
+              <p className="text-xs font-medium uppercase tracking-wide mb-2" style={{ color: '#8EACC8' }}>Total Starts</p>
+              <p className="text-xl font-bold text-white">{actualStarts > 0 ? actualStarts.toLocaleString('en-US') : '—'}</p>
+            </div>
+            <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-4">
+              <p className="text-xs font-medium uppercase tracking-wide mb-2" style={{ color: '#8EACC8' }}>Cost per Start</p>
+              <p className="text-xl font-bold text-white">{cpStart > 0 ? fmt2(cpStart) : '—'}</p>
             </div>
             <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-4">
               <p className="text-xs font-medium uppercase tracking-wide mb-2" style={{ color: '#8EACC8' }}>Funded $</p>
@@ -826,12 +845,14 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
           {/* Channel table */}
           {(() => {
             const hasPixel = channelList.some(ch => ch.pixelFundedDollars > 0);
-            const colSpan = 5 + (hasPixel ? 2 : 0);
+            const colSpan = 7 + (hasPixel ? 2 : 0);
 
             const sorted = [...filteredChannels].sort((a, b) => {
               const dir = chSortDir === 'desc' ? -1 : 1;
               if (chSortCol === 'name')               return a.name.localeCompare(b.name) * dir;
               if (chSortCol === 'spend')              return (a.spend - b.spend) * dir;
+              if (chSortCol === 'starts')             return (a.starts - b.starts) * dir;
+              if (chSortCol === 'cpStart')            return (a.cpStart - b.cpStart) * dir;
               if (chSortCol === 'fundedDollars')      return (a.fundedDollars - b.fundedDollars) * dir;
               if (chSortCol === 'pixelFundedDollars') return (a.pixelFundedDollars - b.pixelFundedDollars) * dir;
               if (chSortCol === 'cpFunded')           return (a.cpFunded - b.cpFunded) * dir;
@@ -890,6 +911,8 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                     )}
                   </td>
                   <td style={tdC}>{ch.spend > 0 ? fmtD(ch.spend) : dash}</td>
+                  <td style={tdC}>{ch.starts > 0 ? ch.starts.toLocaleString('en-US') : dash}</td>
+                  <td style={tdC}>{ch.cpStart > 0 ? fmtD(ch.cpStart) : dash}</td>
                   <td style={tdC}>{ch.fundedDollars > 0 ? fmtD(ch.fundedDollars) : dash}</td>
                   {hasPixel && <td style={tdC}>{ch.pixelFundedDollars > 0 ? fmtD(ch.pixelFundedDollars) : dash}</td>}
                   <td style={tdC}>{ch.cpFunded > 0 ? fmtD(ch.cpFunded) : dash}</td>
@@ -919,6 +942,8 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                     <tr>
                       <th style={thS} onClick={() => handleChSort('name')}>Channel{arrow('name')}</th>
                       <th style={thC} onClick={() => handleChSort('spend')}>Spend{arrow('spend')}</th>
+                      <th style={thC} onClick={() => handleChSort('starts')}>Starts{arrow('starts')}</th>
+                      <th style={thC} onClick={() => handleChSort('cpStart')}>Cost per Start{arrow('cpStart')}</th>
                       <th style={thC} onClick={() => handleChSort('fundedDollars')}>Funded ${arrow('fundedDollars')}</th>
                       {hasPixel && <th style={thC} onClick={() => handleChSort('pixelFundedDollars')}>Funded $ (Pixel){arrow('pixelFundedDollars')}</th>}
                       <th style={thC} onClick={() => handleChSort('cpFunded')}>Cost per Funded{arrow('cpFunded')}</th>

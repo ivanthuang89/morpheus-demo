@@ -584,16 +584,29 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams }: {
   const [repoCustomEnd, setRepoCustomEnd] = useState('');
   const [repoSortOrder, setRepoSortOrder] = useState<'newest' | 'oldest' | 'roas_desc' | 'roas_asc'>('newest');
 
-  // ── Restore + sync content repo filters ───────────────────────────────────
+  // Refs for staged URL restore (publisher → placement → issuer)
+  const crRestoreRef = useRef<{ placement?: string; issuer?: string } | null>(null);
+  const crRestoredRef = useRef(false);
+
+  // ── Phase 1: restore publisher + sort immediately on mount ────────────────
   useEffect(() => {
     if (!initialDeepParams || Object.keys(initialDeepParams).length === 0) return;
-    if (initialDeepParams.cr_publisher) setPubFilter(initialDeepParams.cr_publisher);
-    if (initialDeepParams.cr_placement) setPlacementFilter(initialDeepParams.cr_placement);
-    if (initialDeepParams.cr_issuer) setIssuerFilter(initialDeepParams.cr_issuer);
     const s = initialDeepParams.cr_sort;
     if (s && ['newest', 'oldest', 'roas_desc', 'roas_asc'].includes(s)) setRepoSortOrder(s as typeof repoSortOrder);
+    if (initialDeepParams.cr_publisher) {
+      setPubFilter(initialDeepParams.cr_publisher);
+      // Store placement + issuer for staged restore
+      if (initialDeepParams.cr_placement || initialDeepParams.cr_issuer) {
+        crRestoreRef.current = { placement: initialDeepParams.cr_placement, issuer: initialDeepParams.cr_issuer };
+      } else {
+        crRestoredRef.current = true;
+      }
+    } else {
+      crRestoredRef.current = true;
+    }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // ── Sync filter changes to URL ────────────────────────────────────────────
   useEffect(() => {
     onDeepStateChange?.({
       cr_publisher:  pubFilter || null,
@@ -627,8 +640,29 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams }: {
     return Array.from(seen.values()).sort();
   }, [allRows, pubFilter]);
 
+  // Cascade resets (unchanged behaviour for normal user interaction)
   useEffect(() => { setPlacementFilter(''); setIssuerFilter(''); }, [pubFilter]);
   useEffect(() => { setIssuerFilter(''); }, [placementFilter]);
+
+  // ── Phase 2: restore placement after placements list populates ────────────
+  // Declared AFTER cascade effects so its setState wins in the same commit.
+  useEffect(() => {
+    if (crRestoredRef.current || !crRestoreRef.current?.placement) return;
+    if (!placements.includes(crRestoreRef.current.placement)) return;
+    setPlacementFilter(crRestoreRef.current.placement);
+    crRestoreRef.current = crRestoreRef.current.issuer ? { issuer: crRestoreRef.current.issuer } : null;
+    if (!crRestoreRef.current) crRestoredRef.current = true;
+  }, [placements]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── Phase 3: restore issuer after issuer list populates ──────────────────
+  // Declared AFTER cascade effects so its setState wins in the same commit.
+  useEffect(() => {
+    if (crRestoredRef.current || !crRestoreRef.current?.issuer) return;
+    if (!issuers.includes(crRestoreRef.current.issuer)) return;
+    setIssuerFilter(crRestoreRef.current.issuer);
+    crRestoreRef.current = null;
+    crRestoredRef.current = true;
+  }, [issuers]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const isFiltering = pubFilter || issuerFilter || placementFilter || keyword.trim();
 

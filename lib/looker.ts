@@ -1,4 +1,4 @@
-import type { SheetRow, SheetMetrics, GeoRow, AgeRow } from './sheets';
+import type { SheetRow, SheetMetrics, GeoRow, AgeRow, PartnershipRow } from './sheets';
 
 const LOOKER_BASE = 'https://internal.looker.dealmaker.tech';
 const TOKEN_TTL = 55 * 60 * 1000; // 55 minutes
@@ -445,6 +445,61 @@ export async function fetchNewsletterData(portalId?: string): Promise<LookerNews
   }
 
   return mapped;
+}
+
+// ── Partnerships ───────────────────────────────────────────────────────────────
+
+export async function fetchPartnershipsData(portalId: string): Promise<PartnershipRow[]> {
+  const fields = [
+    'int_partnership_metrics.flight_date',
+    'int_partnership_metrics.end_date',
+    'int_partnership_metrics.portal_name',
+    'int_partnership_metrics.publisher',
+    'int_partnership_metrics.placement',
+    'int_partnership_metrics.total_cost',
+    'int_partnership_metrics.total_traffic_count',
+    'int_partnership_metrics.total_started_count',
+    'int_partnership_metrics.total_tofu_count',
+    'int_partnership_metrics.total_tofu_amount',
+    'int_partnership_metrics.total_funded_count',
+    'int_partnership_metrics.total_funded_amount',
+    'int_partnership_metrics.cost_per_funded_investor',
+    'int_partnership_metrics.tofu_to_funded_percentage',
+    'int_partnership_metrics.funded_amount_percentage',
+    'int_partnership_metrics.tofu_to_spend_ratio',
+    'int_partnership_metrics.funded_to_spend_ratio',
+    'int_partnership_metrics.daily_spend',
+  ];
+
+  const rows = await queryLookerExplore(
+    'marketing_performance',
+    'partnership_metrics',
+    fields,
+    { 'int_partnership_metrics.portal_id': portalId },
+    5000,
+  );
+
+  console.log(`[looker] fetchPartnershipsData: ${rows.length} rows for portalId=${portalId}`);
+
+  return rows
+    .filter(r => r['int_partnership_metrics.flight_date'])
+    .map(r => {
+      const spend = n(r['int_partnership_metrics.total_cost']);
+      const fundedDollars = n(r['int_partnership_metrics.total_funded_amount']);
+      const roas = spend > 0 ? (fundedDollars / spend) * 100 : 0;
+      const endIso = String(r['int_partnership_metrics.end_date'] ?? '');
+      return {
+        date:         isoToAppDate(String(r['int_partnership_metrics.flight_date'] ?? '')),
+        dateEnd:      endIso ? isoToAppDate(endIso) : undefined,
+        publisher:    String(r['int_partnership_metrics.publisher'] ?? ''),
+        placement:    String(r['int_partnership_metrics.placement'] ?? ''),
+        previewUrl:   '',
+        headline:     '',
+        spend,
+        fundedDollars,
+        roas,
+      };
+    });
 }
 
 // ── Age demographics ───────────────────────────────────────────────────────────

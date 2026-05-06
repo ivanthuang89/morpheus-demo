@@ -26,6 +26,8 @@ interface PacingTabProps {
   accountName?: string;
   onNavigateToPartnerships?: () => void;
   onNavigateToOverview?: () => void;
+  onDeepStateChange?: (params: Record<string, string | null>) => void;
+  initialDeepParams?: Record<string, string>;
 }
 
 
@@ -602,13 +604,33 @@ function ChannelSubPage({ channel, daily, dateRange, customStart, customEnd, ran
   );
 }
 
-export default function PacingTab({ dateRange = 'last_30d', customStart = '', customEnd = '', accountId = '', accountName = '', onNavigateToPartnerships, onNavigateToOverview }: PacingTabProps) {
+export default function PacingTab({ dateRange = 'last_30d', customStart = '', customEnd = '', accountId = '', accountName = '', onNavigateToPartnerships, onNavigateToOverview, onDeepStateChange, initialDeepParams }: PacingTabProps) {
   const [data, setData] = useState<PacingData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [typeFilter,      setTypeFilter]      = useState<TypeFilter>('');
   const [statusFilter,    setStatusFilter]    = useState<StatusFilter>('');
   const [selectedChannel, setSelectedChannel] = useState<ChannelEntry | null>(null);
+
+  // ── Restore filter state from URL on mount ─────────────────────────────────
+  useEffect(() => {
+    if (!initialDeepParams || Object.keys(initialDeepParams).length === 0) return;
+    const ct = initialDeepParams.channel_type as TypeFilter;
+    if (ct && ['paid', 'comms', 'referral', 'organic'].includes(ct)) setTypeFilter(ct);
+    const cs = initialDeepParams.channel_status;
+    if (cs) {
+      const v = (cs.charAt(0).toUpperCase() + cs.slice(1)) as StatusFilter;
+      if (['Scale', 'Monitor', 'Cut'].includes(v)) setStatusFilter(v);
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── Sync filter changes to URL ─────────────────────────────────────────────
+  useEffect(() => {
+    onDeepStateChange?.({
+      channel_type:   typeFilter || null,
+      channel_status: statusFilter ? statusFilter.toLowerCase() : null,
+    });
+  }, [typeFilter, statusFilter]); // eslint-disable-line react-hooks/exhaustive-deps
   const [chSortCol,       setChSortCol]       = useState<'name' | 'spend' | 'starts' | 'cpStart' | 'fundedDollars' | 'cpFunded' | 'roas' | 'pixelFundedDollars' | 'pixelRoas'>('roas');
   const [chSortDir,       setChSortDir]       = useState<SortDir>('desc');
 

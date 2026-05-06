@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { Bot, BookOpen, ChevronDown } from 'lucide-react';
@@ -346,6 +346,18 @@ export default function Home() {
   const [copiedToast, setCopiedToast] = useState(false);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Deep filter params (managed by child components via onDeepStateChange)
+  const deepParamsRef = useRef<Record<string, string>>({});
+  const [urlSyncTick, setUrlSyncTick] = useState(0);
+  const [initialDeepParams, setInitialDeepParams] = useState<Record<string, string>>({});
+  const onDeepStateChange = useCallback((params: Record<string, string | null>) => {
+    for (const [k, v] of Object.entries(params)) {
+      if (!v) delete deepParamsRef.current[k];
+      else deepParamsRef.current[k] = v;
+    }
+    setUrlSyncTick(t => t + 1);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Initialize state from URL on mount (client-only)
   useEffect(() => {
     const p = new URLSearchParams(window.location.search);
@@ -376,6 +388,12 @@ export default function Home() {
       if (valid.includes(range)) setDateRange(range);
     }
 
+    // Capture deep filter params for child components
+    const deepKeys = ['publisher', 'issuer', 'sort', 'dis_issuer', 'dis_publisher', 'dis_stage', 'channel_type', 'channel_status', 'cr_publisher', 'cr_placement', 'cr_issuer', 'cr_sort'];
+    const deep: Record<string, string> = {};
+    for (const k of deepKeys) { const v = p.get(k); if (v) { deep[k] = v; deepParamsRef.current[k] = v; } }
+    setInitialDeepParams(deep);
+
     setUrlInitialized(true);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -384,12 +402,23 @@ export default function Home() {
     if (!urlInitialized) return;
     const params = new URLSearchParams();
 
+    // Deep param keys that belong to each view (only include relevant ones)
+    const VIEW_DEEP: Record<string, string[]> = {
+      newsletter:    ['publisher', 'issuer', 'sort'],
+      dis:           ['dis_issuer', 'dis_publisher', 'dis_stage'],
+      'content-repo': ['cr_publisher', 'cr_placement', 'cr_issuer', 'cr_sort'],
+      pacing:        ['channel_type', 'channel_status'],
+    };
+    let viewKey = '';
+
     if (navMode === 'dis') {
       const disTabMap: Record<DISView, string> = { library: 'newsletter', matchmaker: 'dis', 'content-repo': 'content-repo', agents: 'dis-agents' };
-      params.set('tab', disTabMap[disView]);
+      viewKey = disTabMap[disView];
+      params.set('tab', viewKey);
     } else if (activeTab !== 'overview') {
       const tabUrlMap: Record<Tab, string> = { overview: 'overview', pacing: 'pacing', partnerships: 'partnerships', ivanbot: 'agents' };
-      params.set('tab', tabUrlMap[activeTab]);
+      viewKey = tabUrlMap[activeTab];
+      params.set('tab', viewKey);
       const portalId = AD_ACCOUNTS.find(a => a.id === selectedAccountId)?.portalId;
       params.set('account', portalId ?? selectedAccountId);
       if (dateRange === 'custom' && customStart && customEnd) {
@@ -400,9 +429,14 @@ export default function Home() {
       }
     }
 
+    // Append relevant deep filter params for the active view
+    for (const k of VIEW_DEEP[viewKey] ?? []) {
+      if (deepParamsRef.current[k]) params.set(k, deepParamsRef.current[k]);
+    }
+
     const query = params.toString();
     router.replace(query ? `/?${query}` : '/', { scroll: false });
-  }, [urlInitialized, navMode, activeTab, disView, selectedAccountId, dateRange, customStart, customEnd]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [urlInitialized, navMode, activeTab, disView, selectedAccountId, dateRange, customStart, customEnd, urlSyncTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleCopyLink = () => {
     navigator.clipboard.writeText(window.location.href).catch(() => {});
@@ -667,6 +701,8 @@ export default function Home() {
             initialPublisher={disInitialPublisher}
             onInitialPublisherConsumed={() => setDisInitialPublisher(null)}
             libraryResetKey={disLibraryResetKey}
+            onDeepStateChange={onDeepStateChange}
+            initialDeepParams={initialDeepParams}
           />
         )}
 
@@ -741,6 +777,8 @@ export default function Home() {
                 accountId={selectedAccountId}
                 accountName={appData.accountName ?? AD_ACCOUNTS.find(a => a.id === selectedAccountId)?.name ?? ''}
                 onNavigateToPartnerships={() => setActiveTab('partnerships')}
+                onDeepStateChange={onDeepStateChange}
+                initialDeepParams={initialDeepParams}
               />
             )}
             {pacingSubView === 'meta-ads-tracker' && (

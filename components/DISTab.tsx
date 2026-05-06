@@ -25,6 +25,13 @@ type ConfidenceTier = 'Emerging' | 'Promising' | 'Reliable' | 'Proven';
 const CAMPAIGN_STAGES = ['Evergreen', 'Final Month', 'Final Week', 'Final Day'] as const;
 type CampaignStage = typeof CAMPAIGN_STAGES[number];
 
+function stageToUrl(stage: string): string { return stage.toLowerCase().replace(/ /g, '_'); }
+function urlToStage(url: string): CampaignStage {
+  const map: Record<string, CampaignStage> = { evergreen: 'Evergreen', final_month: 'Final Month', final_week: 'Final Week', final_day: 'Final Day' };
+  return map[url] ?? 'Evergreen';
+}
+type DeepStateCallback = (params: Record<string, string | null>) => void;
+
 interface IssuerMatchResult {
   publisher: string;
   predictedRoas: number;
@@ -558,7 +565,11 @@ function roasRepoColor(roas: number) {
   return 'text-red-400';
 }
 
-function ContentRepoView({ caStats }: { caStats: { placements: number; publishers: number; issuers: number; yearRange: string } | null }) {
+function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams }: {
+  caStats: { placements: number; publishers: number; issuers: number; yearRange: string } | null;
+  onDeepStateChange?: DeepStateCallback;
+  initialDeepParams?: Record<string, string>;
+}) {
   const [allRows, setAllRows] = useState<ContentAnalysisRow[]>([]);
   const [loaded, setLoaded] = useState(false);
 
@@ -572,6 +583,25 @@ function ContentRepoView({ caStats }: { caStats: { placements: number; publisher
   const [repoCustomStart, setRepoCustomStart] = useState('');
   const [repoCustomEnd, setRepoCustomEnd] = useState('');
   const [repoSortOrder, setRepoSortOrder] = useState<'newest' | 'oldest' | 'roas_desc' | 'roas_asc'>('newest');
+
+  // ── Restore + sync content repo filters ───────────────────────────────────
+  useEffect(() => {
+    if (!initialDeepParams || Object.keys(initialDeepParams).length === 0) return;
+    if (initialDeepParams.cr_publisher) setPubFilter(initialDeepParams.cr_publisher);
+    if (initialDeepParams.cr_placement) setPlacementFilter(initialDeepParams.cr_placement);
+    if (initialDeepParams.cr_issuer) setIssuerFilter(initialDeepParams.cr_issuer);
+    const s = initialDeepParams.cr_sort;
+    if (s && ['newest', 'oldest', 'roas_desc', 'roas_asc'].includes(s)) setRepoSortOrder(s as typeof repoSortOrder);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    onDeepStateChange?.({
+      cr_publisher:  pubFilter || null,
+      cr_placement:  placementFilter || null,
+      cr_issuer:     issuerFilter || null,
+      cr_sort:       repoSortOrder !== 'newest' ? repoSortOrder : null,
+    });
+  }, [pubFilter, placementFilter, issuerFilter, repoSortOrder]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     fetch('/api/content-analysis')
@@ -2050,15 +2080,27 @@ function DISChatPanel({
 // ── Issuer Match view ─────────────────────────────────────────────────────────
 
 function IssuerMatchView({
-  rows, clients, onViewPublisher, initialState, ageMatchData,
+  rows, clients, onViewPublisher, initialState, ageMatchData, onIssuerStateChange,
 }: {
   rows: DisRow[]; clients: string[];
   onViewPublisher: (pub: string, state: SavedIssuerState) => void;
   initialState?: SavedIssuerState;
   ageMatchData: AgeMatchData | null;
+  onIssuerStateChange?: (issuerName: string, stage: string) => void;
 }) {
   const [issuerName, setIssuerName] = useState(initialState?.issuerName ?? '');
   const [campaignStage, setCampaignStage] = useState<CampaignStage>(initialState?.campaignStage ?? 'Evergreen');
+
+  // Update when initialState is set after mount (e.g. URL restore)
+  useEffect(() => {
+    if (initialState?.issuerName) setIssuerName(initialState.issuerName);
+    if (initialState?.campaignStage) setCampaignStage(initialState.campaignStage);
+  }, [initialState]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Sync issuer/stage changes to URL
+  useEffect(() => {
+    onIssuerStateChange?.(issuerName, campaignStage);
+  }, [issuerName, campaignStage]); // eslint-disable-line react-hooks/exhaustive-deps
   const [results, setResults] = useState<ScoredIssuerResult[]>(initialState?.results ?? []);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -2322,12 +2364,19 @@ function buildDowTable(rows: DisRow[]): { day: string; sends: number; roas: numb
 }
 
 function PublisherMatchView({
-  rows, publishers, ageMatchData,
+  rows, publishers, ageMatchData, onPublisherChange, initialPublisher,
 }: {
   rows: DisRow[]; publishers: string[];
   ageMatchData: AgeMatchData | null;
+  onPublisherChange?: (pub: string) => void;
+  initialPublisher?: string;
 }) {
-  const [matchPublisher, setMatchPublisher] = useState('');
+  const [matchPublisher, setMatchPublisher] = useState(initialPublisher ?? '');
+
+  // Sync publisher selection to URL
+  useEffect(() => {
+    onPublisherChange?.(matchPublisher);
+  }, [matchPublisher]); // eslint-disable-line react-hooks/exhaustive-deps
   const [matchDate, setMatchDate] = useState('');
   const [results, setResults] = useState<ScoredPublisherResult[]>([]);
   const [loading, setLoading] = useState(false);
@@ -2618,7 +2667,7 @@ function PublisherMatchView({
 // ── Matchmaker (combines Issuer Match + Publisher Match) ──────────────────────
 
 function MatchmakerView({
-  rows, clients, publishers, onViewPublisher, initialState, ageMatchData,
+  rows, clients, publishers, onViewPublisher, initialState, ageMatchData, onIssuerStateChange, onPublisherChange, initialDisPublisher,
 }: {
   rows: DisRow[];
   clients: string[];
@@ -2626,6 +2675,9 @@ function MatchmakerView({
   onViewPublisher: (pub: string, state: SavedIssuerState) => void;
   initialState?: SavedIssuerState;
   ageMatchData: AgeMatchData | null;
+  onIssuerStateChange?: (issuerName: string, stage: string) => void;
+  onPublisherChange?: (pub: string) => void;
+  initialDisPublisher?: string;
 }) {
   const [mode, setMode] = useState<'issuer' | 'publisher'>(initialState ? 'issuer' : 'issuer');
   return (
@@ -2680,10 +2732,11 @@ function MatchmakerView({
           onViewPublisher={onViewPublisher}
           initialState={initialState}
           ageMatchData={ageMatchData}
+          onIssuerStateChange={onIssuerStateChange}
         />
       )}
       {mode === 'publisher' && (
-        <PublisherMatchView rows={rows} publishers={publishers} ageMatchData={ageMatchData} />
+        <PublisherMatchView rows={rows} publishers={publishers} ageMatchData={ageMatchData} onPublisherChange={onPublisherChange} initialPublisher={initialDisPublisher} />
       )}
     </div>
   );
@@ -2693,12 +2746,15 @@ function MatchmakerView({
 
 export default function DISTab({
   view, onViewChange, initialPublisher, onInitialPublisherConsumed, libraryResetKey,
+  onDeepStateChange, initialDeepParams,
 }: {
   view: DISView;
   onViewChange: (v: DISView) => void;
   initialPublisher?: string | null;
   onInitialPublisherConsumed?: () => void;
   libraryResetKey?: number;
+  onDeepStateChange?: DeepStateCallback;
+  initialDeepParams?: Record<string, string>;
 }) {
   const [data, setData] = useState<{ rows: DisRow[]; publishers: string[]; clients: string[] } | null>(null);
   const [ageMatchData, setAgeMatchData] = useState<AgeMatchData | null>(null);
@@ -2741,6 +2797,36 @@ export default function DISTab({
     setSelectedPublisher(null);
     setPublisherSearch('');
   }, [libraryResetKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── Restore deep state from URL on mount ──────────────────────────────────
+  useEffect(() => {
+    if (!initialDeepParams || Object.keys(initialDeepParams).length === 0) return;
+    // Library
+    if (initialDeepParams.publisher) { setPublisherSearch(initialDeepParams.publisher); setSelectedPublisher(initialDeepParams.publisher); }
+    if (initialDeepParams.issuer) setSelectedClient(initialDeepParams.issuer);
+    if (initialDeepParams.sort) {
+      const last_ = initialDeepParams.sort.lastIndexOf('_');
+      if (last_ > 0) {
+        const key = initialDeepParams.sort.slice(0, last_) as SortKey;
+        const dir = initialDeepParams.sort.slice(last_ + 1) as 'asc' | 'desc';
+        if (dir === 'asc' || dir === 'desc') { setSortKey(key); setSortDir(dir); }
+      }
+    }
+    // Matchmaker — pre-populate savedIssuerState so IssuerMatchView picks it up
+    if (initialDeepParams.dis_issuer) {
+      setSavedIssuerState({ issuerName: initialDeepParams.dis_issuer, campaignStage: urlToStage(initialDeepParams.dis_stage ?? ''), results: [] });
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── Sync library state to URL ─────────────────────────────────────────────
+  useEffect(() => {
+    if (!onDeepStateChange) return;
+    onDeepStateChange({
+      publisher: publisherSearch || null,
+      issuer:    selectedClient || null,
+      sort:      (sortKey !== 'avgRoas' || sortDir !== 'desc') ? `${sortKey}_${sortDir}` : null,
+    });
+  }, [publisherSearch, selectedClient, sortKey, sortDir]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Fetch data ───────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -2994,11 +3080,14 @@ export default function DISTab({
           onViewPublisher={handleViewPublisher}
           initialState={savedIssuerState ?? undefined}
           ageMatchData={ageMatchData}
+          onIssuerStateChange={(issuerName, stage) => onDeepStateChange?.({ dis_issuer: issuerName || null, dis_stage: issuerName ? stageToUrl(stage) : null })}
+          onPublisherChange={(pub) => onDeepStateChange?.({ dis_publisher: pub || null })}
+          initialDisPublisher={initialDeepParams?.dis_publisher}
         />
       )}
 
       {/* Content Repository view */}
-      {view === 'content-repo' && <ContentRepoView caStats={caStats} />}
+      {view === 'content-repo' && <ContentRepoView caStats={caStats} onDeepStateChange={onDeepStateChange} initialDeepParams={initialDeepParams} />}
 
       {/* Agents view — always mounted to persist chat state across sub-tab switches */}
       <div className={view !== 'agents' ? 'hidden' : ''}>

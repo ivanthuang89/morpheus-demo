@@ -38,7 +38,7 @@ export const AD_ACCOUNTS: {
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
-    id: 'portal_4289',
+    id: 'act_1379166696482351',
     name: 'TerraCycle',
     portalId: '4289',
     sheetId: '',
@@ -46,7 +46,7 @@ export const AD_ACCOUNTS: {
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
-    id: 'portal_4128',
+    id: 'act_1528957088423459',
     name: 'Bouqs',
     portalId: '4128',
     sheetId: '',

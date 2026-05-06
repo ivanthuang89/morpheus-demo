@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useMemo } from 'react';
+import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { Bot, BookOpen, ChevronDown } from 'lucide-react';
 import { AppData, ThresholdSettings, DEFAULT_THRESHOLDS } from '@/lib/types';
@@ -291,6 +292,7 @@ function KeyDateCountdown({ accountId }: { accountId: string }) {
 }
 
 export default function Home() {
+  const router = useRouter();
   const [navMode, setNavMode] = useState<NavMode>('morpheus');
   const [disView, setDisView] = useState<DISView>('library');
   const [disLibraryResetKey, setDisLibraryResetKey] = useState(0);
@@ -338,6 +340,76 @@ export default function Home() {
   const [customStart, setCustomStart] = useState<string>('');
   const [customEnd, setCustomEnd] = useState<string>('');
   const [fetchKey, setFetchKey] = useState(0);
+
+  // ── Shareable URL state ────────────────────────────────────────────────────
+  const [urlInitialized, setUrlInitialized] = useState(false);
+  const [copiedToast, setCopiedToast] = useState(false);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Initialize state from URL on mount (client-only)
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search);
+    const tab = p.get('tab');
+    const account = p.get('account');
+    const range = p.get('range');
+    const start = p.get('start');
+    const end = p.get('end');
+
+    if (tab === 'newsletter') { setNavMode('dis'); setDisView('library'); }
+    else if (tab === 'dis') { setNavMode('dis'); setDisView('matchmaker'); }
+    else if (tab === 'content-repo') { setNavMode('dis'); setDisView('content-repo'); }
+    else if (tab === 'dis-agents') { setNavMode('dis'); setDisView('agents'); }
+    else if (tab) {
+      const tabMap: Record<string, Tab> = { overview: 'overview', pacing: 'pacing', partnerships: 'partnerships', agents: 'ivanbot' };
+      const mapped = tabMap[tab];
+      if (mapped) { setActiveTab(mapped); setAccountContextActive(mapped !== 'overview'); }
+    }
+
+    if (account) {
+      const found = AD_ACCOUNTS.find(a => a.portalId === account || a.id === account);
+      if (found) setSelectedAccountId(found.id);
+    }
+
+    if (start && end) { setDateRange('custom'); setCustomStart(start); setCustomEnd(end); }
+    else if (range) {
+      const valid = ['last_7d', 'last_14d', 'last_30d', 'last_60d', 'last_90d', 'mtd', 'ytd'];
+      if (valid.includes(range)) setDateRange(range);
+    }
+
+    setUrlInitialized(true);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Sync URL whenever relevant state changes (after init)
+  useEffect(() => {
+    if (!urlInitialized) return;
+    const params = new URLSearchParams();
+
+    if (navMode === 'dis') {
+      const disTabMap: Record<DISView, string> = { library: 'newsletter', matchmaker: 'dis', 'content-repo': 'content-repo', agents: 'dis-agents' };
+      params.set('tab', disTabMap[disView]);
+    } else if (activeTab !== 'overview') {
+      const tabUrlMap: Record<Tab, string> = { overview: 'overview', pacing: 'pacing', partnerships: 'partnerships', ivanbot: 'agents' };
+      params.set('tab', tabUrlMap[activeTab]);
+      const portalId = AD_ACCOUNTS.find(a => a.id === selectedAccountId)?.portalId;
+      params.set('account', portalId ?? selectedAccountId);
+      if (dateRange === 'custom' && customStart && customEnd) {
+        params.set('start', customStart);
+        params.set('end', customEnd);
+      } else if (dateRange !== 'custom') {
+        params.set('range', dateRange);
+      }
+    }
+
+    const query = params.toString();
+    router.replace(query ? `/?${query}` : '/', { scroll: false });
+  }, [urlInitialized, navMode, activeTab, disView, selectedAccountId, dateRange, customStart, customEnd]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleCopyLink = () => {
+    navigator.clipboard.writeText(window.location.href).catch(() => {});
+    setCopiedToast(true);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setCopiedToast(false), 2000);
+  };
 
   // ── Sheets data for AlertPanel ─────────────────────────────────────────────
   const [sheetsData, setSheetsData] = useState<{ daily: SheetRow[]; forecast: SheetRow[] } | null>(null);
@@ -520,6 +592,19 @@ export default function Home() {
                     setCustomStart={handleSetCustomStart}
                     setCustomEnd={handleSetCustomEnd}
                   />
+
+                  {/* Copy Link button */}
+                  <button
+                    onClick={handleCopyLink}
+                    onMouseDown={e => e.preventDefault()}
+                    className={`flex items-center px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
+                      copiedToast
+                        ? 'bg-emerald-900/40 border-emerald-700 text-emerald-400'
+                        : 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                    }`}
+                  >
+                    {copiedToast ? 'Copied!' : 'Copy Link'}
+                  </button>
 
                   {/* Meta data loading indicator */}
                   {metaLoading && (

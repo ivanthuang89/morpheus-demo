@@ -584,25 +584,25 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams }: {
   const [repoCustomEnd, setRepoCustomEnd] = useState('');
   const [repoSortOrder, setRepoSortOrder] = useState<'newest' | 'oldest' | 'roas_desc' | 'roas_asc'>('newest');
 
-  // Refs for staged URL restore (publisher → placement → issuer)
-  const crRestoreRef = useRef<{ placement?: string; issuer?: string } | null>(null);
-  const crRestoredRef = useRef(false);
+  // Refs for URL restore (immutable after mount — store target values from URL)
+  const refPlacement = useRef('');
+  const refIssuer = useRef('');
+  const hasRestoredRef = useRef(false);
 
-  // ── Phase 1: restore publisher + sort immediately on mount ────────────────
+  // ── Phase 1: store URL target values in refs, set publisher + sort on mount ─
   useEffect(() => {
-    if (!initialDeepParams || Object.keys(initialDeepParams).length === 0) return;
+    if (!initialDeepParams || Object.keys(initialDeepParams).length === 0) {
+      hasRestoredRef.current = true; return;
+    }
     const s = initialDeepParams.cr_sort;
     if (s && ['newest', 'oldest', 'roas_desc', 'roas_asc'].includes(s)) setRepoSortOrder(s as typeof repoSortOrder);
+    refPlacement.current = initialDeepParams.cr_placement ?? '';
+    refIssuer.current    = initialDeepParams.cr_issuer    ?? '';
     if (initialDeepParams.cr_publisher) {
       setPubFilter(initialDeepParams.cr_publisher);
-      // Store placement + issuer for staged restore
-      if (initialDeepParams.cr_placement || initialDeepParams.cr_issuer) {
-        crRestoreRef.current = { placement: initialDeepParams.cr_placement, issuer: initialDeepParams.cr_issuer };
-      } else {
-        crRestoredRef.current = true;
-      }
+      if (!refPlacement.current && !refIssuer.current) hasRestoredRef.current = true;
     } else {
-      crRestoredRef.current = true;
+      hasRestoredRef.current = true;
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -644,25 +644,27 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams }: {
   useEffect(() => { setPlacementFilter(''); setIssuerFilter(''); }, [pubFilter]);
   useEffect(() => { setIssuerFilter(''); }, [placementFilter]);
 
-  // ── Phase 2: restore placement after placements list populates ────────────
+  // ── Phase 2: restore placement when placements populates and state is still empty
   // Declared AFTER cascade effects so its setState wins in the same commit.
   useEffect(() => {
-    if (crRestoredRef.current || !crRestoreRef.current?.placement) return;
-    if (!placements.includes(crRestoreRef.current.placement)) return;
-    setPlacementFilter(crRestoreRef.current.placement);
-    crRestoreRef.current = crRestoreRef.current.issuer ? { issuer: crRestoreRef.current.issuer } : null;
-    if (!crRestoreRef.current) crRestoredRef.current = true;
-  }, [placements]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (hasRestoredRef.current || !refPlacement.current || placementFilter !== '') return;
+    if (!placements.includes(refPlacement.current)) return;
+    setPlacementFilter(refPlacement.current);
+    if (!refIssuer.current) hasRestoredRef.current = true;
+  }, [placements, placementFilter]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ── Phase 3: restore issuer after issuer list populates ──────────────────
+  // ── Phase 3: restore issuer — guard on placement being set correctly first ─
+  // Guard `placementFilter !== refPlacement.current` prevents this from firing
+  // in the commit where placements/issuers first populate (placement not yet set),
+  // and allows it to fire in the commit where placementFilter becomes refPlacement.
   // Declared AFTER cascade effects so its setState wins in the same commit.
   useEffect(() => {
-    if (crRestoredRef.current || !crRestoreRef.current?.issuer) return;
-    if (!issuers.includes(crRestoreRef.current.issuer)) return;
-    setIssuerFilter(crRestoreRef.current.issuer);
-    crRestoreRef.current = null;
-    crRestoredRef.current = true;
-  }, [issuers]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (hasRestoredRef.current || !refIssuer.current || issuerFilter !== '') return;
+    if (refPlacement.current && placementFilter !== refPlacement.current) return;
+    if (!issuers.includes(refIssuer.current)) return;
+    setIssuerFilter(refIssuer.current);
+    hasRestoredRef.current = true;
+  }, [issuers, placementFilter, issuerFilter]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const isFiltering = pubFilter || issuerFilter || placementFilter || keyword.trim();
 

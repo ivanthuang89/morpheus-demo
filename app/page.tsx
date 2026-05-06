@@ -389,7 +389,7 @@ export default function Home() {
     }
 
     // Capture deep filter params for child components
-    const deepKeys = ['publisher', 'issuer', 'sort', 'dis_issuer', 'dis_publisher', 'dis_stage', 'channel_type', 'channel_status', 'cr_publisher', 'cr_placement', 'cr_issuer', 'cr_sort'];
+    const deepKeys = ['publisher', 'issuer', 'sort', 'dis_issuer', 'dis_publisher', 'dis_stage', 'channel_type', 'channel_status', 'channel', 'cr_publisher', 'cr_placement', 'cr_issuer', 'cr_sort'];
     const deep: Record<string, string> = {};
     for (const k of deepKeys) { const v = p.get(k); if (v) { deep[k] = v; deepParamsRef.current[k] = v; } }
     setInitialDeepParams(deep);
@@ -407,7 +407,7 @@ export default function Home() {
       newsletter:    ['publisher', 'issuer', 'sort'],
       dis:           ['dis_issuer', 'dis_publisher', 'dis_stage'],
       'content-repo': ['cr_publisher', 'cr_placement', 'cr_issuer', 'cr_sort'],
-      pacing:        ['channel_type', 'channel_status'],
+      pacing:        ['channel_type', 'channel_status', 'channel'],
     };
     let viewKey = '';
 

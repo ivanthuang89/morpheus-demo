@@ -611,10 +611,18 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
   const [typeFilter,      setTypeFilter]      = useState<TypeFilter>('');
   const [statusFilter,    setStatusFilter]    = useState<StatusFilter>('');
   const [selectedChannel, setSelectedChannel] = useState<ChannelEntry | null>(null);
+  const pendingChannelRef = useRef('');
+  const [rowCopied, setRowCopied] = useState('');
+  const rowCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // ── Restore filter state from URL on mount ─────────────────────────────────
   useEffect(() => {
     if (!initialDeepParams || Object.keys(initialDeepParams).length === 0) return;
+    if (initialDeepParams.channel) {
+      // channel deep link: skip type/status restore so the linked channel is always visible
+      pendingChannelRef.current = initialDeepParams.channel;
+      return;
+    }
     const ct = initialDeepParams.channel_type as TypeFilter;
     if (ct && ['paid', 'comms', 'referral', 'organic'].includes(ct)) setTypeFilter(ct);
     const cs = initialDeepParams.channel_status;
@@ -624,13 +632,48 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ── Sync filter changes to URL ─────────────────────────────────────────────
+  // ── Restore selected channel once data loads ───────────────────────────────
+  useEffect(() => {
+    if (!pendingChannelRef.current || !data) return;
+    const channelName = pendingChannelRef.current;
+    pendingChannelRef.current = '';
+    const filteredDaily = filterByDateRange(data.daily ?? [], dateRange, customStart, customEnd);
+    const agg: Record<string, { spend: number; fundedDollars: number; funded: number; pixelFundedDollars: number; starts: number }> = {};
+    for (const r of filteredDaily) {
+      for (const [ch, m] of Object.entries(r.channels ?? {})) {
+        if (!agg[ch]) agg[ch] = { spend: 0, fundedDollars: 0, funded: 0, pixelFundedDollars: 0, starts: 0 };
+        agg[ch].spend              += m.spend;
+        agg[ch].fundedDollars      += m.fundedDollars;
+        agg[ch].funded             += m.funded;
+        agg[ch].pixelFundedDollars += m.pixelFundedDollars ?? 0;
+        agg[ch].starts             += m.starts ?? 0;
+      }
+    }
+    const d = agg[channelName];
+    if (!d) return;
+    setSelectedChannel({
+      name:              channelName,
+      spend:             d.spend,
+      fundedDollars:     d.fundedDollars,
+      funded:            d.funded,
+      cpFunded:          d.funded > 0 ? d.spend / d.funded : 0,
+      roas:              d.spend > 0 ? (d.fundedDollars / d.spend) * 100 : 0,
+      pixelFundedDollars: d.pixelFundedDollars,
+      pixelRoas:         d.spend > 0 && d.pixelFundedDollars > 0 ? (d.pixelFundedDollars / d.spend) * 100 : 0,
+      cpPixelFunded:     0,
+      starts:            d.starts,
+      cpStart:           d.starts > 0 ? d.spend / d.starts : 0,
+    });
+  }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── Sync filter + channel selection changes to URL ─────────────────────────
   useEffect(() => {
     onDeepStateChange?.({
-      channel_type:   typeFilter || null,
-      channel_status: statusFilter ? statusFilter.toLowerCase() : null,
+      channel_type:   selectedChannel ? null : (typeFilter || null),
+      channel_status: selectedChannel ? null : (statusFilter ? statusFilter.toLowerCase() : null),
+      channel:        selectedChannel?.name ?? null,
     });
-  }, [typeFilter, statusFilter]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [typeFilter, statusFilter, selectedChannel]); // eslint-disable-line react-hooks/exhaustive-deps
   const [chSortCol,       setChSortCol]       = useState<'name' | 'spend' | 'starts' | 'cpStart' | 'fundedDollars' | 'cpFunded' | 'roas' | 'pixelFundedDollars' | 'pixelRoas'>('roas');
   const [chSortDir,       setChSortDir]       = useState<SortDir>('desc');
 
@@ -918,19 +961,41 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                 <tr
                   key={ch.name}
                   onClick={() => ch.name === 'Partnerships' && onNavigateToPartnerships ? onNavigateToPartnerships() : setSelectedChannel(ch)}
-                  className="cursor-pointer hover:bg-cyan-900/10 transition-colors"
+                  className="group cursor-pointer hover:bg-cyan-900/10 transition-colors"
                   style={{ background: rowBg }}
                 >
                   <td style={tdS}>
-                    <span className="font-medium text-white">{ch.name}</span>
-                    {rec.label && (
-                      <>
-                        <span className={`ml-2 text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${rec.badge}`}>{rec.label}</span>
-                        {rec.usingTagFallback && (
-                          <span style={{ fontSize: 9, color: '#4a5568', fontFamily: 'ui-monospace, monospace', marginLeft: 4 }} title="Using tag ROAS (no pixel data)">T</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                      <span className="font-medium text-white">{ch.name}</span>
+                      {rec.label && (
+                        <>
+                          <span className={`ml-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${rec.badge}`}>{rec.label}</span>
+                          {rec.usingTagFallback && (
+                            <span style={{ fontSize: 9, color: '#4a5568', fontFamily: 'ui-monospace, monospace', marginLeft: 2 }} title="Using tag ROAS (no pixel data)">T</span>
+                          )}
+                        </>
+                      )}
+                      <button
+                        className="opacity-0 group-hover:opacity-100 transition-opacity"
+                        style={{ marginLeft: 4, fontSize: 10, color: rowCopied === ch.name ? '#22C55E' : '#4a90a4', cursor: 'pointer', background: 'rgba(45,143,165,0.12)', border: '1px solid rgba(45,143,165,0.25)', borderRadius: 4, padding: '2px 6px', lineHeight: 1.4, flexShrink: 0, whiteSpace: 'nowrap' }}
+                        onClick={e => {
+                          e.stopPropagation();
+                          const url = new URL(window.location.href);
+                          url.searchParams.set('channel', ch.name);
+                          navigator.clipboard.writeText(url.toString()).catch(() => {});
+                          setRowCopied(ch.name);
+                          if (rowCopyTimerRef.current) clearTimeout(rowCopyTimerRef.current);
+                          rowCopyTimerRef.current = setTimeout(() => setRowCopied(''), 2000);
+                        }}
+                      >
+                        {rowCopied === ch.name ? 'Copied!' : (
+                          <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" style={{ display: 'inline', verticalAlign: 'middle' }}>
+                            <path d="M5.5 10.5L10.5 5.5M10.5 5.5H7.5M10.5 5.5V8.5" strokeLinecap="round" strokeLinejoin="round" />
+                            <rect x="2" y="2" width="12" height="12" rx="2" strokeOpacity="0.4" />
+                          </svg>
                         )}
-                      </>
-                    )}
+                      </button>
+                    </div>
                   </td>
                   <td style={tdC}>{ch.spend > 0 ? fmtD(ch.spend) : dash}</td>
                   <td style={tdC}>{ch.starts > 0 ? ch.starts.toLocaleString('en-US') : dash}</td>

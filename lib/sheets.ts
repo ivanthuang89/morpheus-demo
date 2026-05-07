@@ -265,6 +265,10 @@ export interface PartnershipRow {
   spend: number;
   fundedDollars: number;
   roas: number;
+  // Looker-sourced funnel metrics (optional — absent when data comes from Sheets fallback)
+  traffic?: number;
+  starts?: number;
+  tofuAmount?: number;
 }
 
 const partnershipsCaches = new Map<string, { data: PartnershipRow[]; ts: number }>();

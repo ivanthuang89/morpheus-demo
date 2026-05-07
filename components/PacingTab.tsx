@@ -636,8 +636,6 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
   const [statusFilter,    setStatusFilter]    = useState<StatusFilter>('');
   const [selectedChannel, setSelectedChannel] = useState<ChannelEntry | null>(null);
   const pendingChannelRef = useRef('');
-  const [rowCopied, setRowCopied] = useState('');
-  const rowCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // ── Restore filter state from URL on mount ─────────────────────────────────
   useEffect(() => {
@@ -753,12 +751,14 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
   let actualPixelFunded = 0;
   let actualStarts = 0;
   let actualTofu = 0;
+  let actualFundedCount = 0;
   for (const r of rows) {
     actualSpend       += r.actuals.spend;
     actualFunded      += r.actuals.fundedDollars;
     actualPixelFunded += r.actuals.pixelFundedDollars;
     actualStarts      += r.actuals.starts ?? 0;
     actualTofu        += r.actuals.tofu ?? 0;
+    actualFundedCount += r.actuals.funded ?? 0;
     targetSpend       += r.snapshot.spend;
     targetFunded      += r.snapshot.fundedDollars;
   }
@@ -855,50 +855,60 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
         const roasColor = (roas: number) =>
           roas >= 150 ? '#22C55E' : roas >= 100 ? '#F59E0B' : '#EF4444';
         return (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-3">
-            <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-4">
-              <p className="text-xs font-medium uppercase tracking-wide mb-2" style={{ color: '#8EACC8' }}>Total Spend</p>
-              <p className="text-xl font-bold text-white">{fmt2(actualSpend)}</p>
-              <p className="text-xs mt-1" style={{ color: '#8EACC8' }}>Target: {fmt2(targetSpend)}</p>
-              <span className={`inline-block mt-1.5 text-xs font-semibold px-2 py-0.5 rounded-full ${deltaBg(spendPct)}`} style={{ color: deltaColor(spendPct) }}>{deltaLabel(spendPct)}</span>
+          <div className="space-y-2">
+            {/* Row 1: Funnel */}
+            <div className="grid grid-cols-5 gap-2">
+              <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-3">
+                <p className="text-xs font-medium uppercase tracking-wide mb-1.5" style={{ color: '#8EACC8' }}>Total Spend</p>
+                <p className="text-lg font-bold text-white">{fmt2(actualSpend)}</p>
+                <p className="text-xs mt-1" style={{ color: '#8EACC8' }}>Target: {fmt2(targetSpend)}</p>
+                <span className={`inline-block mt-1 text-xs font-semibold px-2 py-0.5 rounded-full ${deltaBg(spendPct)}`} style={{ color: deltaColor(spendPct) }}>{deltaLabel(spendPct)}</span>
+              </div>
+              <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-3">
+                <p className="text-xs font-medium uppercase tracking-wide mb-1.5" style={{ color: '#8EACC8' }}>Total Starts</p>
+                <p className="text-lg font-bold text-white">{actualStarts > 0 ? actualStarts.toLocaleString('en-US') : '—'}</p>
+              </div>
+              <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-3">
+                <p className="text-xs font-medium uppercase tracking-wide mb-1.5" style={{ color: '#8EACC8' }}>Cost per Start</p>
+                <p className="text-lg font-bold text-white">{cpStart > 0 ? fmt2(cpStart) : '—'}</p>
+              </div>
+              <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-3">
+                <p className="text-xs font-medium uppercase tracking-wide mb-1.5" style={{ color: '#8EACC8' }}>Total TOFU</p>
+                <p className="text-lg font-bold text-white">{actualTofu > 0 ? actualTofu.toLocaleString('en-US') : '—'}</p>
+              </div>
+              <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-3">
+                <p className="text-xs font-medium uppercase tracking-wide mb-1.5" style={{ color: '#8EACC8' }}>Cost per TOFU</p>
+                <p className="text-lg font-bold text-white">{cpTofu > 0 ? fmt2(cpTofu) : '—'}</p>
+              </div>
             </div>
-            <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-4">
-              <p className="text-xs font-medium uppercase tracking-wide mb-2" style={{ color: '#8EACC8' }}>Total Starts</p>
-              <p className="text-xl font-bold text-white">{actualStarts > 0 ? actualStarts.toLocaleString('en-US') : '—'}</p>
-            </div>
-            <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-4">
-              <p className="text-xs font-medium uppercase tracking-wide mb-2" style={{ color: '#8EACC8' }}>Cost per Start</p>
-              <p className="text-xl font-bold text-white">{cpStart > 0 ? fmt2(cpStart) : '—'}</p>
-            </div>
-            <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-4">
-              <p className="text-xs font-medium uppercase tracking-wide mb-2" style={{ color: '#8EACC8' }}>Total TOFU</p>
-              <p className="text-xl font-bold text-white">{actualTofu > 0 ? actualTofu.toLocaleString('en-US') : '—'}</p>
-            </div>
-            <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-4">
-              <p className="text-xs font-medium uppercase tracking-wide mb-2" style={{ color: '#8EACC8' }}>Cost per TOFU</p>
-              <p className="text-xl font-bold text-white">{cpTofu > 0 ? fmt2(cpTofu) : '—'}</p>
-            </div>
-            <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-4">
-              <p className="text-xs font-medium uppercase tracking-wide mb-2" style={{ color: '#8EACC8' }}>Funded $</p>
-              <p className="text-xl font-bold text-white">{fmt2(actualFunded)}</p>
-              <p className="text-xs mt-1" style={{ color: '#8EACC8' }}>Target: {fmt2(targetFunded)}</p>
-              <span className={`inline-block mt-1.5 text-xs font-semibold px-2 py-0.5 rounded-full ${deltaBg(funded$Pct)}`} style={{ color: deltaColor(funded$Pct) }}>{deltaLabel(funded$Pct)}</span>
-            </div>
-            <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-4">
-              <p className="text-xs font-medium uppercase tracking-wide mb-2" style={{ color: '#8EACC8' }}>Funded $ (Pixel)</p>
-              <p className="text-xl font-bold text-white">{actualPixelFunded > 0 ? fmt2(actualPixelFunded) : '—'}</p>
-            </div>
-            <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-4">
-              <p className="text-xs font-medium uppercase tracking-wide mb-2" style={{ color: '#8EACC8' }}>Funded ROAS</p>
-              <p className="text-xl font-bold text-white">{fmtPct(actualRoas)}</p>
-              <p className="text-xs mt-1" style={{ color: '#8EACC8' }}>Target: {fmtPct(targetRoas)}</p>
-              <span className={`inline-block mt-1.5 text-xs font-semibold px-2 py-0.5 rounded-full ${deltaBg(roasPct)}`} style={{ color: deltaColor(roasPct) }}>{deltaLabel(roasPct)}</span>
-            </div>
-            <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-4">
-              <p className="text-xs font-medium uppercase tracking-wide mb-2" style={{ color: '#8EACC8' }}>Funded ROAS (Pixel)</p>
-              <p className="text-xl font-bold" style={{ color: actualPixelRoas > 0 ? roasColor(actualPixelRoas) : '#e2e8f0' }}>
-                {actualPixelRoas > 0 ? fmtPct(actualPixelRoas) : '—'}
-              </p>
+            {/* Row 2: Funded outcomes */}
+            <div className="grid grid-cols-5 gap-2">
+              <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-3">
+                <p className="text-xs font-medium uppercase tracking-wide mb-1.5" style={{ color: '#8EACC8' }}>Funded $</p>
+                <p className="text-lg font-bold text-white">{fmt2(actualFunded)}</p>
+                <p className="text-xs mt-1" style={{ color: '#8EACC8' }}>Target: {fmt2(targetFunded)}</p>
+                <span className={`inline-block mt-1 text-xs font-semibold px-2 py-0.5 rounded-full ${deltaBg(funded$Pct)}`} style={{ color: deltaColor(funded$Pct) }}>{deltaLabel(funded$Pct)}</span>
+              </div>
+              <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-3">
+                <p className="text-xs font-medium uppercase tracking-wide mb-1.5" style={{ color: '#8EACC8' }}>Funded $ (Pixel)</p>
+                <p className="text-lg font-bold text-white">{actualPixelFunded > 0 ? fmt2(actualPixelFunded) : '—'}</p>
+              </div>
+              <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-3">
+                <p className="text-xs font-medium uppercase tracking-wide mb-1.5" style={{ color: '#8EACC8' }}>Cost per Funded</p>
+                <p className="text-lg font-bold text-white">{actualFundedCount > 0 ? fmt2(actualSpend / actualFundedCount) : '—'}</p>
+              </div>
+              <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-3">
+                <p className="text-xs font-medium uppercase tracking-wide mb-1.5" style={{ color: '#8EACC8' }}>Funded ROAS</p>
+                <p className="text-lg font-bold text-white">{fmtPct(actualRoas)}</p>
+                <p className="text-xs mt-1" style={{ color: '#8EACC8' }}>Target: {fmtPct(targetRoas)}</p>
+                <span className={`inline-block mt-1 text-xs font-semibold px-2 py-0.5 rounded-full ${deltaBg(roasPct)}`} style={{ color: deltaColor(roasPct) }}>{deltaLabel(roasPct)}</span>
+              </div>
+              <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-3">
+                <p className="text-xs font-medium uppercase tracking-wide mb-1.5" style={{ color: '#8EACC8' }}>Funded ROAS (Pixel)</p>
+                <p className="text-lg font-bold" style={{ color: actualPixelRoas > 0 ? roasColor(actualPixelRoas) : '#e2e8f0' }}>
+                  {actualPixelRoas > 0 ? fmtPct(actualPixelRoas) : '—'}
+                </p>
+              </div>
             </div>
           </div>
         );
@@ -989,9 +999,9 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
 
             const fmtD = (n: number) => '$' + Math.round(n).toLocaleString('en-US');
 
-            const thS: React.CSSProperties = { fontSize: 11, color: '#8899aa', fontWeight: 500, padding: '8px 16px', textAlign: 'left', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' };
+            const thS: React.CSSProperties = { fontSize: 10, color: '#8899aa', fontWeight: 500, padding: '6px 8px', textAlign: 'left', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' };
             const thC: React.CSSProperties = { ...thS, textAlign: 'center' };
-            const tdS: React.CSSProperties = { fontSize: 12, color: '#cbd5e1', padding: '10px 16px', borderBottom: '1px solid #1a2d3d' };
+            const tdS: React.CSSProperties = { fontSize: 11, color: '#cbd5e1', padding: '8px 8px', borderBottom: '1px solid #1a2d3d' };
             const tdC: React.CSSProperties = { ...tdS, textAlign: 'center', fontFamily: 'ui-monospace, monospace' };
 
             const renderRow = (ch: ChannelEntry, i: number, isAttribution: boolean) => {
@@ -1004,7 +1014,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                 <tr
                   key={ch.name}
                   onClick={() => ch.name === 'Partnerships' && onNavigateToPartnerships ? onNavigateToPartnerships() : setSelectedChannel(ch)}
-                  className="group cursor-pointer hover:bg-cyan-900/10 transition-colors"
+                  className="cursor-pointer hover:bg-cyan-900/10 transition-colors"
                   style={{ background: rowBg }}
                 >
                   <td style={tdS}>
@@ -1018,26 +1028,6 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                           )}
                         </>
                       )}
-                      <button
-                        className="opacity-0 group-hover:opacity-100 transition-opacity"
-                        style={{ marginLeft: 4, fontSize: 10, color: rowCopied === ch.name ? '#22C55E' : '#4a90a4', cursor: 'pointer', background: 'rgba(45,143,165,0.12)', border: '1px solid rgba(45,143,165,0.25)', borderRadius: 4, padding: '2px 6px', lineHeight: 1.4, flexShrink: 0, whiteSpace: 'nowrap' }}
-                        onClick={e => {
-                          e.stopPropagation();
-                          const url = new URL(window.location.href);
-                          url.searchParams.set('channel', ch.name);
-                          navigator.clipboard.writeText(url.toString()).catch(() => {});
-                          setRowCopied(ch.name);
-                          if (rowCopyTimerRef.current) clearTimeout(rowCopyTimerRef.current);
-                          rowCopyTimerRef.current = setTimeout(() => setRowCopied(''), 2000);
-                        }}
-                      >
-                        {rowCopied === ch.name ? 'Copied!' : (
-                          <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" style={{ display: 'inline', verticalAlign: 'middle' }}>
-                            <path d="M5.5 10.5L10.5 5.5M10.5 5.5H7.5M10.5 5.5V8.5" strokeLinecap="round" strokeLinejoin="round" />
-                            <rect x="2" y="2" width="12" height="12" rx="2" strokeOpacity="0.4" />
-                          </svg>
-                        )}
-                      </button>
                     </div>
                   </td>
                   <td style={tdC}>{ch.spend > 0 ? fmtD(ch.spend) : dash}</td>
@@ -1069,20 +1059,26 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
 
             return (
               <div className="bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden">
-                <table className="w-full">
+                <table className="w-full table-fixed">
+                  <colgroup>
+                    <col style={{ width: '18%' }} />
+                    {Array.from({ length: colSpan - 1 }).map((_, i) => (
+                      <col key={i} style={{ width: `${82 / (colSpan - 1)}%` }} />
+                    ))}
+                  </colgroup>
                   <thead style={{ borderBottom: '1px solid #1a2d3d', background: 'rgba(0,0,0,0.2)' }}>
                     <tr>
                       <th style={thS} onClick={() => handleChSort('name')}>Channel{arrow('name')}</th>
                       <th style={thC} onClick={() => handleChSort('spend')}>Spend{arrow('spend')}</th>
                       <th style={thC} onClick={() => handleChSort('starts')}>Starts{arrow('starts')}</th>
-                      <th style={thC} onClick={() => handleChSort('cpStart')}>Cost per Start{arrow('cpStart')}</th>
+                      <th style={thC} onClick={() => handleChSort('cpStart')}>Cost/Start{arrow('cpStart')}</th>
                       <th style={thC} onClick={() => handleChSort('tofu')}>TOFU{arrow('tofu')}</th>
-                      <th style={thC} onClick={() => handleChSort('cpTofu')}>Cost per TOFU{arrow('cpTofu')}</th>
+                      <th style={thC} onClick={() => handleChSort('cpTofu')}>Cost/TOFU{arrow('cpTofu')}</th>
                       <th style={thC} onClick={() => handleChSort('fundedDollars')}>Funded ${arrow('fundedDollars')}</th>
-                      {hasPixel && <th style={thC} onClick={() => handleChSort('pixelFundedDollars')}>Funded $ (Pixel){arrow('pixelFundedDollars')}</th>}
-                      <th style={thC} onClick={() => handleChSort('cpFunded')}>Cost per Funded{arrow('cpFunded')}</th>
-                      <th style={thC} onClick={() => handleChSort('roas')}>Funded ROAS{arrow('roas')}</th>
-                      {hasPixel && <th style={thC} onClick={() => handleChSort('pixelRoas')}>Funded ROAS (Pixel){arrow('pixelRoas')}</th>}
+                      {hasPixel && <th style={thC} onClick={() => handleChSort('pixelFundedDollars')}>Funded $ (px){arrow('pixelFundedDollars')}</th>}
+                      <th style={thC} onClick={() => handleChSort('cpFunded')}>Cost/Funded{arrow('cpFunded')}</th>
+                      <th style={thC} onClick={() => handleChSort('roas')}>ROAS{arrow('roas')}</th>
+                      {hasPixel && <th style={thC} onClick={() => handleChSort('pixelRoas')}>ROAS (px){arrow('pixelRoas')}</th>}
                     </tr>
                   </thead>
                   <tbody>

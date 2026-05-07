@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { AD_ACCOUNTS } from '@/lib/accounts';
-import { fetchDailyPacingData, fetchForecastData, fetchGeoData, fetchAgeData } from '@/lib/looker';
-import type { LookerDailyRow } from '@/lib/looker';
+import { fetchDailyPacingData, fetchForecastData, fetchGeoData, fetchAgeData, groupLookerDailyRows } from '@/lib/looker';
 import type { SheetRow, SheetMetrics } from '@/lib/sheets';
 
 export const runtime = 'nodejs';
@@ -16,116 +15,6 @@ function emptyMetrics(): SheetMetrics {
 
 function isoDate(d: Date): string {
   return d.toISOString().slice(0, 10);
-}
-
-function metricsFromRow(r: LookerDailyRow): SheetMetrics {
-  return {
-    spend:              r.spend,
-    traffic:            r.traffic,
-    starts:             r.starts,
-    tofu:               r.tofu,
-    tofuDollars:        r.tofuDollars,
-    funded:             r.funded,
-    fundedDollars:      r.fundedDollars,
-    pixelFundedDollars: r.pixelFundedDollars,
-  };
-}
-
-function addMetrics(a: SheetMetrics, b: SheetMetrics): SheetMetrics {
-  return {
-    spend:              a.spend + b.spend,
-    traffic:            a.traffic + b.traffic,
-    starts:             a.starts + b.starts,
-    tofu:               a.tofu + b.tofu,
-    tofuDollars:        a.tofuDollars + b.tofuDollars,
-    funded:             a.funded + b.funded,
-    fundedDollars:      a.fundedDollars + b.fundedDollars,
-    pixelFundedDollars: a.pixelFundedDollars + b.pixelFundedDollars,
-  };
-}
-
-// Derives the channel card name from the two Looker dimension fields.
-// Returns null for the Totals row (both fields empty/null).
-// Returns '__skip__' for rows that should be dropped entirely.
-function resolveChannelName(r: LookerDailyRow): string | null | '__skip__' {
-  const mf = r.marketingFunnel.trim();
-  const ch = r.channel.trim();
-
-  if (!mf && !ch) return null;  // Totals row → actuals
-
-  // Non-paid channels: resolve by channel name regardless of marketing funnel.
-  // These channels don't have funnel sub-rows so must be handled BEFORE the
-  // __skip__ guard (which would otherwise drop them when mf is empty).
-  if (ch === 'Email')    return 'Email';
-  if (ch === 'Direct')   return 'Direct';
-  if (ch === 'Other')    return 'Other';
-  if (ch === 'Referral') return 'Referral';
-  if (ch === 'Organic')  return 'Organic';
-
-  // Merge all Partnership/* combos into a single "Partnerships" card (paid)
-  if (ch.startsWith('Partnership')) return 'Partnerships';
-
-  // Skip standalone channel-only rows where the channel already appears
-  // broken out by funnel (e.g. bare "Facebook" duplicates "Facebook Prospecting")
-  if (ch && !mf) return '__skip__';
-
-  // Handle mf-only rows (ch is empty) — Looker sometimes returns these
-  if (!ch) {
-    if (mf === 'Email')                return 'Email';
-    if (mf === 'Direct')               return 'Direct';
-    if (mf === 'Other')                return 'Other';
-    if (['Referral', 'Referral Retargeting'].includes(mf))                         return 'Referral';
-    if (['Organic', 'Organic Prospecting', 'Organic Retargeting'].includes(mf))    return 'Organic';
-    if (mf.startsWith('Partnership'))  return 'Partnerships';
-  }
-
-  const combined = `${ch} ${mf}`.trim();
-  return combined;
-}
-
-function groupDailyRows(rawRows: LookerDailyRow[]): SheetRow[] {
-  const uniqueCombos = [...new Set(rawRows.map(r => {
-    const name = resolveChannelName(r);
-    if (name === null) return '(Totals)';
-    if (name === '__skip__') return '(skipped)';
-    return name;
-  }))].sort();
-  console.log('[sheets/route] Looker channel+marketing_funnel combinations:', uniqueCombos);
-
-  // Group by date
-  const byDate = new Map<string, { actuals: SheetMetrics; channels: Record<string, SheetMetrics> }>();
-
-  for (const r of rawRows) {
-    if (!byDate.has(r.date)) {
-      byDate.set(r.date, { actuals: emptyMetrics(), channels: {} });
-    }
-    const entry = byDate.get(r.date)!;
-    const cardName = resolveChannelName(r);
-
-    if (cardName === '__skip__') continue;   // drop bare channel-only rows
-
-    if (cardName === null) {
-      // Totals row — use as actuals for Overview card
-      entry.actuals = addMetrics(entry.actuals, metricsFromRow(r));
-    } else {
-      entry.channels[cardName] = addMetrics(
-        entry.channels[cardName] ?? emptyMetrics(),
-        metricsFromRow(r),
-      );
-    }
-  }
-
-  // If no totals rows came back, compute actuals as sum of all channels
-  const result: SheetRow[] = [];
-  for (const [date, entry] of byDate) {
-    let actuals = entry.actuals;
-    if (actuals.spend === 0 && Object.keys(entry.channels).length > 0) {
-      actuals = Object.values(entry.channels).reduce(addMetrics, emptyMetrics());
-    }
-    result.push({ date, actuals, forecast: emptyMetrics(), snapshot: emptyMetrics(), channels: entry.channels });
-  }
-
-  return result.sort((a, b) => a.date.localeCompare(b.date));
 }
 
 export async function GET(req: NextRequest) {
@@ -165,7 +54,7 @@ export async function GET(req: NextRequest) {
       fetchAgeData(portalId),
     ]);
 
-    const dailyRows = groupDailyRows(rawDailyRows);
+    const dailyRows = groupLookerDailyRows(rawDailyRows);
     console.log(`[sheets/route] Looker result — daily=${dailyRows.length} forecast=${forecastRows.length} geo=${geoRows.length} age=${ageRows.length}`);
 
     // Build forecast tab rows: merge daily actuals + forecast targets by date

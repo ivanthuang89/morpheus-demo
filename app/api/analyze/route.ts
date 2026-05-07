@@ -3,8 +3,12 @@ import Anthropic from '@anthropic-ai/sdk';
 import { google } from 'googleapis';
 import { AD_ACCOUNTS, KeyDates } from '@/lib/accounts';
 import { parseAdSetName } from '@/lib/parseData';
-import { fetchSheetsData, buildSheetsContext, buildGeoContext, buildAgeContext, buildPartnershipsData, buildPartnershipsContext, type SheetRow, type PartnershipRow, type GeoRow, type AgeRow } from '@/lib/sheets';
+import { buildSheetsContext, buildGeoContext, buildAgeContext, buildPartnershipsData, buildPartnershipsContext, type SheetRow, type PartnershipRow, type GeoRow, type AgeRow } from '@/lib/sheets';
+import { fetchDailyPacingData, fetchGeoData, fetchAgeData, groupLookerDailyRows } from '@/lib/looker';
 import { fetchDISRows, buildDISContext, getDisAuth } from '@/lib/dis';
+
+export const runtime = 'nodejs';
+export const maxDuration = 300; // 5 minutes — DIS analyze can take 2+ min with large context
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
@@ -466,10 +470,10 @@ export async function POST(req: NextRequest) {
     const { effectiveStart, effectiveEnd } = computeEffectiveDates(dateRange, startDate, endDate);
     console.log(`[analyze] date range: ${dateRange} → ${effectiveStart} to ${effectiveEnd}`);
 
-    // Resolve sheet IDs from accountId
+    // Resolve account config
     const account = AD_ACCOUNTS.find(a => a.id === accountId);
-    const resolvedSheetId = account?.sheetId ?? AD_ACCOUNTS[0].sheetId ?? '';
     const resolvedPartnershipsSheetId = account?.partnershipsSheetId ?? AD_ACCOUNTS[0].partnershipsSheetId ?? '';
+    const portalId = account?.portalId ?? '';
 
     // ── Context cache check ────────────────────────────────────────────────────
     const cacheKey = dateRange === 'custom'
@@ -492,16 +496,21 @@ export async function POST(req: NextRequest) {
       contentAnalysisRows = cachedCtx.contentAnalysis;
     } else {
       console.log(`[analyze] cache miss — accountId=${accountId ?? 'none'}`);
-      const [sheetsResult, partnershipsResult, caResult] = await Promise.allSettled([
-        fetchSheetsData(resolvedSheetId),
+      const [lookerDailyResult, lookerGeoResult, lookerAgeResult, partnershipsResult, caResult] = await Promise.allSettled([
+        portalId ? fetchDailyPacingData(portalId, effectiveStart, effectiveEnd) : Promise.resolve([]),
+        portalId ? fetchGeoData(portalId) : Promise.resolve([]),
+        portalId ? fetchAgeData(portalId) : Promise.resolve([]),
         buildPartnershipsData(resolvedPartnershipsSheetId),
         fetchContentAnalysisRows(accountName ?? '', effectiveStart, effectiveEnd),
       ]);
-      if (sheetsResult.status === 'fulfilled') {
-        dailyRows = sheetsResult.value.daily;
-        // Top 15 states by funded investors
-        cachedGeo = [...sheetsResult.value.geo].sort((a, b) => b.funded - a.funded).slice(0, 15);
-        cachedAge = sheetsResult.value.age; // all age rows (~7)
+      if (lookerDailyResult.status === 'fulfilled') {
+        dailyRows = groupLookerDailyRows(lookerDailyResult.value);
+      }
+      if (lookerGeoResult.status === 'fulfilled') {
+        cachedGeo = [...lookerGeoResult.value].sort((a, b) => b.funded - a.funded).slice(0, 15);
+      }
+      if (lookerAgeResult.status === 'fulfilled') {
+        cachedAge = lookerAgeResult.value;
       }
       if (partnershipsResult.status === 'fulfilled') rawPartnershipRows = partnershipsResult.value;
       if (caResult.status === 'fulfilled') contentAnalysisRows = caResult.value; // already sorted by ROAS, sliced to 25

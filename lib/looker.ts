@@ -216,6 +216,73 @@ export async function fetchAllPortalIds(): Promise<any[]> {
   return rows;
 }
 
+// ── Daily row grouping (shared by sheets route + analyze route) ────────────────
+
+function addMetrics(a: SheetMetrics, b: SheetMetrics): SheetMetrics {
+  return {
+    spend:              a.spend + b.spend,
+    traffic:            a.traffic + b.traffic,
+    starts:             a.starts + b.starts,
+    tofu:               a.tofu + b.tofu,
+    tofuDollars:        a.tofuDollars + b.tofuDollars,
+    funded:             a.funded + b.funded,
+    fundedDollars:      a.fundedDollars + b.fundedDollars,
+    pixelFundedDollars: a.pixelFundedDollars + b.pixelFundedDollars,
+  };
+}
+
+function resolveChannelName(r: LookerDailyRow): string | null | '__skip__' {
+  const mf = r.marketingFunnel.trim();
+  const ch = r.channel.trim();
+  if (!mf && !ch) return null;
+  if (ch === 'Email')    return 'Email';
+  if (ch === 'Direct')   return 'Direct';
+  if (ch === 'Other')    return 'Other';
+  if (ch === 'Referral') return 'Referral';
+  if (ch === 'Organic')  return 'Organic';
+  if (ch.startsWith('Partnership')) return 'Partnerships';
+  if (ch && !mf) return '__skip__';
+  if (!ch) {
+    if (mf === 'Email')                return 'Email';
+    if (mf === 'Direct')               return 'Direct';
+    if (mf === 'Other')                return 'Other';
+    if (['Referral', 'Referral Retargeting'].includes(mf))                         return 'Referral';
+    if (['Organic', 'Organic Prospecting', 'Organic Retargeting'].includes(mf))    return 'Organic';
+    if (mf.startsWith('Partnership'))  return 'Partnerships';
+  }
+  return `${ch} ${mf}`.trim();
+}
+
+/** Converts raw Looker daily rows into SheetRow[] grouped by date and channel. */
+export function groupLookerDailyRows(rawRows: LookerDailyRow[]): SheetRow[] {
+  const byDate = new Map<string, { actuals: SheetMetrics; channels: Record<string, SheetMetrics> }>();
+  for (const r of rawRows) {
+    if (!byDate.has(r.date)) byDate.set(r.date, { actuals: emptyMetrics(), channels: {} });
+    const entry = byDate.get(r.date)!;
+    const cardName = resolveChannelName(r);
+    if (cardName === '__skip__') continue;
+    const m: SheetMetrics = {
+      spend: r.spend, traffic: r.traffic, starts: r.starts, tofu: r.tofu,
+      tofuDollars: r.tofuDollars, funded: r.funded, fundedDollars: r.fundedDollars,
+      pixelFundedDollars: r.pixelFundedDollars,
+    };
+    if (cardName === null) {
+      entry.actuals = addMetrics(entry.actuals, m);
+    } else {
+      entry.channels[cardName] = addMetrics(entry.channels[cardName] ?? emptyMetrics(), m);
+    }
+  }
+  const result: SheetRow[] = [];
+  for (const [date, entry] of byDate) {
+    let actuals = entry.actuals;
+    if (actuals.spend === 0 && Object.keys(entry.channels).length > 0) {
+      actuals = Object.values(entry.channels).reduce(addMetrics, emptyMetrics());
+    }
+    result.push({ date, actuals, forecast: emptyMetrics(), snapshot: emptyMetrics(), channels: entry.channels });
+  }
+  return result.sort((a, b) => a.date.localeCompare(b.date));
+}
+
 // ── Daily pacing actuals ────────────────────────────────────────────────────────
 
 export interface LookerDailyRow {

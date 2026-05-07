@@ -1200,7 +1200,7 @@ function AgentsChatView({ rows }: { rows: DisRow[] }) {
       const res = await fetch('/api/analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        signal: abortRef.current.signal,
+        signal: AbortSignal.any([abortRef.current.signal, AbortSignal.timeout(180000)]),
         body: JSON.stringify({ adSets: [], thresholds: {}, systemPrompt: systemContext, messages: nextMessages }),
       });
       if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.error || `Request failed ${res.status}`); }

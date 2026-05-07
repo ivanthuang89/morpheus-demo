@@ -1917,7 +1917,7 @@ function MethodologyPanel() {
         <div className="mt-2.5 border-l-2 border-teal-600 bg-zinc-900 border border-zinc-700 rounded-r-xl p-4 space-y-3">
           <div>
             <p className="text-xs font-semibold text-zinc-200 mb-0.5">Weighted Score</p>
-            <p className="text-xs text-zinc-400 leading-relaxed">Historical Funded ROAS (60%) + Audience Age Affinity (40%)</p>
+            <p className="text-xs text-zinc-400 leading-relaxed">Historical Funded ROAS (60%) + Audience Age Affinity (40%) <span style={{ color: '#EF4444', fontSize: '10px' }}>(Pending)</span></p>
           </div>
           <div>
             <p className="text-xs font-semibold text-zinc-200 mb-0.5">Volume Confidence</p>
@@ -1928,7 +1928,7 @@ function MethodologyPanel() {
             <p className="text-xs text-zinc-400 leading-relaxed">2024+ sends carry full weight. Earlier years are progressively discounted — 2023 at 85%, 2022 at 70%, 2021 and earlier at 55% — to account for market changes and cost inflation.</p>
           </div>
           <div>
-            <p className="text-xs font-semibold text-zinc-200 mb-0.5">Campaign Stage Filtering</p>
+            <p className="text-xs font-semibold text-zinc-200 mb-0.5">Campaign Stage Filtering <span style={{ color: '#EF4444', fontSize: '10px', fontWeight: 400 }}>(Pending)</span></p>
             <p className="text-xs text-zinc-400 leading-relaxed">Only sends matching your selected campaign stage are included. This ensures recommendations reflect the specific urgency context.</p>
           </div>
         </div>
@@ -2199,7 +2199,8 @@ function IssuerMatchView({
         const enriched = parsed
           .filter(r => pubStageStats.has(r.publisher))
           .map(r => ({ ...r, relevantSends: pubStageStats.get(r.publisher)!.sends }));
-        setResults(scoreIssuerResults(enriched.slice(0, 10), issuerName, ageMatchData?.rankings ?? []));
+        // TODO: restore age affinity scoring when Age Match sheet connection is fixed.
+        setResults(scoreIssuerResults(enriched.slice(0, 10), issuerName, /* ageMatchData?.rankings ?? */ []));
         setStageMatchedCount(pubStageStats.size);
       } else {
         setParseFailure(true);
@@ -2492,7 +2493,8 @@ function PublisherMatchView({
       );
       console.log('[Publisher Match] raw API response:', acc);
       const { data: parsed } = parseJSONArray<PublisherMatchResult>(acc);
-      if (parsed && parsed.length > 0) setResults(scorePublisherResults(parsed.slice(0, 5), matchPublisher, ageMatchData?.rankings ?? []));
+      // TODO: restore age affinity scoring when Age Match sheet connection is fixed.
+      if (parsed && parsed.length > 0) setResults(scorePublisherResults(parsed.slice(0, 5), matchPublisher, /* ageMatchData?.rankings ?? */ []));
       else setParseFailure(true);
     } catch (err) {
       if ((err as Error).name !== 'AbortError') setError('Request failed. Try again.');
@@ -2868,12 +2870,14 @@ export default function DISTab({
   useEffect(() => {
     Promise.all([
       fetch('/api/dis').then(r => r.json()),
-      fetch('/api/age-match').then(r => r.json()).catch(() => null),
+      // TODO: restore age affinity scoring when Age Match sheet connection is fixed.
+      // fetch('/api/age-match').then(r => r.json()).catch(() => null),
       fetch('/api/content-analysis').then(r => r.json()).catch(() => null),
-    ]).then(([disData, ageData, caData]) => {
+    ]).then(([disData, caData]) => {
       console.log('[DISTab] /api/dis response — clients:', disData?.clients, '| rows:', disData?.rows?.length, '| publishers:', disData?.publishers?.length);
       setData(disData);
-      if (ageData && !ageData.error) setAgeMatchData(ageData);
+      // TODO: restore age affinity scoring when Age Match sheet connection is fixed.
+      // if (ageData && !ageData.error) setAgeMatchData(ageData);
       if (caData?.rows?.length) {
         const rows = caData.rows as ContentAnalysisRow[];
         const pubs = new Set(rows.map((r: ContentAnalysisRow) => r.publisher)).size;

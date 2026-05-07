@@ -3,8 +3,11 @@ import Anthropic from '@anthropic-ai/sdk';
 import { google } from 'googleapis';
 import { AD_ACCOUNTS, KeyDates } from '@/lib/accounts';
 import { parseAdSetName } from '@/lib/parseData';
-import { buildSheetsContext, buildGeoContext, buildAgeContext, buildPartnershipsData, buildPartnershipsContext, type SheetRow, type PartnershipRow, type GeoRow, type AgeRow } from '@/lib/sheets';
-import { fetchDailyPacingData, fetchGeoData, fetchAgeData, groupLookerDailyRows } from '@/lib/looker';
+import { buildSheetsContext, buildGeoContext, buildPartnershipsData, buildPartnershipsContext, type SheetRow, type PartnershipRow, type GeoRow } from '@/lib/sheets';
+import { fetchDailyPacingData, fetchGeoData, groupLookerDailyRows } from '@/lib/looker';
+// TODO: restore age affinity scoring when Age Match sheet connection is fixed.
+// import { buildAgeContext, type AgeRow } from '@/lib/sheets';
+// import { fetchAgeData } from '@/lib/looker';
 import { fetchDISRows, buildDISContext, getDisAuth } from '@/lib/dis';
 
 export const runtime = 'nodejs';
@@ -17,7 +20,8 @@ interface ContextCache {
   ts: number;
   daily: SheetRow[];
   geo: GeoRow[];
-  age: AgeRow[];
+  // TODO: restore age affinity scoring when Age Match sheet connection is fixed.
+  // age: AgeRow[];
   partnerships: PartnershipRow[];
   contentAnalysis: CaRow[];
 }
@@ -483,7 +487,8 @@ export async function POST(req: NextRequest) {
     const cachedCtx = contextCacheMap.get(cacheKey);
     let dailyRows: SheetRow[] = [];
     let cachedGeo: GeoRow[] = [];
-    let cachedAge: AgeRow[] = [];
+    // TODO: restore age affinity scoring when Age Match sheet connection is fixed.
+    // let cachedAge: AgeRow[] = [];
     let rawPartnershipRows: PartnershipRow[] = [];
     let contentAnalysisRows: CaRow[] = [];
 
@@ -491,15 +496,17 @@ export async function POST(req: NextRequest) {
       console.log(`[analyze] cache hit — accountId=${accountId ?? 'none'}`);
       dailyRows          = cachedCtx.daily;
       cachedGeo          = cachedCtx.geo;
-      cachedAge          = cachedCtx.age;
+      // TODO: restore age affinity scoring when Age Match sheet connection is fixed.
+      // cachedAge          = cachedCtx.age;
       rawPartnershipRows = cachedCtx.partnerships;
       contentAnalysisRows = cachedCtx.contentAnalysis;
     } else {
       console.log(`[analyze] cache miss — accountId=${accountId ?? 'none'}`);
-      const [lookerDailyResult, lookerGeoResult, lookerAgeResult, partnershipsResult, caResult] = await Promise.allSettled([
+      const [lookerDailyResult, lookerGeoResult, partnershipsResult, caResult] = await Promise.allSettled([
         portalId ? fetchDailyPacingData(portalId, effectiveStart, effectiveEnd) : Promise.resolve([]),
         portalId ? fetchGeoData(portalId) : Promise.resolve([]),
-        portalId ? fetchAgeData(portalId) : Promise.resolve([]),
+        // TODO: restore age affinity scoring when Age Match sheet connection is fixed.
+        // portalId ? fetchAgeData(portalId) : Promise.resolve([]),
         buildPartnershipsData(resolvedPartnershipsSheetId),
         fetchContentAnalysisRows(accountName ?? '', effectiveStart, effectiveEnd),
       ]);
@@ -509,12 +516,13 @@ export async function POST(req: NextRequest) {
       if (lookerGeoResult.status === 'fulfilled') {
         cachedGeo = [...lookerGeoResult.value].sort((a, b) => b.funded - a.funded).slice(0, 15);
       }
-      if (lookerAgeResult.status === 'fulfilled') {
-        cachedAge = lookerAgeResult.value;
-      }
+      // TODO: restore age affinity scoring when Age Match sheet connection is fixed.
+      // if (lookerAgeResult.status === 'fulfilled') {
+      //   cachedAge = lookerAgeResult.value;
+      // }
       if (partnershipsResult.status === 'fulfilled') rawPartnershipRows = partnershipsResult.value;
       if (caResult.status === 'fulfilled') contentAnalysisRows = caResult.value; // already sorted by ROAS, sliced to 25
-      contextCacheMap.set(cacheKey, { ts: Date.now(), daily: dailyRows, geo: cachedGeo, age: cachedAge, partnerships: rawPartnershipRows, contentAnalysis: contentAnalysisRows });
+      contextCacheMap.set(cacheKey, { ts: Date.now(), daily: dailyRows, geo: cachedGeo, partnerships: rawPartnershipRows, contentAnalysis: contentAnalysisRows });
     }
 
     // DIS data — cross-account, fetch uncached
@@ -529,7 +537,9 @@ export async function POST(req: NextRequest) {
     // Build context strings
     const sheetsContext = buildSheetsContext(dailyLast30);
     const geoContext    = buildGeoContext(cachedGeo);
-    const ageContext    = buildAgeContext(cachedAge);
+    // TODO: restore age affinity scoring when Age Match sheet connection is fixed.
+    // const ageContext    = buildAgeContext(cachedAge);
+    const ageContext    = '';
 
     // Partnerships — filtered to date range, capped top 15 by ROAS
     let partnershipsContext = '';
@@ -561,7 +571,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Log context sizes
-    console.log(`[analyze] context — daily=${dailyLast30.length} geo=${cachedGeo.length} age=${cachedAge.length} partnerships=${rawPartnershipRows.length} content=${contentAnalysisRows.length}`);
+    console.log(`[analyze] context — daily=${dailyLast30.length} geo=${cachedGeo.length} partnerships=${rawPartnershipRows.length} content=${contentAnalysisRows.length}`);
 
     // Ground truth — always injected so totals are never ambiguous
     const groundTruth = buildGroundTruth(adSets, accountName, dateLabel);

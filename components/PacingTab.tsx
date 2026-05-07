@@ -114,6 +114,8 @@ interface ChannelEntry {
   cpPixelFunded: number;
   starts: number;
   cpStart: number;
+  tofu: number;
+  cpTofu: number;
 }
 
 const CHANNEL_TYPE_MAP: Record<string, 'paid' | 'comms' | 'referral' | 'organic'> = {
@@ -222,13 +224,20 @@ interface KpiMetric { label: string; value: string; color?: string; }
 function getChannelMetrics(ch: ChannelEntry): KpiMetric[] {
   const isSimple = ['comms', 'referral', 'organic'].includes(getChannelType(ch.name));
   if (isSimple) {
-    return [
+    const metrics: KpiMetric[] = [
       { label: 'Funded $', value: fmt2(ch.fundedDollars) },
       { label: 'Funded Investors', value: fmtInt(ch.funded) },
     ];
+    if (ch.starts > 0)  metrics.push({ label: 'Starts', value: fmtInt(ch.starts) });
+    if (ch.tofu > 0)    metrics.push({ label: 'TOFU', value: fmtInt(ch.tofu) });
+    return metrics;
   }
   const metrics: KpiMetric[] = [
     { label: 'Spend', value: fmt2(ch.spend) },
+    { label: 'Starts', value: ch.starts > 0 ? fmtInt(ch.starts) : '—' },
+    { label: 'Cost per Start', value: ch.cpStart > 0 ? fmt2(ch.cpStart) : '—' },
+    { label: 'TOFU', value: ch.tofu > 0 ? fmtInt(ch.tofu) : '—' },
+    { label: 'Cost per TOFU', value: ch.cpTofu > 0 ? fmt2(ch.cpTofu) : '—' },
     { label: 'Funded ROAS', value: fmtPct(ch.roas), color: ch.roas >= 150 ? '#22C55E' : ch.roas < 50 ? '#EF4444' : '#F59E0B' },
     { label: 'Funded $', value: fmt2(ch.fundedDollars) },
     { label: 'Cost per Funded', value: ch.cpFunded > 0 ? fmt2(ch.cpFunded) : '—' },
@@ -391,7 +400,7 @@ function ChannelTrendChart({ channelName, daily, dateRange, customStart, customE
 }
 
 type SortDir = 'asc' | 'desc';
-type SortCol = 'date' | 'spend' | 'funded' | 'fundedDollars' | 'pixelFundedDollars' | 'cpFunded' | 'roas' | 'pixelRoas';
+type SortCol = 'date' | 'spend' | 'starts' | 'cpStart' | 'tofu' | 'cpTofu' | 'funded' | 'fundedDollars' | 'pixelFundedDollars' | 'cpFunded' | 'roas' | 'pixelRoas';
 
 function ChannelDailyTable({ channelName, daily, dateRange, customStart, customEnd }: {
   channelName: string; daily: SheetRow[];
@@ -413,11 +422,15 @@ function ChannelDailyTable({ channelName, daily, dateRange, customStart, customE
         const funded = ch.funded;
         const fundedDollars = ch.fundedDollars;
         const pixelFundedDollars = ch.pixelFundedDollars ?? 0;
+        const starts = ch.starts ?? 0;
+        const tofu = ch.tofu ?? 0;
         const cpFunded = funded > 0 ? spend / funded : 0;
+        const cpStart = starts > 0 ? spend / starts : 0;
+        const cpTofu = tofu > 0 ? spend / tofu : 0;
         const roas = spend > 0 ? (fundedDollars / spend) * 100 : 0;
         const pixelRoas = spend > 0 && pixelFundedDollars > 0 ? (pixelFundedDollars / spend) * 100 : 0;
         const dateObj = parsePacingDate(row.date);
-        return { date: row.date, dateObj, spend, funded, fundedDollars, pixelFundedDollars, cpFunded, roas, pixelRoas };
+        return { date: row.date, dateObj, spend, starts, cpStart, tofu, cpTofu, funded, fundedDollars, pixelFundedDollars, cpFunded, roas, pixelRoas };
       });
   }, [channelName, daily, dateRange, customStart, customEnd]);
 
@@ -467,6 +480,10 @@ function ChannelDailyTable({ channelName, daily, dateRange, customStart, customE
   const cols: { key: SortCol; label: string }[] = [
     { key: 'date',              label: 'Date' },
     { key: 'spend',             label: 'Spend' },
+    { key: 'starts',            label: 'Starts' },
+    { key: 'cpStart',           label: 'Cost per Start' },
+    { key: 'tofu',              label: 'TOFU' },
+    { key: 'cpTofu',            label: 'Cost per TOFU' },
     { key: 'funded',            label: 'Funded' },
     { key: 'fundedDollars',     label: 'Funded $' },
     ...(hasPixel ? [{ key: 'pixelFundedDollars' as SortCol, label: 'Funded $ (Pixel)' }] : []),
@@ -502,6 +519,10 @@ function ChannelDailyTable({ channelName, daily, dateRange, customStart, customE
               <tr key={row.date + idx} style={{ borderBottom: '1px solid #1a2d3d', background: idx % 2 === 1 ? '#111f2d' : 'transparent' }}>
                 <td style={tdLeft}>{row.date}</td>
                 <td style={tdStyle}>{fmtD(row.spend)}</td>
+                <td style={tdStyle}>{row.starts > 0 ? fmtN(row.starts) : '—'}</td>
+                <td style={tdStyle}>{row.cpStart > 0 ? fmtD(row.cpStart) : '—'}</td>
+                <td style={tdStyle}>{row.tofu > 0 ? fmtN(row.tofu) : '—'}</td>
+                <td style={tdStyle}>{row.cpTofu > 0 ? fmtD(row.cpTofu) : '—'}</td>
                 <td style={tdStyle}>{fmtN(row.funded)}</td>
                 <td style={tdStyle}>{fmtD(row.fundedDollars)}</td>
                 {hasPixel && <td style={tdStyle}>{row.pixelFundedDollars > 0 ? fmtD(row.pixelFundedDollars) : '—'}</td>}
@@ -525,7 +546,7 @@ function ChannelSubPage({ channel, daily, dateRange, customStart, customEnd, ran
   // Recompute aggregates live so KPI cards update when date selector changes
   const liveChannel = useMemo(() => {
     const filtered = filterByDateRange(daily, dateRange, customStart, customEnd);
-    let spend = 0, fundedDollars = 0, funded = 0, pixelFundedDollars = 0, starts = 0;
+    let spend = 0, fundedDollars = 0, funded = 0, pixelFundedDollars = 0, starts = 0, tofu = 0;
     for (const row of filtered) {
       const ch = row.channels[channel.name];
       if (!ch) continue;
@@ -534,6 +555,7 @@ function ChannelSubPage({ channel, daily, dateRange, customStart, customEnd, ran
       funded += ch.funded;
       pixelFundedDollars += (ch.pixelFundedDollars ?? 0);
       starts += ch.starts ?? 0;
+      tofu += ch.tofu ?? 0;
     }
     return {
       name: channel.name,
@@ -547,12 +569,14 @@ function ChannelSubPage({ channel, daily, dateRange, customStart, customEnd, ran
       cpPixelFunded: 0,
       starts,
       cpStart: starts > 0 ? spend / starts : 0,
+      tofu,
+      cpTofu: tofu > 0 ? spend / tofu : 0,
     };
   }, [channel.name, daily, dateRange, customStart, customEnd]);
 
   const rec = getChannelRec(liveChannel);
   const metrics = getChannelMetrics(liveChannel);
-  const colClass = metrics.length === 2 ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4';
+  const colClass = metrics.length <= 2 ? 'grid-cols-2' : metrics.length <= 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2 sm:grid-cols-4 xl:grid-cols-5';
   return (
     <div className="space-y-6">
       <div>
@@ -638,31 +662,34 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
     const channelName = pendingChannelRef.current;
     pendingChannelRef.current = '';
     const filteredDaily = filterByDateRange(data.daily ?? [], dateRange, customStart, customEnd);
-    const agg: Record<string, { spend: number; fundedDollars: number; funded: number; pixelFundedDollars: number; starts: number }> = {};
+    const agg: Record<string, { spend: number; fundedDollars: number; funded: number; pixelFundedDollars: number; starts: number; tofu: number }> = {};
     for (const r of filteredDaily) {
       for (const [ch, m] of Object.entries(r.channels ?? {})) {
-        if (!agg[ch]) agg[ch] = { spend: 0, fundedDollars: 0, funded: 0, pixelFundedDollars: 0, starts: 0 };
+        if (!agg[ch]) agg[ch] = { spend: 0, fundedDollars: 0, funded: 0, pixelFundedDollars: 0, starts: 0, tofu: 0 };
         agg[ch].spend              += m.spend;
         agg[ch].fundedDollars      += m.fundedDollars;
         agg[ch].funded             += m.funded;
         agg[ch].pixelFundedDollars += m.pixelFundedDollars ?? 0;
         agg[ch].starts             += m.starts ?? 0;
+        agg[ch].tofu               += m.tofu ?? 0;
       }
     }
     const d = agg[channelName];
     if (!d) return;
     setSelectedChannel({
-      name:              channelName,
-      spend:             d.spend,
-      fundedDollars:     d.fundedDollars,
-      funded:            d.funded,
-      cpFunded:          d.funded > 0 ? d.spend / d.funded : 0,
-      roas:              d.spend > 0 ? (d.fundedDollars / d.spend) * 100 : 0,
+      name:               channelName,
+      spend:              d.spend,
+      fundedDollars:      d.fundedDollars,
+      funded:             d.funded,
+      cpFunded:           d.funded > 0 ? d.spend / d.funded : 0,
+      roas:               d.spend > 0 ? (d.fundedDollars / d.spend) * 100 : 0,
       pixelFundedDollars: d.pixelFundedDollars,
-      pixelRoas:         d.spend > 0 && d.pixelFundedDollars > 0 ? (d.pixelFundedDollars / d.spend) * 100 : 0,
-      cpPixelFunded:     0,
-      starts:            d.starts,
-      cpStart:           d.starts > 0 ? d.spend / d.starts : 0,
+      pixelRoas:          d.spend > 0 && d.pixelFundedDollars > 0 ? (d.pixelFundedDollars / d.spend) * 100 : 0,
+      cpPixelFunded:      0,
+      starts:             d.starts,
+      cpStart:            d.starts > 0 ? d.spend / d.starts : 0,
+      tofu:               d.tofu,
+      cpTofu:             d.tofu > 0 ? d.spend / d.tofu : 0,
     });
   }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -674,7 +701,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
       channel:        selectedChannel?.name ?? null,
     });
   }, [typeFilter, statusFilter, selectedChannel]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [chSortCol,       setChSortCol]       = useState<'name' | 'spend' | 'starts' | 'cpStart' | 'fundedDollars' | 'cpFunded' | 'roas' | 'pixelFundedDollars' | 'pixelRoas'>('roas');
+  const [chSortCol,       setChSortCol]       = useState<'name' | 'spend' | 'starts' | 'cpStart' | 'tofu' | 'cpTofu' | 'fundedDollars' | 'cpFunded' | 'roas' | 'pixelFundedDollars' | 'pixelRoas'>('roas');
   const [chSortDir,       setChSortDir]       = useState<SortDir>('desc');
 
   useEffect(() => {
@@ -725,17 +752,20 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
   let actualFunded = 0, targetFunded = 0;
   let actualPixelFunded = 0;
   let actualStarts = 0;
+  let actualTofu = 0;
   for (const r of rows) {
     actualSpend       += r.actuals.spend;
     actualFunded      += r.actuals.fundedDollars;
     actualPixelFunded += r.actuals.pixelFundedDollars;
     actualStarts      += r.actuals.starts ?? 0;
+    actualTofu        += r.actuals.tofu ?? 0;
     targetSpend       += r.snapshot.spend;
     targetFunded      += r.snapshot.fundedDollars;
   }
 
   const actualRoas      = actualSpend > 0 ? (actualFunded / actualSpend) * 100 : 0;
   const cpStart         = actualStarts > 0 ? actualSpend / actualStarts : 0;
+  const cpTofu          = actualTofu  > 0 ? actualSpend / actualTofu  : 0;
   const actualPixelRoas = actualSpend > 0 && actualPixelFunded > 0 ? (actualPixelFunded / actualSpend) * 100 : 0;
   const targetRoas      = targetSpend > 0 ? (targetFunded / targetSpend) * 100 : 0;
   const spendPct        = pctDelta(actualSpend, targetSpend);
@@ -744,15 +774,16 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
 
   // Channel aggregates
   const filteredDaily = filterByDateRange(data.daily ?? [], dateRange, customStart, customEnd);
-  const channelData: Record<string, { spend: number; fundedDollars: number; funded: number; pixelFundedDollars: number; starts: number }> = {};
+  const channelData: Record<string, { spend: number; fundedDollars: number; funded: number; pixelFundedDollars: number; starts: number; tofu: number }> = {};
   for (const r of filteredDaily) {
     for (const [ch, m] of Object.entries(r.channels ?? {})) {
-      if (!channelData[ch]) channelData[ch] = { spend: 0, fundedDollars: 0, funded: 0, pixelFundedDollars: 0, starts: 0 };
+      if (!channelData[ch]) channelData[ch] = { spend: 0, fundedDollars: 0, funded: 0, pixelFundedDollars: 0, starts: 0, tofu: 0 };
       channelData[ch].spend               += m.spend;
       channelData[ch].fundedDollars       += m.fundedDollars;
       channelData[ch].funded              += m.funded;
       channelData[ch].pixelFundedDollars  += m.pixelFundedDollars ?? 0;
       channelData[ch].starts              += m.starts ?? 0;
+      channelData[ch].tofu                += m.tofu ?? 0;
     }
   }
   const channelList: ChannelEntry[] = Object.entries(channelData)
@@ -769,6 +800,8 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
       cpPixelFunded: 0, // pixel investor count not available in current data model
       starts:   d.starts,
       cpStart:  d.starts > 0 ? d.spend / d.starts : 0,
+      tofu:     d.tofu,
+      cpTofu:   d.tofu > 0 ? d.spend / d.tofu : 0,
     }))
     .sort((a, b) => b.spend - a.spend);
 
@@ -817,12 +850,12 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
         )}
       </div>
 
-      {/* 5 Summary cards */}
+      {/* Summary cards */}
       {(() => {
         const roasColor = (roas: number) =>
           roas >= 150 ? '#22C55E' : roas >= 100 ? '#F59E0B' : '#EF4444';
         return (
-          <div className="grid grid-cols-2 sm:grid-cols-7 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-3">
             <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-4">
               <p className="text-xs font-medium uppercase tracking-wide mb-2" style={{ color: '#8EACC8' }}>Total Spend</p>
               <p className="text-xl font-bold text-white">{fmt2(actualSpend)}</p>
@@ -836,6 +869,14 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
             <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-4">
               <p className="text-xs font-medium uppercase tracking-wide mb-2" style={{ color: '#8EACC8' }}>Cost per Start</p>
               <p className="text-xl font-bold text-white">{cpStart > 0 ? fmt2(cpStart) : '—'}</p>
+            </div>
+            <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-4">
+              <p className="text-xs font-medium uppercase tracking-wide mb-2" style={{ color: '#8EACC8' }}>Total TOFU</p>
+              <p className="text-xl font-bold text-white">{actualTofu > 0 ? actualTofu.toLocaleString('en-US') : '—'}</p>
+            </div>
+            <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-4">
+              <p className="text-xs font-medium uppercase tracking-wide mb-2" style={{ color: '#8EACC8' }}>Cost per TOFU</p>
+              <p className="text-xl font-bold text-white">{cpTofu > 0 ? fmt2(cpTofu) : '—'}</p>
             </div>
             <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-4">
               <p className="text-xs font-medium uppercase tracking-wide mb-2" style={{ color: '#8EACC8' }}>Funded $</p>
@@ -910,7 +951,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
           {/* Channel table */}
           {(() => {
             const hasPixel = channelList.some(ch => ch.pixelFundedDollars > 0);
-            const colSpan = 7 + (hasPixel ? 2 : 0);
+            const colSpan = 9 + (hasPixel ? 2 : 0);
 
             const sorted = [...filteredChannels].sort((a, b) => {
               const dir = chSortDir === 'desc' ? -1 : 1;
@@ -918,6 +959,8 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
               if (chSortCol === 'spend')              return (a.spend - b.spend) * dir;
               if (chSortCol === 'starts')             return (a.starts - b.starts) * dir;
               if (chSortCol === 'cpStart')            return (a.cpStart - b.cpStart) * dir;
+              if (chSortCol === 'tofu')               return (a.tofu - b.tofu) * dir;
+              if (chSortCol === 'cpTofu')             return (a.cpTofu - b.cpTofu) * dir;
               if (chSortCol === 'fundedDollars')      return (a.fundedDollars - b.fundedDollars) * dir;
               if (chSortCol === 'pixelFundedDollars') return (a.pixelFundedDollars - b.pixelFundedDollars) * dir;
               if (chSortCol === 'cpFunded')           return (a.cpFunded - b.cpFunded) * dir;
@@ -1000,6 +1043,8 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                   <td style={tdC}>{ch.spend > 0 ? fmtD(ch.spend) : dash}</td>
                   <td style={tdC}>{ch.starts > 0 ? ch.starts.toLocaleString('en-US') : dash}</td>
                   <td style={tdC}>{ch.cpStart > 0 ? fmtD(ch.cpStart) : dash}</td>
+                  <td style={tdC}>{ch.tofu > 0 ? ch.tofu.toLocaleString('en-US') : dash}</td>
+                  <td style={tdC}>{ch.cpTofu > 0 ? fmtD(ch.cpTofu) : dash}</td>
                   <td style={tdC}>{ch.fundedDollars > 0 ? fmtD(ch.fundedDollars) : dash}</td>
                   {hasPixel && <td style={tdC}>{ch.pixelFundedDollars > 0 ? fmtD(ch.pixelFundedDollars) : dash}</td>}
                   <td style={tdC}>{ch.cpFunded > 0 ? fmtD(ch.cpFunded) : dash}</td>
@@ -1031,6 +1076,8 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                       <th style={thC} onClick={() => handleChSort('spend')}>Spend{arrow('spend')}</th>
                       <th style={thC} onClick={() => handleChSort('starts')}>Starts{arrow('starts')}</th>
                       <th style={thC} onClick={() => handleChSort('cpStart')}>Cost per Start{arrow('cpStart')}</th>
+                      <th style={thC} onClick={() => handleChSort('tofu')}>TOFU{arrow('tofu')}</th>
+                      <th style={thC} onClick={() => handleChSort('cpTofu')}>Cost per TOFU{arrow('cpTofu')}</th>
                       <th style={thC} onClick={() => handleChSort('fundedDollars')}>Funded ${arrow('fundedDollars')}</th>
                       {hasPixel && <th style={thC} onClick={() => handleChSort('pixelFundedDollars')}>Funded $ (Pixel){arrow('pixelFundedDollars')}</th>}
                       <th style={thC} onClick={() => handleChSort('cpFunded')}>Cost per Funded{arrow('cpFunded')}</th>

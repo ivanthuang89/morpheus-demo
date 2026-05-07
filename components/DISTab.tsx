@@ -349,7 +349,8 @@ ${top3.map(r => `  "${r.placement}" for ${r.client} on ${r.date}: $${Math.round(
 }
 
 function buildMatchContext(rows: DisRow[], stage?: string): string {
-  const filtered = stage ? rows.filter(r => r.campaignStage === stage) : rows;
+  // TODO: restore campaign stage filtering when Looker field is available. Rows should not be excluded based on campaign stage.
+  const filtered = rows;
 
   const pubClientMap = new Map<string, Map<string, { spend: number; fundedDollars: number; sends: number; funded: number }>>();
   for (const r of filtered) {
@@ -2166,7 +2167,8 @@ function IssuerMatchView({
       // Pre-compute stage-filtered stats per publisher (client-side, deterministic)
       const pubStageStats = new Map<string, { sends: number; spend: number; fundedDollars: number }>();
       for (const r of recentRows) {
-        if (!r.publisher || r.campaignStage !== campaignStage || r.spend === 0) continue;
+        // TODO: restore campaign stage filtering when Looker field is available. Rows should not be excluded based on campaign stage.
+        if (!r.publisher || r.spend === 0) continue;
         if (!pubStageStats.has(r.publisher)) pubStageStats.set(r.publisher, { sends: 0, spend: 0, fundedDollars: 0 });
         const p = pubStageStats.get(r.publisher)!;
         p.sends++; p.spend += r.spend; p.fundedDollars += r.fundedDollars;
@@ -2187,7 +2189,7 @@ function IssuerMatchView({
       const context = buildMatchContext(recentRows, campaignStage);
       const acc = await streamAnalyze(
         `You are a newsletter partnerships expert. You have historical performance data below. Return ONLY a valid JSON array. No markdown, no backticks, no explanation, no preamble. Start your response with [ and end with ].\n\n${context}`,
-        `Based on newsletter partnership data from 2024 onwards, recommend the top 10 publishers for ${issuerName} in ${campaignStage} campaign stage. Only include publishers that have at least one send in the ${campaignStage} stage since 2024. Rank by predicted ROAS. Return ONLY a valid JSON array with these exact fields: publisher (string), predictedRoas (number, e.g. 350 means 350%), relevantSends (number), bestPlacement (string), reasoning (string). Example: [{"publisher":"Morning Brew","predictedRoas":185,"relevantSends":12,"bestPlacement":"Daily Primary","reasoning":"Strong performer for tech clients"}]`,
+        `Based on newsletter partnership data from 2024 onwards, recommend the top 10 publishers for ${issuerName}. Rank by predicted ROAS. Return ONLY a valid JSON array with these exact fields: publisher (string), predictedRoas (number, e.g. 350 means 350%), relevantSends (number), bestPlacement (string), reasoning (string). Example: [{"publisher":"Morning Brew","predictedRoas":185,"relevantSends":12,"bestPlacement":"Daily Primary","reasoning":"Strong performer for tech clients"}]`,
         abortRef.current.signal,
         () => {},
       );
@@ -2214,7 +2216,7 @@ function IssuerMatchView({
     const resultLines = results.map((r, i) =>
       `${i + 1}. ${r.publisher}: weightedScore=${Math.round(r.weightedScore)}%, predictedRoas=${r.predictedRoas}%, sends=${r.relevantSends}, confidence=${r.confidence}, affinityScore=${r.affinityScore}%, reasoning="${r.reasoning}"`
     ).join('\n');
-    const issuerRows = rows.filter(r => stripDealType(r.client) === issuerName);
+    const issuerRows = rows.filter(r => r.client.toLowerCase().includes(issuerName.toLowerCase()));
     const pubStats = new Map<string, { sends: number; spend: number; fundedDollars: number }>();
     for (const r of issuerRows) {
       if (!r.publisher || r.spend === 0) continue;
@@ -2255,13 +2257,16 @@ function IssuerMatchView({
               placeholder="Search active issuers…"
               className="flex-1 min-w-[200px]"
             />
-            <select
-              value={campaignStage}
-              onChange={e => setCampaignStage(e.target.value as CampaignStage)}
-              className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-cyan-500 cursor-pointer"
-            >
-              {CAMPAIGN_STAGES.map(s => <option key={s}>{s}</option>)}
-            </select>
+            {/* TODO: restore when campaign stage data is available in Looker (was column AC in master Google Sheet). */}
+            {false && (
+              <select
+                value={campaignStage}
+                onChange={e => setCampaignStage(e.target.value as CampaignStage)}
+                className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-cyan-500 cursor-pointer"
+              >
+                {CAMPAIGN_STAGES.map(s => <option key={s}>{s}</option>)}
+              </select>
+            )}
             <button
               onClick={handleFind}
               disabled={!issuerName.trim() || loading}
@@ -2945,7 +2950,7 @@ export default function DISTab({
   // ── Computed ─────────────────────────────────────────────────────────────────
   const clientFilteredRows = useMemo(() => {
     if (!data) return [];
-    return selectedClient ? data.rows.filter(r => stripDealType(r.client) === selectedClient) : data.rows;
+    return selectedClient ? data.rows.filter(r => r.client.toLowerCase().includes(selectedClient.toLowerCase())) : data.rows;
   }, [data, selectedClient]);
 
   const dateFilteredRows = useMemo(() => {

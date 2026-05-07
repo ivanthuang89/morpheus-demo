@@ -4,7 +4,9 @@ import { fetchDISRows } from '@/lib/dis';
 // Strip deal-type suffix from portal names so multiple portals for the
 // same issuer (e.g. "Miso Robotics - Reg A", "Miso Robotics - Reg CF")
 // collapse to a single entry ("Miso Robotics").
-const DEAL_SUFFIX_RE = /\s+-\s+(?=.*\b(?:Reg(?:ulation)?\s+(?:A\+?|CF|D|S)|506[bc])\b).*/i;
+// Matches " - " followed by any content containing a deal type keyword.
+// Trailing \b removed to also catch "Reg A+ Offering", "$13.00 Reg A+", "Reg CF Round 2", etc.
+const DEAL_SUFFIX_RE = /\s+-\s+(?=.*\b(?:Reg(?:ulation)?\s+(?:A\+?|CF|D|S)|506[bc])).*/i;
 export function stripDealType(name: string): string {
   return name.replace(DEAL_SUFFIX_RE, '').trim();
 }

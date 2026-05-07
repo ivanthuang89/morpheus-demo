@@ -474,7 +474,7 @@ function ChannelDailyTable({ channelName, daily, dateRange, customStart, customE
 
   const thStyle: React.CSSProperties = { fontSize: '11px', fontWeight: 500, color: '#8899aa', padding: '8px 12px', textAlign: 'right', cursor: 'pointer', whiteSpace: 'nowrap', userSelect: 'none' };
   const thLeft: React.CSSProperties = { ...thStyle, textAlign: 'left' };
-  const tdStyle: React.CSSProperties = { fontSize: '12px', color: '#cbd5e1', padding: '8px 12px', textAlign: 'right', whiteSpace: 'nowrap' };
+  const tdStyle: React.CSSProperties = { fontSize: '12px', color: '#cbd5e1', padding: '8px 12px', textAlign: 'right', whiteSpace: 'nowrap', verticalAlign: 'middle' };
   const tdLeft: React.CSSProperties = { ...tdStyle, textAlign: 'left' };
 
   const cols: { key: SortCol; label: string }[] = [
@@ -854,61 +854,94 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
       {(() => {
         const roasColor = (roas: number) =>
           roas >= 150 ? '#22C55E' : roas >= 100 ? '#F59E0B' : '#EF4444';
+        // Dynamic font size: shrink for long formatted strings
+        const valFS = (s: string): number => s.length > 10 ? 22 : s.length > 7 ? 26 : 30;
+        const lbl: React.CSSProperties = { fontSize: 11, color: '#8EACC8', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 8 };
+        const tgt: React.CSSProperties = { fontSize: 11, color: '#8EACC8', marginTop: 6 };
+        const card = 'bg-zinc-800 border border-zinc-700 rounded-xl p-4 text-center flex flex-col items-center justify-center';
         return (
           <div className="space-y-2">
             {/* Row 1: Funnel */}
             <div className="grid grid-cols-5 gap-2">
-              <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-3">
-                <p className="text-xs font-medium uppercase tracking-wide mb-1.5" style={{ color: '#8EACC8' }}>Total Spend</p>
-                <p className="text-lg font-bold text-white">{fmt2(actualSpend)}</p>
-                <p className="text-xs mt-1" style={{ color: '#8EACC8' }}>Target: {fmt2(targetSpend)}</p>
-                <span className={`inline-block mt-1 text-xs font-semibold px-2 py-0.5 rounded-full ${deltaBg(spendPct)}`} style={{ color: deltaColor(spendPct) }}>{deltaLabel(spendPct)}</span>
-              </div>
-              <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-3">
-                <p className="text-xs font-medium uppercase tracking-wide mb-1.5" style={{ color: '#8EACC8' }}>Total Starts</p>
-                <p className="text-lg font-bold text-white">{actualStarts > 0 ? actualStarts.toLocaleString('en-US') : '—'}</p>
-              </div>
-              <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-3">
-                <p className="text-xs font-medium uppercase tracking-wide mb-1.5" style={{ color: '#8EACC8' }}>Cost per Start</p>
-                <p className="text-lg font-bold text-white">{cpStart > 0 ? fmt2(cpStart) : '—'}</p>
-              </div>
-              <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-3">
-                <p className="text-xs font-medium uppercase tracking-wide mb-1.5" style={{ color: '#8EACC8' }}>Total TOFU</p>
-                <p className="text-lg font-bold text-white">{actualTofu > 0 ? actualTofu.toLocaleString('en-US') : '—'}</p>
-              </div>
-              <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-3">
-                <p className="text-xs font-medium uppercase tracking-wide mb-1.5" style={{ color: '#8EACC8' }}>Cost per TOFU</p>
-                <p className="text-lg font-bold text-white">{cpTofu > 0 ? fmt2(cpTofu) : '—'}</p>
-              </div>
+              {/* Total Spend */}
+              {(() => { const v = fmt2(actualSpend); return (
+                <div className={card}>
+                  <p style={lbl}>Total Spend</p>
+                  <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1 }}>{v}</p>
+                  <p style={tgt}>Target: {fmt2(targetSpend)}</p>
+                  <span className={`inline-block mt-1.5 text-xs font-semibold px-2 py-0.5 rounded-full ${deltaBg(spendPct)}`} style={{ color: deltaColor(spendPct) }}>{deltaLabel(spendPct)}</span>
+                </div>
+              ); })()}
+              {/* Total Starts */}
+              {(() => { const v = actualStarts > 0 ? actualStarts.toLocaleString('en-US') : '—'; return (
+                <div className={card}>
+                  <p style={lbl}>Total Starts</p>
+                  <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1 }}>{v}</p>
+                </div>
+              ); })()}
+              {/* Cost per Start */}
+              {(() => { const v = cpStart > 0 ? fmt2(cpStart) : '—'; return (
+                <div className={card}>
+                  <p style={lbl}>Cost per Start</p>
+                  <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1 }}>{v}</p>
+                </div>
+              ); })()}
+              {/* Total TOFU */}
+              {(() => { const v = actualTofu > 0 ? actualTofu.toLocaleString('en-US') : '—'; return (
+                <div className={card}>
+                  <p style={lbl}>Total TOFU</p>
+                  <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1 }}>{v}</p>
+                </div>
+              ); })()}
+              {/* Cost per TOFU */}
+              {(() => { const v = cpTofu > 0 ? fmt2(cpTofu) : '—'; return (
+                <div className={card}>
+                  <p style={lbl}>Cost per TOFU</p>
+                  <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1 }}>{v}</p>
+                </div>
+              ); })()}
             </div>
             {/* Row 2: Funded outcomes */}
             <div className="grid grid-cols-5 gap-2">
-              <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-3">
-                <p className="text-xs font-medium uppercase tracking-wide mb-1.5" style={{ color: '#8EACC8' }}>Funded $</p>
-                <p className="text-lg font-bold text-white">{fmt2(actualFunded)}</p>
-                <p className="text-xs mt-1" style={{ color: '#8EACC8' }}>Target: {fmt2(targetFunded)}</p>
-                <span className={`inline-block mt-1 text-xs font-semibold px-2 py-0.5 rounded-full ${deltaBg(funded$Pct)}`} style={{ color: deltaColor(funded$Pct) }}>{deltaLabel(funded$Pct)}</span>
-              </div>
-              <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-3">
-                <p className="text-xs font-medium uppercase tracking-wide mb-1.5" style={{ color: '#8EACC8' }}>Funded $ (Pixel)</p>
-                <p className="text-lg font-bold text-white">{actualPixelFunded > 0 ? fmt2(actualPixelFunded) : '—'}</p>
-              </div>
-              <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-3">
-                <p className="text-xs font-medium uppercase tracking-wide mb-1.5" style={{ color: '#8EACC8' }}>Cost per Funded</p>
-                <p className="text-lg font-bold text-white">{actualFundedCount > 0 ? fmt2(actualSpend / actualFundedCount) : '—'}</p>
-              </div>
-              <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-3">
-                <p className="text-xs font-medium uppercase tracking-wide mb-1.5" style={{ color: '#8EACC8' }}>Funded ROAS</p>
-                <p className="text-lg font-bold text-white">{fmtPct(actualRoas)}</p>
-                <p className="text-xs mt-1" style={{ color: '#8EACC8' }}>Target: {fmtPct(targetRoas)}</p>
-                <span className={`inline-block mt-1 text-xs font-semibold px-2 py-0.5 rounded-full ${deltaBg(roasPct)}`} style={{ color: deltaColor(roasPct) }}>{deltaLabel(roasPct)}</span>
-              </div>
-              <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-3">
-                <p className="text-xs font-medium uppercase tracking-wide mb-1.5" style={{ color: '#8EACC8' }}>Funded ROAS (Pixel)</p>
-                <p className="text-lg font-bold" style={{ color: actualPixelRoas > 0 ? roasColor(actualPixelRoas) : '#e2e8f0' }}>
-                  {actualPixelRoas > 0 ? fmtPct(actualPixelRoas) : '—'}
-                </p>
-              </div>
+              {/* Funded $ */}
+              {(() => { const v = fmt2(actualFunded); return (
+                <div className={card}>
+                  <p style={lbl}>Funded $</p>
+                  <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1 }}>{v}</p>
+                  <p style={tgt}>Target: {fmt2(targetFunded)}</p>
+                  <span className={`inline-block mt-1.5 text-xs font-semibold px-2 py-0.5 rounded-full ${deltaBg(funded$Pct)}`} style={{ color: deltaColor(funded$Pct) }}>{deltaLabel(funded$Pct)}</span>
+                </div>
+              ); })()}
+              {/* Funded $ (Pixel) */}
+              {(() => { const v = actualPixelFunded > 0 ? fmt2(actualPixelFunded) : '—'; return (
+                <div className={card}>
+                  <p style={lbl}>Funded $ (Pixel)</p>
+                  <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1 }}>{v}</p>
+                </div>
+              ); })()}
+              {/* Cost per Funded */}
+              {(() => { const v = actualFundedCount > 0 ? fmt2(actualSpend / actualFundedCount) : '—'; return (
+                <div className={card}>
+                  <p style={lbl}>Cost per Funded</p>
+                  <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1 }}>{v}</p>
+                </div>
+              ); })()}
+              {/* Funded ROAS */}
+              {(() => { const v = fmtPct(actualRoas); return (
+                <div className={card}>
+                  <p style={lbl}>Funded ROAS</p>
+                  <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1 }}>{v}</p>
+                  <p style={tgt}>Target: {fmtPct(targetRoas)}</p>
+                  <span className={`inline-block mt-1.5 text-xs font-semibold px-2 py-0.5 rounded-full ${deltaBg(roasPct)}`} style={{ color: deltaColor(roasPct) }}>{deltaLabel(roasPct)}</span>
+                </div>
+              ); })()}
+              {/* Funded ROAS (Pixel) */}
+              {(() => { const v = actualPixelRoas > 0 ? fmtPct(actualPixelRoas) : '—'; return (
+                <div className={card}>
+                  <p style={lbl}>Funded ROAS (Pixel)</p>
+                  <p style={{ fontSize: valFS(v), fontWeight: 700, color: actualPixelRoas > 0 ? roasColor(actualPixelRoas) : '#e2e8f0', lineHeight: 1.1 }}>{v}</p>
+                </div>
+              ); })()}
             </div>
           </div>
         );

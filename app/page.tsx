@@ -343,8 +343,6 @@ export default function Home() {
 
   // ── Shareable URL state ────────────────────────────────────────────────────
   const [urlInitialized, setUrlInitialized] = useState(false);
-  const [copiedToast, setCopiedToast] = useState(false);
-  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Deep filter params (managed by child components via onDeepStateChange)
   const deepParamsRef = useRef<Record<string, string>>({});
@@ -438,12 +436,6 @@ export default function Home() {
     router.replace(query ? `/?${query}` : '/', { scroll: false });
   }, [urlInitialized, navMode, activeTab, disView, selectedAccountId, dateRange, customStart, customEnd, urlSyncTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleCopyLink = () => {
-    navigator.clipboard.writeText(window.location.href).catch(() => {});
-    setCopiedToast(true);
-    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setCopiedToast(false), 2000);
-  };
 
   // ── Sheets data for AlertPanel ─────────────────────────────────────────────
   const [sheetsData, setSheetsData] = useState<{ daily: SheetRow[]; forecast: SheetRow[] } | null>(null);
@@ -627,18 +619,6 @@ export default function Home() {
                     setCustomEnd={handleSetCustomEnd}
                   />
 
-                  {/* Copy Link button */}
-                  <button
-                    onClick={handleCopyLink}
-                    onMouseDown={e => e.preventDefault()}
-                    className={`flex items-center px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
-                      copiedToast
-                        ? 'bg-emerald-900/40 border-emerald-700 text-emerald-400'
-                        : 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
-                    }`}
-                  >
-                    {copiedToast ? 'Copied!' : 'Copy Link'}
-                  </button>
 
                   {/* Meta data loading indicator */}
                   {metaLoading && (

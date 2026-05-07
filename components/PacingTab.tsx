@@ -995,7 +995,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
           {/* Channel table */}
           {(() => {
             const hasPixel = channelList.some(ch => ch.pixelFundedDollars > 0);
-            const colSpan = 9 + (hasPixel ? 2 : 0);
+            const colSpan = 10 + (hasPixel ? 2 : 0);
 
             const sorted = [...filteredChannels].sort((a, b) => {
               const dir = chSortDir === 'desc' ? -1 : 1;
@@ -1052,17 +1052,18 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                   style={{ background: rowBg }}
                 >
                   <td style={tdS}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                      <span className="font-medium text-white">{ch.name}</span>
-                      {rec.label && (
-                        <>
-                          <span className={`ml-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${rec.badge}`}>{rec.label}</span>
-                          {rec.usingTagFallback && (
-                            <span style={{ fontSize: 9, color: '#4a5568', fontFamily: 'ui-monospace, monospace', marginLeft: 2 }} title="Using tag ROAS (no pixel data)">T</span>
-                          )}
-                        </>
-                      )}
-                    </div>
+                    <span className="font-medium text-white">{ch.name}</span>
+                  </td>
+                  <td style={{ ...tdC }}>
+                    {rec.label ? (
+                      <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full inline-flex items-center gap-1 ${rec.badge}`}>
+                        <span className={`w-1.5 h-1.5 rounded-full ${rec.dot}`} />
+                        {rec.label}
+                        {rec.usingTagFallback && (
+                          <span style={{ fontSize: 9, fontWeight: 500, background: '#334155', color: '#94A3B8', borderRadius: 3, padding: '1px 3px' }} title="Using tag ROAS (no pixel data)">T</span>
+                        )}
+                      </span>
+                    ) : <span style={{ color: '#4a5568' }}>—</span>}
                   </td>
                   <td style={tdC}>{ch.spend > 0 ? fmtD(ch.spend) : dash}</td>
                   <td style={tdC}>{ch.starts > 0 ? ch.starts.toLocaleString('en-US') : dash}</td>
@@ -1095,14 +1096,16 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
               <div className="bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden">
                 <table className="w-full table-fixed">
                   <colgroup>
-                    <col style={{ width: '18%' }} />
-                    {Array.from({ length: colSpan - 1 }).map((_, i) => (
-                      <col key={i} style={{ width: `${82 / (colSpan - 1)}%` }} />
+                    <col style={{ width: '14%' }} />
+                    <col style={{ width: '8%' }} />
+                    {Array.from({ length: colSpan - 2 }).map((_, i) => (
+                      <col key={i} style={{ width: `${78 / (colSpan - 2)}%` }} />
                     ))}
                   </colgroup>
                   <thead style={{ borderBottom: '1px solid #1a2d3d', background: 'rgba(0,0,0,0.2)' }}>
                     <tr>
                       <th style={thS} onClick={() => handleChSort('name')}>Channel{arrow('name')}</th>
+                      <th style={{ ...thC, cursor: 'default' }}>Status</th>
                       <th style={thC} onClick={() => handleChSort('spend')}>Spend{arrow('spend')}</th>
                       <th style={thC} onClick={() => handleChSort('starts')}>Starts{arrow('starts')}</th>
                       <th style={thC} onClick={() => handleChSort('cpStart')}>Cost/Start{arrow('cpStart')}</th>

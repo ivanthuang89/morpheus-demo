@@ -463,8 +463,8 @@ function ChannelDailyTable({ channelName, daily, dateRange, customStart, customE
   }
 
   function arrow(col: SortCol) {
-    if (col !== sortCol) return <span style={{ color: '#4a6a7a', fontSize: '10px', marginLeft: '3px' }}>↕</span>;
-    return <span style={{ color: '#2d8fa5', fontSize: '10px', marginLeft: '3px' }}>{sortDir === 'desc' ? '↓' : '↑'}</span>;
+    if (col !== sortCol) return <span style={{ color: '#4a5568', marginLeft: 3 }}>↕</span>;
+    return <span style={{ color: '#00B4D8', marginLeft: 3 }}>{sortDir === 'desc' ? '↓' : '↑'}</span>;
   }
 
   const fmtD = (n: number) => '$' + Math.round(n).toLocaleString('en-US');
@@ -472,24 +472,24 @@ function ChannelDailyTable({ channelName, daily, dateRange, customStart, customE
   const fmtR = (n: number) => n.toFixed(0) + '%';
   const roasColor = (n: number) => n >= 150 ? '#2ec99a' : n >= 100 ? '#f59e0b' : '#ef4444';
 
-  const thStyle: React.CSSProperties = { fontSize: '11px', fontWeight: 500, color: '#8899aa', padding: '8px 12px', textAlign: 'right', cursor: 'pointer', whiteSpace: 'nowrap', userSelect: 'none' };
+  const thStyle: React.CSSProperties = { fontSize: 10, fontWeight: 500, color: '#8899aa', padding: '6px 8px', textAlign: 'right', cursor: 'pointer', whiteSpace: 'nowrap', userSelect: 'none' };
   const thLeft: React.CSSProperties = { ...thStyle, textAlign: 'left' };
-  const tdStyle: React.CSSProperties = { fontSize: '12px', color: '#cbd5e1', padding: '8px 12px', textAlign: 'right', whiteSpace: 'nowrap', verticalAlign: 'middle' };
+  const tdStyle: React.CSSProperties = { fontSize: 11, color: '#cbd5e1', padding: '8px 8px', textAlign: 'right', whiteSpace: 'nowrap', verticalAlign: 'middle' };
   const tdLeft: React.CSSProperties = { ...tdStyle, textAlign: 'left' };
 
   const cols: { key: SortCol; label: string }[] = [
     { key: 'date',              label: 'Date' },
     { key: 'spend',             label: 'Spend' },
     { key: 'starts',            label: 'Starts' },
-    { key: 'cpStart',           label: 'Cost per Start' },
+    { key: 'cpStart',           label: 'Cost/Start' },
     { key: 'tofu',              label: 'TOFU' },
-    { key: 'cpTofu',            label: 'Cost per TOFU' },
+    { key: 'cpTofu',            label: 'Cost/TOFU' },
     { key: 'funded',            label: 'Funded' },
     { key: 'fundedDollars',     label: 'Funded $' },
-    ...(hasPixel ? [{ key: 'pixelFundedDollars' as SortCol, label: 'Funded $ (Pixel)' }] : []),
-    { key: 'cpFunded',          label: 'Cost / Funded' },
+    ...(hasPixel ? [{ key: 'pixelFundedDollars' as SortCol, label: 'Funded $ (px)' }] : []),
+    { key: 'cpFunded',          label: 'Cost/Funded' },
     { key: 'roas',              label: 'ROAS' },
-    ...(hasPixel ? [{ key: 'pixelRoas' as SortCol,          label: 'ROAS (Pixel)' }] : []),
+    ...(hasPixel ? [{ key: 'pixelRoas' as SortCol,          label: 'ROAS (px)' }] : []),
   ];
 
   return (
@@ -577,6 +577,7 @@ function ChannelSubPage({ channel, daily, dateRange, customStart, customEnd, ran
   const rec = getChannelRec(liveChannel);
   const metrics = getChannelMetrics(liveChannel);
   const colClass = metrics.length <= 2 ? 'grid-cols-2' : metrics.length <= 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2 sm:grid-cols-4 xl:grid-cols-5';
+  const valFS = (s: string): number => s.length > 10 ? 22 : s.length > 7 ? 26 : 30;
   return (
     <div className="space-y-6">
       <div>
@@ -601,11 +602,11 @@ function ChannelSubPage({ channel, daily, dateRange, customStart, customEnd, ran
           )}
         </h2>
       </div>
-      <div className={`grid gap-4 ${colClass}`}>
+      <div className={`grid gap-2 ${colClass}`}>
         {metrics.map(m => (
-          <div key={m.label} className="bg-zinc-800 border border-zinc-700 rounded-xl p-5">
-            <p className="text-xs font-medium uppercase tracking-wide mb-3" style={{ color: '#8EACC8' }}>{m.label}</p>
-            <p className="text-2xl font-bold" style={{ color: m.color ?? 'white' }}>{m.value}</p>
+          <div key={m.label} className="bg-zinc-800 border border-zinc-700 rounded-xl p-4 text-center flex flex-col items-center justify-center">
+            <p style={{ fontSize: 11, color: '#8EACC8', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 8 }}>{m.label}</p>
+            <p style={{ fontSize: valFS(m.value), fontWeight: 700, color: m.color ?? 'white', lineHeight: 1.1 }}>{m.value}</p>
           </div>
         ))}
       </div>

@@ -70,15 +70,6 @@ interface SavedIssuerState {
   results: ScoredIssuerResult[];
 }
 
-// ── Module-level issuer results cache (survives tab switches / unmounts) ───────
-interface IssuerCacheEntry {
-  results: ScoredIssuerResult[];
-  stageMatchedCount: number;
-  ts: number;
-}
-const issuerResultsCache = new Map<string, IssuerCacheEntry>();
-const ISSUER_CACHE_TTL = 30 * 60 * 1000; // 30 minutes
-
 interface ChatMessage {
   id: string;
   role: 'user' | 'agent';
@@ -2123,40 +2114,6 @@ function DISChatPanel({
   );
 }
 
-// ── Shared issuer fetch logic (used by IssuerMatchView + pre-warm) ────────────
-
-async function fetchAndCacheIssuerResults(
-  issuerName: string,
-  rows: DisRow[],
-  signal: AbortSignal,
-): Promise<IssuerCacheEntry | null> {
-  const recentRows = rows.filter(r => parseInt(r.year) >= 2024);
-  const pubStats = new Map<string, { sends: number; spend: number; fundedDollars: number }>();
-  for (const r of recentRows) {
-    if (!r.publisher || r.spend === 0) continue;
-    if (!pubStats.has(r.publisher)) pubStats.set(r.publisher, { sends: 0, spend: 0, fundedDollars: 0 });
-    const p = pubStats.get(r.publisher)!;
-    p.sends++; p.spend += r.spend; p.fundedDollars += r.fundedDollars;
-  }
-  // TODO: restore campaign stage context when Looker field is available.
-  const context = buildMatchContext(recentRows);
-  const acc = await streamAnalyze(
-    `You are a newsletter partnerships expert. You have historical performance data below. Return ONLY a valid JSON array. No markdown, no backticks, no explanation, no preamble. Start your response with [ and end with ].\n\n${context}`,
-    `Based on newsletter partnership data from 2024 onwards, recommend the top 10 publishers for ${issuerName}. Rank by predicted ROAS. Return ONLY a valid JSON array with these exact fields: publisher (string), predictedRoas (number, e.g. 350 means 350%), relevantSends (number), bestPlacement (string), reasoning (string). Example: [{"publisher":"Morning Brew","predictedRoas":185,"relevantSends":12,"bestPlacement":"Daily Primary","reasoning":"Strong performer for tech clients"}]`,
-    signal,
-    () => {},
-  );
-  const { data: parsed } = parseJSONArray<IssuerMatchResult>(acc);
-  if (!parsed || parsed.length === 0) return null;
-  const enriched = parsed
-    .filter(r => pubStats.has(r.publisher))
-    .map(r => ({ ...r, relevantSends: pubStats.get(r.publisher)!.sends }));
-  const results = scoreIssuerResults(enriched.slice(0, 10), issuerName, []);
-  const entry: IssuerCacheEntry = { results, stageMatchedCount: pubStats.size, ts: Date.now() };
-  issuerResultsCache.set(issuerName, entry);
-  return entry;
-}
-
 // ── Issuer Match view ─────────────────────────────────────────────────────────
 
 function IssuerMatchView({
@@ -2182,18 +2139,12 @@ function IssuerMatchView({
     onIssuerStateChange?.(issuerName, campaignStage);
   }, [issuerName, campaignStage]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Seed initial results from initialState or module-level cache (survives tab switches)
-  const initEntry = issuerResultsCache.get(initialState?.issuerName ?? '');
-  const [results, setResults] = useState<ScoredIssuerResult[]>(
-    initialState?.results?.length ? initialState.results : (initEntry?.results ?? [])
-  );
+  const [results, setResults] = useState<ScoredIssuerResult[]>(initialState?.results ?? []);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [parseFailure, setParseFailure] = useState(false);
-  const [hasSearched, setHasSearched] = useState(
-    !!(initialState?.results?.length) || !!(initEntry?.results?.length)
-  );
-  const [stageMatchedCount, setStageMatchedCount] = useState<number | null>(initEntry?.stageMatchedCount ?? null);
+  const [hasSearched, setHasSearched] = useState(!!(initialState?.results?.length));
+  const [stageMatchedCount, setStageMatchedCount] = useState<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const [chatPendingQ, setChatPendingQ] = useState<string | null>(null);
   const [caRows, setCaRows] = useState<ContentAnalysisRow[]>([]);
@@ -2205,53 +2156,43 @@ function IssuerMatchView({
       .catch(() => {});
   }, []);
 
-  // Restore from cache when issuer changes (covers tab-switch remounts)
-  useEffect(() => {
-    if (!issuerName) return;
-    const cached = issuerResultsCache.get(issuerName);
-    if (cached) {
-      setResults(cached.results);
-      setStageMatchedCount(cached.stageMatchedCount);
-      setHasSearched(true);
-    }
-  }, [issuerName]); // eslint-disable-line react-hooks/exhaustive-deps
-
   const handleFind = async () => {
     if (!issuerName.trim()) return;
     if (abortRef.current) abortRef.current.abort();
     abortRef.current = new AbortController();
-
-    const cached = issuerResultsCache.get(issuerName);
-    const isFresh = cached && (Date.now() - cached.ts < ISSUER_CACHE_TTL);
-
-    // Fresh cache hit — instant, no network call
-    if (isFresh) {
-      setResults(cached.results);
-      setStageMatchedCount(cached.stageMatchedCount);
-      setHasSearched(true);
-      return;
-    }
-
-    // Stale cache — show immediately, then refresh in background
-    if (cached) {
-      setResults(cached.results);
-      setStageMatchedCount(cached.stageMatchedCount);
-      setHasSearched(true);
-    } else {
-      setResults([]);
-    }
-
-    setLoading(true);
-    setError('');
-    setHasSearched(true);
-
+    setLoading(true); setResults([]); setError(''); setStageMatchedCount(null); setHasSearched(true);
     try {
-      const entry = await fetchAndCacheIssuerResults(issuerName, rows, abortRef.current.signal);
-      if (entry) {
-        setResults(entry.results);
-        setStageMatchedCount(entry.stageMatchedCount);
+      // Restrict to 2024+ sends only — excludes dormant publishers from recommendations
+      const recentRows = rows.filter(r => parseInt(r.year) >= 2024);
+
+      // Pre-compute per-publisher stats (client-side, deterministic)
+      // TODO: restore campaign stage filtering when Looker field is available.
+      const pubStageStats = new Map<string, { sends: number; spend: number; fundedDollars: number }>();
+      for (const r of recentRows) {
+        if (!r.publisher || r.spend === 0) continue;
+        if (!pubStageStats.has(r.publisher)) pubStageStats.set(r.publisher, { sends: 0, spend: 0, fundedDollars: 0 });
+        const p = pubStageStats.get(r.publisher)!;
+        p.sends++; p.spend += r.spend; p.fundedDollars += r.fundedDollars;
+      }
+
+      const context = buildMatchContext(recentRows);
+      const acc = await streamAnalyze(
+        `You are a newsletter partnerships expert. You have historical performance data below. Return ONLY a valid JSON array. No markdown, no backticks, no explanation, no preamble. Start your response with [ and end with ].\n\n${context}`,
+        `Based on newsletter partnership data from 2024 onwards, recommend the top 10 publishers for ${issuerName}. Rank by predicted ROAS. Return ONLY a valid JSON array with these exact fields: publisher (string), predictedRoas (number, e.g. 350 means 350%), relevantSends (number), bestPlacement (string), reasoning (string). Example: [{"publisher":"Morning Brew","predictedRoas":185,"relevantSends":12,"bestPlacement":"Daily Primary","reasoning":"Strong performer for tech clients"}]`,
+        abortRef.current.signal,
+        () => {},
+      );
+      console.log('[Issuer Match] raw API response:', acc);
+      const { data: parsed } = parseJSONArray<IssuerMatchResult>(acc);
+      if (parsed && parsed.length > 0) {
+        const enriched = parsed
+          .filter(r => pubStageStats.has(r.publisher))
+          .map(r => ({ ...r, relevantSends: pubStageStats.get(r.publisher)!.sends }));
+        // TODO: restore age affinity scoring when Age Match sheet connection is fixed.
+        setResults(scoreIssuerResults(enriched.slice(0, 10), issuerName, /* ageMatchData?.rankings ?? */ []));
+        setStageMatchedCount(pubStageStats.size);
       } else {
-        if (!cached) setParseFailure(true);
+        setParseFailure(true);
       }
     } catch (err) {
       if ((err as Error).name !== 'AbortError') setError('Request failed. Try again.');

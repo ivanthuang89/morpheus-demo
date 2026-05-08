@@ -70,6 +70,15 @@ interface SavedIssuerState {
   results: ScoredIssuerResult[];
 }
 
+// ── Module-level issuer results cache (survives tab switches / unmounts) ───────
+interface IssuerCacheEntry {
+  results: ScoredIssuerResult[];
+  stageMatchedCount: number;
+  ts: number;
+}
+const issuerResultsCache = new Map<string, IssuerCacheEntry>();
+const ISSUER_CACHE_TTL = 30 * 60 * 1000; // 30 minutes
+
 interface ChatMessage {
   id: string;
   role: 'user' | 'agent';
@@ -2114,6 +2123,40 @@ function DISChatPanel({
   );
 }
 
+// ── Shared issuer fetch logic (used by IssuerMatchView + pre-warm) ────────────
+
+async function fetchAndCacheIssuerResults(
+  issuerName: string,
+  rows: DisRow[],
+  campaignStage: CampaignStage,
+  signal: AbortSignal,
+): Promise<IssuerCacheEntry | null> {
+  const recentRows = rows.filter(r => parseInt(r.year) >= 2024);
+  const pubStageStats = new Map<string, { sends: number; spend: number; fundedDollars: number }>();
+  for (const r of recentRows) {
+    if (!r.publisher || r.spend === 0) continue;
+    if (!pubStageStats.has(r.publisher)) pubStageStats.set(r.publisher, { sends: 0, spend: 0, fundedDollars: 0 });
+    const p = pubStageStats.get(r.publisher)!;
+    p.sends++; p.spend += r.spend; p.fundedDollars += r.fundedDollars;
+  }
+  const context = buildMatchContext(recentRows, campaignStage);
+  const acc = await streamAnalyze(
+    `You are a newsletter partnerships expert. You have historical performance data below. Return ONLY a valid JSON array. No markdown, no backticks, no explanation, no preamble. Start your response with [ and end with ].\n\n${context}`,
+    `Based on newsletter partnership data from 2024 onwards, recommend the top 10 publishers for ${issuerName}. Rank by predicted ROAS. Return ONLY a valid JSON array with these exact fields: publisher (string), predictedRoas (number, e.g. 350 means 350%), relevantSends (number), bestPlacement (string), reasoning (string). Example: [{"publisher":"Morning Brew","predictedRoas":185,"relevantSends":12,"bestPlacement":"Daily Primary","reasoning":"Strong performer for tech clients"}]`,
+    signal,
+    () => {},
+  );
+  const { data: parsed } = parseJSONArray<IssuerMatchResult>(acc);
+  if (!parsed || parsed.length === 0) return null;
+  const enriched = parsed
+    .filter(r => pubStageStats.has(r.publisher))
+    .map(r => ({ ...r, relevantSends: pubStageStats.get(r.publisher)!.sends }));
+  const results = scoreIssuerResults(enriched.slice(0, 10), issuerName, []);
+  const entry: IssuerCacheEntry = { results, stageMatchedCount: pubStageStats.size, ts: Date.now() };
+  issuerResultsCache.set(issuerName, entry);
+  return entry;
+}
+
 // ── Issuer Match view ─────────────────────────────────────────────────────────
 
 function IssuerMatchView({
@@ -2138,12 +2181,19 @@ function IssuerMatchView({
   useEffect(() => {
     onIssuerStateChange?.(issuerName, campaignStage);
   }, [issuerName, campaignStage]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [results, setResults] = useState<ScoredIssuerResult[]>(initialState?.results ?? []);
+
+  // Seed initial results from initialState or module-level cache (survives tab switches)
+  const initEntry = issuerResultsCache.get(initialState?.issuerName ?? '');
+  const [results, setResults] = useState<ScoredIssuerResult[]>(
+    initialState?.results?.length ? initialState.results : (initEntry?.results ?? [])
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [parseFailure, setParseFailure] = useState(false);
-  const [hasSearched, setHasSearched] = useState(!!(initialState?.results?.length));
-  const [stageMatchedCount, setStageMatchedCount] = useState<number | null>(null);
+  const [hasSearched, setHasSearched] = useState(
+    !!(initialState?.results?.length) || !!(initEntry?.results?.length)
+  );
+  const [stageMatchedCount, setStageMatchedCount] = useState<number | null>(initEntry?.stageMatchedCount ?? null);
   const abortRef = useRef<AbortController | null>(null);
   const [chatPendingQ, setChatPendingQ] = useState<string | null>(null);
   const [caRows, setCaRows] = useState<ContentAnalysisRow[]>([]);
@@ -2155,57 +2205,53 @@ function IssuerMatchView({
       .catch(() => {});
   }, []);
 
+  // Restore from cache when issuer changes (covers tab-switch remounts)
+  useEffect(() => {
+    if (!issuerName) return;
+    const cached = issuerResultsCache.get(issuerName);
+    if (cached) {
+      setResults(cached.results);
+      setStageMatchedCount(cached.stageMatchedCount);
+      setHasSearched(true);
+    }
+  }, [issuerName]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const handleFind = async () => {
     if (!issuerName.trim()) return;
     if (abortRef.current) abortRef.current.abort();
     abortRef.current = new AbortController();
-    setLoading(true); setResults([]); setError(''); setStageMatchedCount(null); setHasSearched(true);
+
+    const cached = issuerResultsCache.get(issuerName);
+    const isFresh = cached && (Date.now() - cached.ts < ISSUER_CACHE_TTL);
+
+    // Fresh cache hit — instant, no network call
+    if (isFresh) {
+      setResults(cached.results);
+      setStageMatchedCount(cached.stageMatchedCount);
+      setHasSearched(true);
+      return;
+    }
+
+    // Stale cache — show immediately, then refresh in background
+    if (cached) {
+      setResults(cached.results);
+      setStageMatchedCount(cached.stageMatchedCount);
+      setHasSearched(true);
+    } else {
+      setResults([]);
+    }
+
+    setLoading(true);
+    setError('');
+    setHasSearched(true);
+
     try {
-      // Restrict to 2024+ sends only — excludes dormant publishers from recommendations
-      const recentRows = rows.filter(r => parseInt(r.year) >= 2024);
-
-      // Pre-compute stage-filtered stats per publisher (client-side, deterministic)
-      const pubStageStats = new Map<string, { sends: number; spend: number; fundedDollars: number }>();
-      for (const r of recentRows) {
-        // TODO: restore campaign stage filtering when Looker field is available. Rows should not be excluded based on campaign stage.
-        if (!r.publisher || r.spend === 0) continue;
-        if (!pubStageStats.has(r.publisher)) pubStageStats.set(r.publisher, { sends: 0, spend: 0, fundedDollars: 0 });
-        const p = pubStageStats.get(r.publisher)!;
-        p.sends++; p.spend += r.spend; p.fundedDollars += r.fundedDollars;
-      }
-
-      // Console log: per-publisher stage breakdown
-      console.log('[Issuer Match Stage Filter]', {
-        issuer: issuerName, stage: campaignStage,
-        totalRows: rows.length, recentRows: recentRows.length,
-        publishersWithStageData: pubStageStats.size,
-      });
-      for (const [pub, s] of pubStageStats.entries()) {
-        const totalSends = recentRows.filter(r => r.publisher === pub).length;
-        const stageRoas = s.spend > 0 ? Math.round((s.fundedDollars / s.spend) * 100) : 0;
-        console.log(`  ${pub}: totalSends=${totalSends}, stageSends=${s.sends}, stageRoas=${stageRoas}%`);
-      }
-
-      const context = buildMatchContext(recentRows, campaignStage);
-      const acc = await streamAnalyze(
-        `You are a newsletter partnerships expert. You have historical performance data below. Return ONLY a valid JSON array. No markdown, no backticks, no explanation, no preamble. Start your response with [ and end with ].\n\n${context}`,
-        `Based on newsletter partnership data from 2024 onwards, recommend the top 10 publishers for ${issuerName}. Rank by predicted ROAS. Return ONLY a valid JSON array with these exact fields: publisher (string), predictedRoas (number, e.g. 350 means 350%), relevantSends (number), bestPlacement (string), reasoning (string). Example: [{"publisher":"Morning Brew","predictedRoas":185,"relevantSends":12,"bestPlacement":"Daily Primary","reasoning":"Strong performer for tech clients"}]`,
-        abortRef.current.signal,
-        () => {},
-      );
-      console.log('[Issuer Match] raw API response:', acc);
-      const { data: parsed } = parseJSONArray<IssuerMatchResult>(acc);
-      if (parsed && parsed.length > 0) {
-        // Override AI's relevantSends with our computed stage-filtered counts,
-        // and exclude any publisher with zero stage-filtered sends
-        const enriched = parsed
-          .filter(r => pubStageStats.has(r.publisher))
-          .map(r => ({ ...r, relevantSends: pubStageStats.get(r.publisher)!.sends }));
-        // TODO: restore age affinity scoring when Age Match sheet connection is fixed.
-        setResults(scoreIssuerResults(enriched.slice(0, 10), issuerName, /* ageMatchData?.rankings ?? */ []));
-        setStageMatchedCount(pubStageStats.size);
+      const entry = await fetchAndCacheIssuerResults(issuerName, rows, campaignStage, abortRef.current.signal);
+      if (entry) {
+        setResults(entry.results);
+        setStageMatchedCount(entry.stageMatchedCount);
       } else {
-        setParseFailure(true);
+        if (!cached) setParseFailure(true);
       }
     } catch (err) {
       if ((err as Error).name !== 'AbortError') setError('Request failed. Try again.');
@@ -2904,6 +2950,18 @@ export default function DISTab({
       setLoading(false);
     }).catch(e => { setError(e.message ?? 'Failed to load'); setLoading(false); });
   }, []);
+
+  // ── Pre-warm: fetch results for first issuer so first search is instant ───────
+  const prewarmAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    if (!data || data.clients.length === 0) return;
+    const firstIssuer = data.clients[0];
+    if (issuerResultsCache.has(firstIssuer)) return; // already cached
+    prewarmAbortRef.current = new AbortController();
+    fetchAndCacheIssuerResults(firstIssuer, data.rows, 'Evergreen', prewarmAbortRef.current.signal)
+      .catch(() => {}); // silent — best-effort only
+    return () => { prewarmAbortRef.current?.abort(); };
+  }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Library insight — auto-generates on load, session-cached ─────────────────
   useEffect(() => {

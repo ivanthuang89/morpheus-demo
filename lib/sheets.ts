@@ -269,6 +269,8 @@ export interface PartnershipRow {
   traffic?: number;
   starts?: number;
   tofuAmount?: number;
+  // Set when funded_count > 0 but ROAS cannot be reliably computed — never show as 0%
+  roasDataIncomplete?: boolean;
 }
 
 const partnershipsCaches = new Map<string, { data: PartnershipRow[]; ts: number }>();
@@ -365,9 +367,17 @@ export function buildPartnershipsContext(rows: PartnershipRow[]): string {
 
   const publisherLines = Object.entries(byPublisher)
     .map(([pub, sends]) => {
-      const avgRoas = sends.reduce((s, r) => s + r.roas, 0) / sends.length;
-      const best = [...sends].sort((a, b) => b.roas - a.roas)[0];
-      return `  ${pub}: ${sends.length} sends, avg ROAS ${avgRoas.toFixed(0)}%, best headline: "${best.headline}" (${best.roas.toFixed(0)}% ROAS)`;
+      const completeSends = sends.filter(r => !r.roasDataIncomplete);
+      const incompleteCount = sends.length - completeSends.length;
+      const avgRoas = completeSends.length > 0
+        ? completeSends.reduce((s, r) => s + r.roas, 0) / completeSends.length
+        : 0;
+      const best = [...completeSends].sort((a, b) => b.roas - a.roas)[0];
+      const roasStr = completeSends.length > 0
+        ? `avg ROAS ${avgRoas.toFixed(0)}%${incompleteCount > 0 ? ` (${incompleteCount} send${incompleteCount > 1 ? 's' : ''} have incomplete ROAS data)` : ''}`
+        : `ROAS data incomplete for all ${incompleteCount} send${incompleteCount > 1 ? 's' : ''}`;
+      const bestStr = best ? `, best headline: "${best.headline}" (${best.roas.toFixed(0)}% ROAS)` : '';
+      return `  ${pub}: ${sends.length} sends, ${roasStr}${bestStr}`;
     })
     .sort((a, b) => {
       const roasA = parseFloat(a.match(/avg ROAS (\d+)/)?.[1] ?? '0');

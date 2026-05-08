@@ -553,21 +553,31 @@ export async function fetchPartnershipsData(portalId: string): Promise<Partnersh
     .map(r => {
       const spend = n(r['int_partnership_metrics.total_cost']);
       const fundedDollars = n(r['int_partnership_metrics.total_funded_amount']);
-      const roas = spend > 0 ? (fundedDollars / spend) * 100 : 0;
+      const fundedCount = n(r['int_partnership_metrics.total_funded_count']);
+      const fundedToSpendRatio = n(r['int_partnership_metrics.funded_to_spend_ratio']);
+      // Primary ROAS: funded_amount / spend. Fallback to funded_to_spend_ratio when primary is
+      // zero but funded investors exist (data gap — amount missing but count present).
+      let roas = spend > 0 ? (fundedDollars / spend) * 100 : 0;
+      if (roas === 0 && fundedCount > 0 && fundedToSpendRatio > 0) {
+        roas = fundedToSpendRatio * 100;
+      }
+      // Flag rows where investors are confirmed but ROAS still cannot be computed.
+      const roasDataIncomplete = roas === 0 && fundedCount > 0;
       const endIso = String(r['int_partnership_metrics.end_date'] ?? '');
       return {
-        date:         isoToAppDate(String(r['int_partnership_metrics.flight_date'] ?? '')),
-        dateEnd:      endIso ? isoToAppDate(endIso) : undefined,
-        publisher:    String(r['int_partnership_metrics.publisher'] ?? ''),
-        placement:    String(r['int_partnership_metrics.placement'] ?? ''),
-        previewUrl:   '',
-        headline:     '',
+        date:               isoToAppDate(String(r['int_partnership_metrics.flight_date'] ?? '')),
+        dateEnd:            endIso ? isoToAppDate(endIso) : undefined,
+        publisher:          String(r['int_partnership_metrics.publisher'] ?? ''),
+        placement:          String(r['int_partnership_metrics.placement'] ?? ''),
+        previewUrl:         '',
+        headline:           '',
         spend,
         fundedDollars,
         roas,
-        traffic:      n(r['int_partnership_metrics.total_traffic_count']),
-        starts:       n(r['int_partnership_metrics.total_started_count']),
-        tofuAmount:   n(r['int_partnership_metrics.total_tofu_amount']),
+        roasDataIncomplete: roasDataIncomplete || undefined,
+        traffic:            n(r['int_partnership_metrics.total_traffic_count']),
+        starts:             n(r['int_partnership_metrics.total_started_count']),
+        tofuAmount:         n(r['int_partnership_metrics.total_tofu_amount']),
       };
     });
 }

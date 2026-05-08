@@ -525,6 +525,15 @@ export async function POST(req: NextRequest) {
       contextCacheMap.set(cacheKey, { ts: Date.now(), daily: dailyRows, geo: cachedGeo, partnerships: rawPartnershipRows, contentAnalysis: contentAnalysisRows });
     }
 
+    // Strip future-dated partnership sends — agents must never reference sends that haven't happened yet
+    {
+      const todayEnd = new Date(); todayEnd.setHours(23, 59, 59, 999);
+      rawPartnershipRows = rawPartnershipRows.filter(r => {
+        const d = parsePartnershipDate(r.date);
+        return !d || d <= todayEnd;
+      });
+    }
+
     // DIS data — cross-account, fetch uncached
     const disResult = await fetchDISRows().catch(() => null);
     const disContext = disResult ? buildDISContext(disResult) : '';

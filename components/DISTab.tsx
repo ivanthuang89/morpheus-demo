@@ -2217,6 +2217,14 @@ function IssuerMatchView({
       `${i + 1}. ${r.publisher}: weightedScore=${Math.round(r.weightedScore)}%, predictedRoas=${r.predictedRoas}%, sends=${r.relevantSends}, confidence=${r.confidence}, affinityScore=${r.affinityScore}%, reasoning="${r.reasoning}"`
     ).join('\n');
     const issuerRows = rows.filter(r => r.client.toLowerCase().includes(issuerName.toLowerCase()));
+
+    // Detect multiple distinct portal names for the same issuer (e.g. "Issuer - Reg CF" vs "Issuer - Reg A")
+    const distinctPortals = [...new Set(issuerRows.map(r => r.client).filter(Boolean))];
+    let disambiguationNote = '';
+    if (distinctPortals.length > 1) {
+      disambiguationNote = `\n\nIMPORTANT — MULTIPLE CAMPAIGNS DETECTED: This issuer has ${distinctPortals.length} separate campaigns in the historical data: ${distinctPortals.join(', ')}. The performance data below spans all campaigns combined. If the user asks about a specific campaign, ask them to clarify which one before answering — do not blend data across campaigns without making that explicit.`;
+    }
+
     const pubStats = new Map<string, { sends: number; spend: number; fundedDollars: number }>();
     for (const r of issuerRows) {
       if (!r.publisher || r.spend === 0) continue;
@@ -2227,7 +2235,7 @@ function IssuerMatchView({
     const histLines = Array.from(pubStats.entries())
       .map(([pub, s]) => `  ${pub}: ${s.sends} sends, ${s.spend > 0 ? Math.round((s.fundedDollars / s.spend) * 100) : 0}% ROAS`)
       .join('\n');
-    return `CURRENT CONTEXT:\nIssuer: ${issuerName || 'not selected'}\nCampaign Stage: ${campaignStage}\n\nRECOMMENDED PUBLISHERS:\n${resultLines || '  (none yet — run Find Best Publishers first)'}\n\nHISTORICAL SENDS FOR ${issuerName || 'this issuer'}:\n${histLines || '  No direct history found'}`;
+    return `CURRENT CONTEXT:\nIssuer: ${issuerName || 'not selected'}\nCampaign Stage: ${campaignStage}${disambiguationNote}\n\nRECOMMENDED PUBLISHERS:\n${resultLines || '  (none yet — run Find Best Publishers first)'}\n\nHISTORICAL SENDS FOR ${issuerName || 'this issuer'}:\n${histLines || '  No direct history found'}`;
   }, [results, rows, issuerName, campaignStage]);
 
   const suggestedQuestions = useMemo(() => {

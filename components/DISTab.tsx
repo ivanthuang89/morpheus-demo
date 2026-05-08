@@ -2128,18 +2128,18 @@ function DISChatPanel({
 async function fetchAndCacheIssuerResults(
   issuerName: string,
   rows: DisRow[],
-  campaignStage: CampaignStage,
   signal: AbortSignal,
 ): Promise<IssuerCacheEntry | null> {
   const recentRows = rows.filter(r => parseInt(r.year) >= 2024);
-  const pubStageStats = new Map<string, { sends: number; spend: number; fundedDollars: number }>();
+  const pubStats = new Map<string, { sends: number; spend: number; fundedDollars: number }>();
   for (const r of recentRows) {
     if (!r.publisher || r.spend === 0) continue;
-    if (!pubStageStats.has(r.publisher)) pubStageStats.set(r.publisher, { sends: 0, spend: 0, fundedDollars: 0 });
-    const p = pubStageStats.get(r.publisher)!;
+    if (!pubStats.has(r.publisher)) pubStats.set(r.publisher, { sends: 0, spend: 0, fundedDollars: 0 });
+    const p = pubStats.get(r.publisher)!;
     p.sends++; p.spend += r.spend; p.fundedDollars += r.fundedDollars;
   }
-  const context = buildMatchContext(recentRows, campaignStage);
+  // TODO: restore campaign stage context when Looker field is available.
+  const context = buildMatchContext(recentRows);
   const acc = await streamAnalyze(
     `You are a newsletter partnerships expert. You have historical performance data below. Return ONLY a valid JSON array. No markdown, no backticks, no explanation, no preamble. Start your response with [ and end with ].\n\n${context}`,
     `Based on newsletter partnership data from 2024 onwards, recommend the top 10 publishers for ${issuerName}. Rank by predicted ROAS. Return ONLY a valid JSON array with these exact fields: publisher (string), predictedRoas (number, e.g. 350 means 350%), relevantSends (number), bestPlacement (string), reasoning (string). Example: [{"publisher":"Morning Brew","predictedRoas":185,"relevantSends":12,"bestPlacement":"Daily Primary","reasoning":"Strong performer for tech clients"}]`,
@@ -2149,10 +2149,10 @@ async function fetchAndCacheIssuerResults(
   const { data: parsed } = parseJSONArray<IssuerMatchResult>(acc);
   if (!parsed || parsed.length === 0) return null;
   const enriched = parsed
-    .filter(r => pubStageStats.has(r.publisher))
-    .map(r => ({ ...r, relevantSends: pubStageStats.get(r.publisher)!.sends }));
+    .filter(r => pubStats.has(r.publisher))
+    .map(r => ({ ...r, relevantSends: pubStats.get(r.publisher)!.sends }));
   const results = scoreIssuerResults(enriched.slice(0, 10), issuerName, []);
-  const entry: IssuerCacheEntry = { results, stageMatchedCount: pubStageStats.size, ts: Date.now() };
+  const entry: IssuerCacheEntry = { results, stageMatchedCount: pubStats.size, ts: Date.now() };
   issuerResultsCache.set(issuerName, entry);
   return entry;
 }
@@ -2246,7 +2246,7 @@ function IssuerMatchView({
     setHasSearched(true);
 
     try {
-      const entry = await fetchAndCacheIssuerResults(issuerName, rows, campaignStage, abortRef.current.signal);
+      const entry = await fetchAndCacheIssuerResults(issuerName, rows, abortRef.current.signal);
       if (entry) {
         setResults(entry.results);
         setStageMatchedCount(entry.stageMatchedCount);
@@ -2281,18 +2281,18 @@ function IssuerMatchView({
     const histLines = Array.from(pubStats.entries())
       .map(([pub, s]) => `  ${pub}: ${s.sends} sends, ${s.spend > 0 ? Math.round((s.fundedDollars / s.spend) * 100) : 0}% ROAS`)
       .join('\n');
-    return `CURRENT CONTEXT:\nIssuer: ${issuerName || 'not selected'}\nCampaign Stage: ${campaignStage}${disambiguationNote}\n\nRECOMMENDED PUBLISHERS:\n${resultLines || '  (none yet — run Find Best Publishers first)'}\n\nHISTORICAL SENDS FOR ${issuerName || 'this issuer'}:\n${histLines || '  No direct history found'}`;
-  }, [results, rows, issuerName, campaignStage]);
+    return `CURRENT CONTEXT:\nIssuer: ${issuerName || 'not selected'}${disambiguationNote}\n\nRECOMMENDED PUBLISHERS:\n${resultLines || '  (none yet — run Find Best Publishers first)'}\n\nHISTORICAL SENDS FOR ${issuerName || 'this issuer'}:\n${histLines || '  No direct history found'}`;
+  }, [results, rows, issuerName]);
 
   const suggestedQuestions = useMemo(() => {
     const pub1 = results[0]?.publisher ?? 'Morning Brew';
     const pub2 = results[1]?.publisher ?? '1440 Media';
     return [
       `Why was ${pub1} recommended for ${issuerName || 'this issuer'}?`,
-      `How has ${pub2} performed in ${campaignStage} campaigns historically?`,
+      `How has ${pub2} performed historically for similar issuers?`,
       `Compare ${pub1} vs ${pub2} for ${issuerName || 'this issuer'}`,
     ];
-  }, [results, issuerName, campaignStage]);
+  }, [results, issuerName]);
 
   return (
     <div className="flex gap-4 items-start">
@@ -2301,7 +2301,7 @@ function IssuerMatchView({
         <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-5">
           <h3 className="text-sm font-semibold text-white mb-1">Find Best Publishers for an Issuer</h3>
           <p className="text-xs text-zinc-500 mb-4">
-            Select an issuer and campaign stage to get AI-ranked publisher recommendations. Scores are weighted by send volume confidence.
+            Select an issuer to get AI-ranked publisher recommendations based on 2024+ send history. Scores are weighted by send volume confidence.
           </p>
           <div className="flex gap-3 flex-wrap">
             <SearchableSelect
@@ -2340,8 +2340,8 @@ function IssuerMatchView({
           {error && <p className="text-xs text-red-400 mt-3">{error}</p>}
           {hasSearched && !loading && !error && results.length === 0 && (
             <div className="mt-4 rounded-xl border border-cyan-900/30 bg-zinc-900/60 px-5 py-6 text-center">
-              <p className="text-sm text-zinc-300">No <span className="text-white font-medium">{campaignStage}</span> matches found for <span className="text-white font-medium">{issuerName || 'this issuer'}</span></p>
-              <p className="text-xs text-zinc-500 mt-2 max-w-sm mx-auto">Try a different campaign stage, or this issuer may not have enough 2024+ send history to generate recommendations.</p>
+              <p className="text-sm text-zinc-300">No matches found for <span className="text-white font-medium">{issuerName || 'this issuer'}</span>.</p>
+              <p className="text-xs text-zinc-500 mt-2 max-w-sm mx-auto">Try a different issuer or there may not be enough send history to generate recommendations.</p>
             </div>
           )}
         </div>
@@ -2352,11 +2352,11 @@ function IssuerMatchView({
           <div className="space-y-2">
             <div className="flex items-center justify-between px-1 flex-wrap gap-1">
               <h4 className="text-xs text-zinc-500 font-medium">
-                Top publishers for <span className="text-zinc-300">{issuerName}</span> · {campaignStage}
+                Top publishers for <span className="text-zinc-300">{issuerName}</span>
               </h4>
               {stageMatchedCount !== null && (
                 <span className="text-[11px] text-zinc-600">
-                  {campaignStage} history only — {stageMatchedCount} publishers matched
+                  {stageMatchedCount} publishers with 2024+ history matched
                 </span>
               )}
             </div>
@@ -2951,17 +2951,6 @@ export default function DISTab({
     }).catch(e => { setError(e.message ?? 'Failed to load'); setLoading(false); });
   }, []);
 
-  // ── Pre-warm: fetch results for first issuer so first search is instant ───────
-  const prewarmAbortRef = useRef<AbortController | null>(null);
-  useEffect(() => {
-    if (!data || data.clients.length === 0) return;
-    const firstIssuer = data.clients[0];
-    if (issuerResultsCache.has(firstIssuer)) return; // already cached
-    prewarmAbortRef.current = new AbortController();
-    fetchAndCacheIssuerResults(firstIssuer, data.rows, 'Evergreen', prewarmAbortRef.current.signal)
-      .catch(() => {}); // silent — best-effort only
-    return () => { prewarmAbortRef.current?.abort(); };
-  }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Library insight — auto-generates on load, session-cached ─────────────────
   useEffect(() => {

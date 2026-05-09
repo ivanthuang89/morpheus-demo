@@ -1505,8 +1505,55 @@ function PublisherDetail({
       .sort((a, b) => b.avgRoas - a.avgRoas);
   }, [rows]);
 
-  const top5 = useMemo(() => [...rows].filter(r => r.fundedRoas > 0).sort((a, b) => b.fundedRoas - a.fundedRoas).slice(0, 5), [rows]);
   const liftFmt = fmtLift(bestUrgencyLift);
+
+  // ── Send-level table state ────────────────────────────────────────────────────
+  type SendSortKey = 'date' | 'client' | 'placement' | 'spend' | 'starts' | 'tofuDollars' | 'fundedDollars' | 'fundedRoas';
+  const [selectedPlacement, setSelectedPlacement] = useState('');
+  const [sendSortKey, setSendSortKey] = useState<SendSortKey>('date');
+  const [sendSortDir, setSendSortDir] = useState<'asc' | 'desc'>('desc');
+
+  const placements = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const r of rows) {
+      if (!r.placement) continue;
+      const norm = normalizePlacement(r.placement);
+      if (!seen.has(norm)) seen.set(norm, norm);
+    }
+    return Array.from(seen.values()).sort();
+  }, [rows]);
+
+  const filteredSendRows = useMemo(() =>
+    selectedPlacement ? rows.filter(r => normalizePlacement(r.placement) === selectedPlacement) : rows
+  , [rows, selectedPlacement]);
+
+  const kpi = useMemo(() => {
+    const spend = filteredSendRows.reduce((s, r) => s + r.spend, 0);
+    const fundedDollars = filteredSendRows.reduce((s, r) => s + r.fundedDollars, 0);
+    return {
+      sends: filteredSendRows.length,
+      spend,
+      starts: filteredSendRows.reduce((s, r) => s + r.starts, 0),
+      tofuDollars: filteredSendRows.reduce((s, r) => s + r.tofuDollars, 0),
+      fundedDollars,
+      roas: spend > 0 ? (fundedDollars / spend) * 100 : 0,
+    };
+  }, [filteredSendRows]);
+
+  const sortedSendRows = useMemo(() => {
+    return [...filteredSendRows].sort((a, b) => {
+      let av = 0, bv = 0;
+      if (sendSortKey === 'client')    return sendSortDir === 'asc' ? a.client.localeCompare(b.client) : b.client.localeCompare(a.client);
+      if (sendSortKey === 'placement') return sendSortDir === 'asc' ? (a.placement ?? '').localeCompare(b.placement ?? '') : (b.placement ?? '').localeCompare(a.placement ?? '');
+      if (sendSortKey === 'date')  { av = parseDisDate(a.date)?.getTime() ?? 0; bv = parseDisDate(b.date)?.getTime() ?? 0; }
+      else if (sendSortKey === 'spend')         { av = a.spend;         bv = b.spend; }
+      else if (sendSortKey === 'starts')        { av = a.starts;        bv = b.starts; }
+      else if (sendSortKey === 'tofuDollars')   { av = a.tofuDollars;   bv = b.tofuDollars; }
+      else if (sendSortKey === 'fundedDollars') { av = a.fundedDollars; bv = b.fundedDollars; }
+      else if (sendSortKey === 'fundedRoas')    { av = a.fundedRoas;    bv = b.fundedRoas; }
+      return sendSortDir === 'asc' ? av - bv : bv - av;
+    });
+  }, [filteredSendRows, sendSortKey, sendSortDir]);
 
   return (
     <div className="space-y-4">
@@ -1575,25 +1622,33 @@ function PublisherDetail({
         )}
       </div>
 
-      {/* 4 stat cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      {/* 6 KPI cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         <div className="bg-zinc-800/60 border border-zinc-700 rounded-xl px-4 py-3">
-          <p className="text-xs text-zinc-500">Total Sends</p>
-          <p className="text-xl font-semibold text-white mt-1">{fmtInt(agg.totalSends)}</p>
+          <p className="text-xs text-zinc-500">Sends</p>
+          <p className="text-xl font-semibold text-white mt-1">{fmtInt(kpi.sends)}</p>
         </div>
         <div className="bg-zinc-800/60 border border-zinc-700 rounded-xl px-4 py-3">
           <p className="text-xs text-zinc-500">Total Spend</p>
-          <p className="text-xl font-semibold text-white mt-1">{fmtCurrency(agg.totalSpend)}</p>
+          <p className="text-xl font-semibold text-white mt-1">{fmtCurrency(kpi.spend)}</p>
         </div>
         <div className="bg-zinc-800/60 border border-zinc-700 rounded-xl px-4 py-3">
-          <p className="text-xs text-zinc-500">Avg Funded ROAS</p>
-          <p className="text-xl font-semibold mt-1" style={{ color: agg.avgRoas >= 150 ? '#2ec99a' : agg.avgRoas >= 100 ? '#f59e0b' : '#ef4444' }}>
-            {fmtRoas(agg.avgRoas)}
+          <p className="text-xs text-zinc-500">Starts</p>
+          <p className="text-xl font-semibold text-white mt-1">{fmtInt(kpi.starts)}</p>
+        </div>
+        <div className="bg-zinc-800/60 border border-zinc-700 rounded-xl px-4 py-3">
+          <p className="text-xs text-zinc-500">TOFU $</p>
+          <p className="text-xl font-semibold text-white mt-1">{fmtCurrency(kpi.tofuDollars)}</p>
+        </div>
+        <div className="bg-zinc-800/60 border border-zinc-700 rounded-xl px-4 py-3">
+          <p className="text-xs text-zinc-500">Funded $</p>
+          <p className="text-xl font-semibold text-white mt-1">{fmtCurrency(kpi.fundedDollars)}</p>
+        </div>
+        <div className="bg-zinc-800/60 border border-zinc-700 rounded-xl px-4 py-3">
+          <p className="text-xs text-zinc-500">Funded ROAS</p>
+          <p className="text-xl font-semibold mt-1" style={{ color: kpi.roas >= 150 ? '#2ec99a' : kpi.roas >= 100 ? '#f59e0b' : '#ef4444' }}>
+            {fmtRoas(kpi.roas)}
           </p>
-        </div>
-        <div className="bg-zinc-800/60 border border-zinc-700 rounded-xl px-4 py-3">
-          <p className="text-xs text-zinc-500">Total Cap Raised</p>
-          <p className="text-xl font-semibold text-white mt-1">{fmtCurrency(agg.totalFundedDollars)}</p>
         </div>
       </div>
 
@@ -1677,38 +1732,72 @@ function PublisherDetail({
         </div>
       </div>
 
-      {/* Top 5 placements */}
-      {top5.length > 0 && (
-        <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
-          <div className="px-4 py-3 border-b border-zinc-800">
-            <h4 className="text-sm font-semibold text-white">Top 5 Placements by Funded ROAS</h4>
-          </div>
+      {/* Send-level table */}
+      <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
+        <div className="px-4 py-3 border-b border-zinc-800 flex items-center gap-3">
+          <h4 className="text-sm font-semibold text-white flex-1">All Sends</h4>
+          {placements.length > 1 && (
+            <select
+              value={selectedPlacement}
+              onChange={e => setSelectedPlacement(e.target.value)}
+              className="text-xs bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-zinc-200 focus:outline-none focus:border-cyan-500"
+            >
+              <option value="">All Placements</option>
+              {placements.map(p => (
+                <option key={p} value={p}>{p}</option>
+              ))}
+            </select>
+          )}
+        </div>
+        <div className="overflow-auto max-h-80">
           <table className="w-full text-xs">
-            <thead>
-              <tr className="border-b border-zinc-800">
-                <th className="px-3 py-2 text-left font-medium text-zinc-400">Date</th>
-                <th className="px-3 py-2 text-left font-medium text-zinc-400">Client</th>
-                <th className="px-3 py-2 text-left font-medium text-zinc-400">Placement</th>
-                <th className="px-3 py-2 text-right font-medium text-zinc-400">Spend</th>
-                <th className="px-3 py-2 text-right font-medium text-zinc-400">Funded $</th>
-                <th className="px-3 py-2 text-right font-medium text-zinc-400">ROAS</th>
+            <thead className="bg-zinc-900 sticky top-0 border-b border-zinc-800">
+              <tr>
+                {(
+                  [
+                    { key: 'date',         label: 'Date',        align: 'left'  },
+                    { key: 'client',       label: 'Issuer',      align: 'left'  },
+                    { key: 'placement',    label: 'Placement',   align: 'left'  },
+                    { key: 'spend',        label: 'Spend',       align: 'right' },
+                    { key: 'starts',       label: 'Starts',      align: 'right' },
+                    { key: 'tofuDollars',  label: 'TOFU $',      align: 'right' },
+                    { key: 'fundedDollars',label: 'Funded $',    align: 'right' },
+                    { key: 'fundedRoas',   label: 'Funded ROAS', align: 'right' },
+                  ] as { key: SendSortKey; label: string; align: string }[]
+                ).map(col => (
+                  <th
+                    key={col.key}
+                    className={`px-3 py-2 font-medium text-zinc-400 cursor-pointer select-none hover:text-zinc-200 ${col.align === 'right' ? 'text-right' : 'text-left'}`}
+                    onClick={() => {
+                      if (sendSortKey === col.key) setSendSortDir(d => d === 'asc' ? 'desc' : 'asc');
+                      else { setSendSortKey(col.key); setSendSortDir(col.key === 'date' ? 'desc' : 'desc'); }
+                    }}
+                  >
+                    {col.label}{sendSortKey === col.key ? (sendSortDir === 'asc' ? ' ↑' : ' ↓') : ''}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
-              {top5.map((r, i) => (
-                <tr key={i} className="border-b border-zinc-800/50">
+              {sortedSendRows.map((r, i) => (
+                <tr key={i} className="border-b border-zinc-800/50 hover:bg-zinc-800/30">
                   <td className="px-3 py-2 text-zinc-400 whitespace-nowrap">{r.date}</td>
                   <td className="px-3 py-2 text-zinc-300">{r.client}</td>
-                  <td className="px-3 py-2 text-zinc-400 max-w-[180px]"><span title={r.placement} className="truncate block">{r.placement}</span></td>
+                  <td className="px-3 py-2 text-zinc-400 max-w-[200px]"><span title={r.placement} className="truncate block">{r.placement}</span></td>
                   <td className="px-3 py-2 text-right text-zinc-400">{fmtCurrency(r.spend)}</td>
+                  <td className="px-3 py-2 text-right text-zinc-400">{fmtInt(r.starts)}</td>
+                  <td className="px-3 py-2 text-right text-zinc-400">{fmtCurrency(r.tofuDollars)}</td>
                   <td className="px-3 py-2 text-right text-zinc-300">{fmtCurrency(r.fundedDollars)}</td>
-                  <td className="px-3 py-2 text-right font-medium text-emerald-400">{fmtRoas(r.fundedRoas)}</td>
+                  <td className={`px-3 py-2 text-right font-medium ${roasColor(r.fundedRoas)}`}>{fmtRoas(r.fundedRoas)}</td>
                 </tr>
               ))}
+              {sortedSendRows.length === 0 && (
+                <tr><td colSpan={8} className="px-3 py-6 text-center text-zinc-600">No sends</td></tr>
+              )}
             </tbody>
           </table>
         </div>
-      )}
+      </div>
       {/* Performance Trends */}
       <PerformanceTrendChart rows={rows} />
 

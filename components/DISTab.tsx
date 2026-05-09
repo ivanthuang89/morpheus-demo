@@ -3124,10 +3124,35 @@ export default function DISTab({
     setPublisherInsightLoading(true);
     setPublisherInsight('');
     const context = buildPublisherContext(pubRows, selectedPublisher);
-    const clients = [...new Set(pubRows.map(r => r.client))].join(', ');
+
+    // Build date range label and determine tense
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    let dateRangeLabel = 'all time';
+    let usePastTense = false;
+    if (dateFilter === 'all') {
+      dateRangeLabel = 'all time';
+      usePastTense = false;
+    } else if (dateFilter === 'custom') {
+      const start = customStart ? parseDisDate(customStart) : null;
+      const end = customEnd ? parseDisDate(customEnd) : null;
+      const startLabel = customStart || '?';
+      const endLabel = customEnd || '?';
+      dateRangeLabel = `from ${startLabel} to ${endLabel}`;
+      usePastTense = !!(end && end < today);
+    } else {
+      const year = parseInt(dateFilter);
+      dateRangeLabel = `in ${dateFilter}`;
+      usePastTense = year < today.getFullYear();
+    }
+
+    const tenseInstruction = usePastTense
+      ? 'Use past tense throughout — this date range is in the past.'
+      : 'Use present tense throughout — this date range includes current or future data.';
+
     streamAnalyze(
       `You are analyzing historical newsletter partnership data.\n\n${context}`,
-      `You are analyzing historical newsletter partnership data for ${selectedPublisher}. Based on ${pubRows.length} sends across ${clients} from 2021–2024, provide 3 sharp insights a partnerships manager needs to know before pitching this publisher to a new issuer. Be specific with numbers. No markdown. No preamble. No bullet points — write in short punchy sentences separated by a line break.`,
+      `You are a sharp analyst briefing a colleague on ${selectedPublisher}'s performance ${dateRangeLabel}. Based on ${pubRows.length} sends in this period, write 2–3 insights a partnerships manager needs before their next pitch. ${tenseInstruction} Open by referencing the date range explicitly (e.g. "In 2026, ${selectedPublisher} delivered..." or "From [start] to [end], ${selectedPublisher}..."). Lead with the most important insight, not a summary of totals. Every claim must include a specific number. Use bullets only where you are listing multiple data points side by side — do not bullet every sentence. Maximum 150 words total. No markdown bold or asterisks. No filler phrases like "at scale", "when timed right", or "proven converter". Only reference data within the selected date range.`,
       publisherAbortRef.current.signal,
       txt => setPublisherInsight(txt),
     ).then(() => setPublisherInsightLoading(false)).catch(() => setPublisherInsightLoading(false));

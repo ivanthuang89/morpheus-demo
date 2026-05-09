@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import type { DisRow } from '@/lib/dis';
+import type { KeyDate } from '@/lib/sheets';
 import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
 import { Line } from 'react-chartjs-2';
 import {
@@ -2206,9 +2207,10 @@ function DISChatPanel({
 // ── Issuer Match view ─────────────────────────────────────────────────────────
 
 function IssuerMatchView({
-  rows, clients, onViewPublisher, initialState, ageMatchData, onIssuerStateChange,
+  rows, clients, keyDates, onViewPublisher, initialState, ageMatchData, onIssuerStateChange,
 }: {
   rows: DisRow[]; clients: string[];
+  keyDates: KeyDate[];
   onViewPublisher: (pub: string, state: SavedIssuerState) => void;
   initialState?: SavedIssuerState;
   ageMatchData: AgeMatchData | null;
@@ -2311,8 +2313,18 @@ function IssuerMatchView({
     const histLines = Array.from(pubStats.entries())
       .map(([pub, s]) => `  ${pub}: ${s.sends} sends, ${s.spend > 0 ? Math.round((s.fundedDollars / s.spend) * 100) : 0}% ROAS`)
       .join('\n');
-    return `CURRENT CONTEXT:\nIssuer: ${issuerName || 'not selected'}${disambiguationNote}\n\nRECOMMENDED PUBLISHERS:\n${resultLines || '  (none yet — run Find Best Publishers first)'}\n\nHISTORICAL SENDS FOR ${issuerName || 'this issuer'}:\n${histLines || '  No direct history found'}`;
-  }, [results, rows, issuerName]);
+    let keyDatesSection = '';
+    if (issuerName) {
+      const nameLower = issuerName.toLowerCase();
+      const matched = keyDates.filter(k => k.customer.toLowerCase().includes(nameLower));
+      console.log(`[keyDates] matched ${matched.length} dates for issuer ${issuerName}`);
+      if (matched.length > 0) {
+        const lines = matched.map(k => `- ${k.eventType} on ${k.eventDate}${k.details ? ': ' + k.details : ''}`).join('\n');
+        keyDatesSection = `\n\nUPCOMING KEY DATES FOR ${issuerName.toUpperCase()}:\n${lines}\nUse this to inform your recommendations. Launch = prioritize broad reach publishers. Perk window closing = prioritize urgency-heavy placements and publishers with strong perk conversion history. Close = prioritize late-funnel publishers, avoid expensive top-of-funnel. Price Change = highest urgency, surface best-performing publishers immediately.`;
+      }
+    }
+    return `CURRENT CONTEXT:\nIssuer: ${issuerName || 'not selected'}${disambiguationNote}\n\nRECOMMENDED PUBLISHERS:\n${resultLines || '  (none yet — run Find Best Publishers first)'}\n\nHISTORICAL SENDS FOR ${issuerName || 'this issuer'}:\n${histLines || '  No direct history found'}${keyDatesSection}`;
+  }, [results, rows, issuerName, keyDates]);
 
   const suggestedQuestions = useMemo(() => {
     const pub1 = results[0]?.publisher ?? 'Morning Brew';
@@ -2794,11 +2806,12 @@ function PublisherMatchView({
 // ── Matchmaker (combines Issuer Match + Publisher Match) ──────────────────────
 
 function MatchmakerView({
-  rows, clients, publishers, onViewPublisher, initialState, ageMatchData, onIssuerStateChange, onPublisherChange, initialDisPublisher,
+  rows, clients, publishers, keyDates, onViewPublisher, initialState, ageMatchData, onIssuerStateChange, onPublisherChange, initialDisPublisher,
 }: {
   rows: DisRow[];
   clients: string[];
   publishers: string[];
+  keyDates: KeyDate[];
   onViewPublisher: (pub: string, state: SavedIssuerState) => void;
   initialState?: SavedIssuerState;
   ageMatchData: AgeMatchData | null;
@@ -2856,6 +2869,7 @@ function MatchmakerView({
         <IssuerMatchView
           rows={rows}
           clients={clients}
+          keyDates={keyDates}
           onViewPublisher={onViewPublisher}
           initialState={initialState}
           ageMatchData={ageMatchData}
@@ -2883,7 +2897,7 @@ export default function DISTab({
   onDeepStateChange?: DeepStateCallback;
   initialDeepParams?: Record<string, string>;
 }) {
-  const [data, setData] = useState<{ rows: DisRow[]; publishers: string[]; clients: string[] } | null>(null);
+  const [data, setData] = useState<{ rows: DisRow[]; publishers: string[]; clients: string[]; keyDates: KeyDate[] } | null>(null);
   const [ageMatchData, setAgeMatchData] = useState<AgeMatchData | null>(null);
   const [caStats, setCaStats] = useState<{ placements: number; publishers: number; issuers: number; yearRange: string } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -3207,6 +3221,7 @@ export default function DISTab({
           rows={data?.rows ?? []}
           clients={data?.clients ?? []}
           publishers={data?.publishers ?? []}
+          keyDates={data?.keyDates ?? []}
           onViewPublisher={handleViewPublisher}
           initialState={savedIssuerState ?? undefined}
           ageMatchData={ageMatchData}

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { fetchDISRows } from '@/lib/dis';
+import { fetchKeyDates } from '@/lib/sheets';
 
 // Strip deal-type suffix from portal names so multiple portals for the
 // same issuer (e.g. "Miso Robotics - Reg A", "Miso Robotics - Reg CF")
@@ -13,10 +14,10 @@ export function stripDealType(name: string): string {
 
 export async function GET() {
   try {
-    const rows = await fetchDISRows();
+    const [rows, keyDates] = await Promise.all([fetchDISRows(), fetchKeyDates()]);
     const publishers = [...new Set(rows.map(r => r.publisher).filter(Boolean))].sort();
     const clients = [...new Set(rows.map(r => r.client).filter(Boolean).map(stripDealType))].sort();
-    return NextResponse.json({ rows, publishers, clients });
+    return NextResponse.json({ rows, publishers, clients, keyDates });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Failed to fetch DIS data' },

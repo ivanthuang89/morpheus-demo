@@ -2974,55 +2974,7 @@ export default function DISTab({
   }, []);
 
 
-  // ── Library insight — auto-generates on load, session-cached ─────────────────
-  useEffect(() => {
-    if (!data || data.rows.length === 0) return;
-    const SESSION_KEY = 'dis_library_insight_v1';
-    const cached = sessionStorage.getItem(SESSION_KEY);
-    if (cached) { setLibraryInsight(cached); return; }
 
-    if (libraryAbortRef.current) libraryAbortRef.current.abort();
-    libraryAbortRef.current = new AbortController();
-    setLibraryInsightLoading(true);
-
-    const context = buildMatchContext(data.rows);
-    streamAnalyze(
-      `You are analyzing a historical newsletter partnership database covering ${data.rows.length} sends across 66 clients from 2021–2024. Focus on patterns useful to a partnerships team pitching publishers to issuers.\n\n${context}`,
-      'State the single most important, specific insight from this publisher dataset that a partnerships manager needs to know before their next pitch. Include at least one specific publisher name and a number. One sentence only.',
-      libraryAbortRef.current.signal,
-      txt => setLibraryInsight(txt),
-    ).then(acc => {
-      if (acc) sessionStorage.setItem(SESSION_KEY, acc);
-      setLibraryInsightLoading(false);
-    }).catch(() => setLibraryInsightLoading(false));
-
-    return () => { libraryAbortRef.current?.abort(); };
-  }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // ── Publisher insight — triggers when publisher selected ─────────────────────
-  useEffect(() => {
-    if (!selectedPublisher || !data) { setPublisherInsight(''); return; }
-
-    const pubRows = dateFilteredRows.filter(r => r.publisher === selectedPublisher);
-    if (pubRows.length === 0) return;
-
-    if (publisherAbortRef.current) publisherAbortRef.current.abort();
-    publisherAbortRef.current = new AbortController();
-    setPublisherInsightLoading(true);
-    setPublisherInsight('');
-
-    const context = buildPublisherContext(pubRows, selectedPublisher);
-    const clients = [...new Set(pubRows.map(r => r.client))].join(', ');
-
-    streamAnalyze(
-      `You are analyzing historical newsletter partnership data.\n\n${context}`,
-      `You are analyzing historical newsletter partnership data for ${selectedPublisher}. Based on ${pubRows.length} sends across ${clients} from 2021–2024, provide 3 sharp insights a partnerships manager needs to know before pitching this publisher to a new issuer. Focus on: which issuer types this publisher works best for, performance differences across campaign stages (Evergreen vs Final Month/Final Week/Final Day), and any meaningful patterns in ROAS by placement type or day of week. Be specific with numbers. No markdown. No preamble. No bullet points — write in short punchy sentences separated by a line break.`,
-      publisherAbortRef.current.signal,
-      txt => setPublisherInsight(txt),
-    ).then(() => setPublisherInsightLoading(false)).catch(() => setPublisherInsightLoading(false));
-
-    return () => { publisherAbortRef.current?.abort(); };
-  }, [selectedPublisher, selectedClient, dateFilter, customStart, customEnd]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Computed ─────────────────────────────────────────────────────────────────
   const clientFilteredRows = useMemo(() => {

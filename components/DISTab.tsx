@@ -3158,6 +3158,14 @@ export default function DISTab({
     ).then(() => setPublisherInsightLoading(false)).catch(() => setPublisherInsightLoading(false));
   };
 
+  // Auto-refresh publisher insight when date range or publisher changes (skip initial mount)
+  const insightAutoTriggerMounted = useRef(false);
+  useEffect(() => {
+    if (!insightAutoTriggerMounted.current) { insightAutoTriggerMounted.current = true; return; }
+    if (!selectedPublisher || !data) return;
+    handleRefreshPublisherInsight();
+  }, [selectedPublisher, dateFilter, customStart, customEnd]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const handleRefreshLibraryInsight = () => {
     if (!data) return;
     sessionStorage.removeItem('dis_library_insight_v1');

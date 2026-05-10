@@ -584,7 +584,6 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams }: {
   const [repoCustomStart, setRepoCustomStart] = useState('');
   const [repoCustomEnd, setRepoCustomEnd] = useState('');
   const [repoSortOrder, setRepoSortOrder] = useState<'newest' | 'oldest' | 'roas_desc' | 'roas_asc'>('newest');
-  const [pdfModalUrl, setPdfModalUrl] = useState<string | null>(null);
 
   // Refs for URL restore (immutable after mount — store target values from URL)
   const refPlacement = useRef('');
@@ -877,15 +876,18 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams }: {
                           <div className="mt-1.5">
                             <p className="text-xs text-zinc-400 leading-relaxed"><RepoHighlight text={isExp ? text : truncated} query={keyword} /></p>
                             {isExp && row.pdfUrl && (
-                              <button
-                                onClick={e => { e.stopPropagation(); setPdfModalUrl(row.pdfUrl); }}
+                              <a
+                                href={row.pdfUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={e => e.stopPropagation()}
                                 className="inline-flex items-center gap-1 mt-2"
-                                style={{ fontSize: 11, fontWeight: 700, color: 'white', background: '#00897B', borderRadius: 4, padding: '4px 8px', border: 'none', cursor: 'pointer', transition: 'background 150ms' }}
+                                style={{ fontSize: 11, fontWeight: 700, color: 'white', background: '#00897B', borderRadius: 4, padding: '4px 8px', textDecoration: 'none', transition: 'background 150ms' }}
                                 onMouseEnter={e => (e.currentTarget.style.background = '#00695C')}
                                 onMouseLeave={e => (e.currentTarget.style.background = '#00897B')}
                               >
                                 ↗ View PDF
-                              </button>
+                              </a>
                             )}
                           </div>
                         )}
@@ -918,50 +920,6 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams }: {
         )}
       </div>
 
-      {/* PDF modal */}
-      {pdfModalUrl && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70"
-          onClick={() => setPdfModalUrl(null)}
-          onKeyDown={e => e.key === 'Escape' && setPdfModalUrl(null)}
-          tabIndex={-1}
-        >
-          <div
-            className="relative bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden shadow-2xl flex flex-col"
-            style={{ width: 'min(92vw, 1000px)', height: '90vh' }}
-            onClick={e => e.stopPropagation()}
-          >
-            {/* Modal header */}
-            <div className="flex items-center justify-between px-4 py-2.5 border-b border-zinc-800 shrink-0">
-              <span className="text-xs text-zinc-500">PDF Preview</span>
-              <div className="flex items-center gap-3">
-                <a
-                  href={pdfModalUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-xs text-zinc-400 hover:text-cyan-400 transition-colors"
-                >
-                  Open in new tab ↗
-                </a>
-                <button
-                  onClick={() => setPdfModalUrl(null)}
-                  className="text-zinc-400 hover:text-white transition-colors text-lg leading-none"
-                  aria-label="Close"
-                >
-                  ✕
-                </button>
-              </div>
-            </div>
-            {/* iframe */}
-            <iframe
-              src={pdfModalUrl}
-              className="flex-1 w-full border-0"
-              title="PDF Preview"
-              onError={() => setPdfModalUrl(null)}
-            />
-          </div>
-        </div>
-      )}
     </div>
   );
 }

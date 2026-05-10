@@ -573,7 +573,7 @@ export default function Home() {
                         else setActiveTab(tab.id);
                       }}
                       onMouseDown={e => e.preventDefault()}
-                      title={disabled ? 'Select an account to view' : undefined}
+                      title={disabled ? 'Select an account to continue' : undefined}
                       className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
                         disabled ? 'opacity-40 cursor-not-allowed' : ''
                       } ${

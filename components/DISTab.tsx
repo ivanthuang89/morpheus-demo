@@ -865,6 +865,7 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams }: {
                         <p className="text-[11px] text-zinc-500 mb-0.5">
                           <span className="text-zinc-300 font-medium">{row.publisher}</span>
                           {row.issuer && <><span className="mx-1.5 text-zinc-700">·</span><span>{row.issuer}</span></>}
+                          {row.placement && <><span className="mx-1.5 text-zinc-700">·</span><span>{row.placement}</span></>}
                           {row.date && <><span className="mx-1.5 text-zinc-700">·</span><span>{row.date}</span></>}
                         </p>
                         {/* Headline */}

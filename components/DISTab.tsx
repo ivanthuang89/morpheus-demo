@@ -584,6 +584,7 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams }: {
   const [repoCustomStart, setRepoCustomStart] = useState('');
   const [repoCustomEnd, setRepoCustomEnd] = useState('');
   const [repoSortOrder, setRepoSortOrder] = useState<'newest' | 'oldest' | 'roas_desc' | 'roas_asc'>('newest');
+  const [pdfModalUrl, setPdfModalUrl] = useState<string | null>(null);
 
   // Refs for URL restore (immutable after mount — store target values from URL)
   const refPlacement = useRef('');
@@ -876,18 +877,15 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams }: {
                           <div className="mt-1.5">
                             <p className="text-xs text-zinc-400 leading-relaxed"><RepoHighlight text={isExp ? text : truncated} query={keyword} /></p>
                             {isExp && row.pdfUrl && (
-                              <a
-                                href={row.pdfUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                onClick={e => e.stopPropagation()}
+                              <button
+                                onClick={e => { e.stopPropagation(); setPdfModalUrl(row.pdfUrl); }}
                                 className="inline-flex items-center gap-1 mt-2"
-                                style={{ fontSize: 11, fontWeight: 700, color: 'white', background: '#00897B', borderRadius: 4, padding: '4px 8px', textDecoration: 'none', transition: 'background 150ms' }}
+                                style={{ fontSize: 11, fontWeight: 700, color: 'white', background: '#00897B', borderRadius: 4, padding: '4px 8px', border: 'none', cursor: 'pointer', transition: 'background 150ms' }}
                                 onMouseEnter={e => (e.currentTarget.style.background = '#00695C')}
                                 onMouseLeave={e => (e.currentTarget.style.background = '#00897B')}
                               >
                                 ↗ View PDF
-                              </a>
+                              </button>
                             )}
                           </div>
                         )}
@@ -919,6 +917,51 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams }: {
           </>
         )}
       </div>
+
+      {/* PDF modal */}
+      {pdfModalUrl && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70"
+          onClick={() => setPdfModalUrl(null)}
+          onKeyDown={e => e.key === 'Escape' && setPdfModalUrl(null)}
+          tabIndex={-1}
+        >
+          <div
+            className="relative bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden shadow-2xl flex flex-col"
+            style={{ width: 'min(92vw, 1000px)', height: '90vh' }}
+            onClick={e => e.stopPropagation()}
+          >
+            {/* Modal header */}
+            <div className="flex items-center justify-between px-4 py-2.5 border-b border-zinc-800 shrink-0">
+              <span className="text-xs text-zinc-500">PDF Preview</span>
+              <div className="flex items-center gap-3">
+                <a
+                  href={pdfModalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-xs text-zinc-400 hover:text-cyan-400 transition-colors"
+                >
+                  Open in new tab ↗
+                </a>
+                <button
+                  onClick={() => setPdfModalUrl(null)}
+                  className="text-zinc-400 hover:text-white transition-colors text-lg leading-none"
+                  aria-label="Close"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+            {/* iframe */}
+            <iframe
+              src={pdfModalUrl}
+              className="flex-1 w-full border-0"
+              title="PDF Preview"
+              onError={() => setPdfModalUrl(null)}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1477,9 +1520,9 @@ function PerformanceTrendChart({ rows }: { rows: DisRow[] }) {
 }
 
 function PublisherDetail({
-  rows, publisher, insight, insightLoading, onRefreshInsight, onClose, onBackToIssuerMatch, ageMatchData,
+  rows, publisher, dateRangeLabel, insight, insightLoading, onRefreshInsight, onClose, onBackToIssuerMatch, ageMatchData,
 }: {
-  rows: DisRow[]; publisher: string;
+  rows: DisRow[]; publisher: string; dateRangeLabel: string;
   insight: string; insightLoading: boolean; onRefreshInsight: () => void;
   onClose: () => void;
   onBackToIssuerMatch?: () => void;
@@ -1554,6 +1597,33 @@ function PublisherDetail({
       return sendSortDir === 'asc' ? av - bv : bv - av;
     });
   }, [filteredSendRows, sendSortKey, sendSortDir]);
+
+  const handleExportCsv = () => {
+    const header = ['Date', 'Publisher', 'Issuer', 'Placement', 'Spend', 'Funded $', 'Funded ROAS'];
+    const escapeCell = (v: string) => v.includes(',') || v.includes('"') || v.includes('\n') ? `"${v.replace(/"/g, '""')}"` : v;
+    const rows2 = sortedSendRows.map(r => {
+      const d = parseDisDate(r.date);
+      const dateStr = d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : r.date;
+      return [
+        dateStr,
+        publisher,
+        r.client,
+        r.placement ?? '',
+        String(r.spend),
+        String(r.fundedDollars),
+        r.spend > 0 ? String(Math.round((r.fundedDollars / r.spend) * 10000) / 10000) : '0',
+      ].map(escapeCell).join(',');
+    });
+    const csv = [header.join(','), ...rows2].join('\n');
+    const slug = publisher.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+    const rangeSlug = dateRangeLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+    const filename = `newsletter-library-${slug}-${rangeSlug}.csv`;
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename; a.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <div className="space-y-4">
@@ -1748,6 +1818,13 @@ function PublisherDetail({
               ))}
             </select>
           )}
+          <button
+            onClick={handleExportCsv}
+            disabled={sortedSendRows.length === 0}
+            className="text-xs text-zinc-400 border border-zinc-700 hover:border-zinc-500 hover:text-zinc-200 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg px-2.5 py-1.5 transition-colors"
+          >
+            Export CSV
+          </button>
         </div>
         <div className="overflow-auto max-h-80">
           <table className="w-full text-xs">
@@ -3341,6 +3418,7 @@ export default function DISTab({
               <PublisherDetail
                 rows={detailRows}
                 publisher={selectedPublisher}
+                dateRangeLabel={dateFilter === 'all' ? 'all-time' : dateFilter === 'custom' ? `${customStart || 'start'}-to-${customEnd || 'end'}` : dateFilter}
                 insight={publisherInsight}
                 insightLoading={publisherInsightLoading}
                 onRefreshInsight={handleRefreshPublisherInsight}

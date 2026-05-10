@@ -1142,7 +1142,7 @@ function filterRowsByQuery(
   return scored.slice(0, 150).map(s => s.row);
 }
 
-function AgentsChatView({ rows }: { rows: DisRow[] }) {
+function AgentsChatView({ rows, externalQuery }: { rows: DisRow[]; externalQuery?: string }) {
   const [messages, setMessages] = useState<DISChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
@@ -1163,6 +1163,13 @@ function AgentsChatView({ rows }: { rows: DisRow[] }) {
     if (!hasMountedRef.current) { hasMountedRef.current = true; return; }
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, streaming]);
+
+  // Pre-fill input when navigated here via "Ask morpheus"
+  useEffect(() => {
+    if (!externalQuery) return;
+    setInput(externalQuery);
+    setTimeout(() => inputRef.current?.focus(), 50);
+  }, [externalQuery]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => () => { abortRef.current?.abort(); followUpAbortRef.current?.abort(); }, []);
 
@@ -1520,10 +1527,10 @@ function PerformanceTrendChart({ rows }: { rows: DisRow[] }) {
 }
 
 function PublisherDetail({
-  rows, publisher, dateRangeLabel, insight, insightLoading, onRefreshInsight, onClose, onBackToIssuerMatch, ageMatchData,
+  rows, publisher, dateRangeLabel, onAskMorpheus, onClose, onBackToIssuerMatch, ageMatchData,
 }: {
   rows: DisRow[]; publisher: string; dateRangeLabel: string;
-  insight: string; insightLoading: boolean; onRefreshInsight: () => void;
+  onAskMorpheus: (query: string) => void;
   onClose: () => void;
   onBackToIssuerMatch?: () => void;
   ageMatchData: AgeMatchData | null;
@@ -1551,7 +1558,7 @@ function PublisherDetail({
   const liftFmt = fmtLift(bestUrgencyLift);
 
   // ── Send-level table state ────────────────────────────────────────────────────
-  type SendSortKey = 'date' | 'client' | 'placement' | 'spend' | 'starts' | 'tofuDollars' | 'fundedDollars' | 'fundedRoas';
+  type SendSortKey = 'date' | 'client' | 'placement' | 'spend' | 'fundedDollars' | 'fundedRoas';
   const [selectedPlacement, setSelectedPlacement] = useState('');
   const [sendSortKey, setSendSortKey] = useState<SendSortKey>('date');
   const [sendSortDir, setSendSortDir] = useState<'asc' | 'desc'>('desc');
@@ -1576,8 +1583,6 @@ function PublisherDetail({
     return {
       sends: filteredSendRows.length,
       spend,
-      starts: filteredSendRows.reduce((s, r) => s + r.starts, 0),
-      tofuDollars: filteredSendRows.reduce((s, r) => s + r.tofuDollars, 0),
       fundedDollars,
       roas: spend > 0 ? (fundedDollars / spend) * 100 : 0,
     };
@@ -1590,8 +1595,6 @@ function PublisherDetail({
       if (sendSortKey === 'placement') return sendSortDir === 'asc' ? (a.placement ?? '').localeCompare(b.placement ?? '') : (b.placement ?? '').localeCompare(a.placement ?? '');
       if (sendSortKey === 'date')  { av = parseDisDate(a.date)?.getTime() ?? 0; bv = parseDisDate(b.date)?.getTime() ?? 0; }
       else if (sendSortKey === 'spend')         { av = a.spend;         bv = b.spend; }
-      else if (sendSortKey === 'starts')        { av = a.starts;        bv = b.starts; }
-      else if (sendSortKey === 'tofuDollars')   { av = a.tofuDollars;   bv = b.tofuDollars; }
       else if (sendSortKey === 'fundedDollars') { av = a.fundedDollars; bv = b.fundedDollars; }
       else if (sendSortKey === 'fundedRoas')    { av = a.fundedRoas;    bv = b.fundedRoas; }
       return sendSortDir === 'asc' ? av - bv : bv - av;
@@ -1652,48 +1655,21 @@ function PublisherDetail({
         </div>
       </div>
 
-      {/* AI Insight card */}
-      <div className="bg-zinc-800/60 border border-cyan-800/50 rounded-xl p-4">
-        <div className="flex items-center justify-between mb-2">
-          <span className="text-xs font-semibold text-cyan-400 flex items-center gap-1.5">
-            <span className="w-1.5 h-1.5 bg-cyan-400 rounded-full"></span>
-            Insights
-          </span>
-          <button
-            onClick={onRefreshInsight}
-            disabled={insightLoading}
-            className="text-[11px] text-zinc-500 hover:text-zinc-300 transition-colors disabled:opacity-40"
-          >
-            {insightLoading ? (
-              <svg className="animate-spin w-3 h-3" fill="none" viewBox="0 0 24 24">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-              </svg>
-            ) : '↻ Refresh'}
-          </button>
-        </div>
-        {insightLoading && !insight && (
-          <div className="flex items-center gap-2">
-            <div className="flex gap-1">
-              <span className="w-1.5 h-1.5 bg-cyan-400 rounded-full animate-bounce [animation-delay:0ms]" />
-              <span className="w-1.5 h-1.5 bg-cyan-400 rounded-full animate-bounce [animation-delay:150ms]" />
-              <span className="w-1.5 h-1.5 bg-cyan-400 rounded-full animate-bounce [animation-delay:300ms]" />
-            </div>
-            <span className="text-xs text-zinc-500">Analyzing…</span>
-          </div>
-        )}
-        {insight ? (
-          <p className="text-sm text-zinc-200 leading-relaxed">
-            {insight}
-            {insightLoading && <span className="inline-block w-1 h-3.5 bg-cyan-400 ml-0.5 animate-pulse rounded-sm align-text-bottom" />}
-          </p>
-        ) : !insightLoading && (
-          <p className="text-xs text-zinc-600">Click refresh to generate insights.</p>
-        )}
+      {/* Ask morpheus button */}
+      <div className="flex">
+        <button
+          onClick={() => {
+            const rangeLabel = dateRangeLabel === 'all-time' ? 'all time' : dateRangeLabel;
+            onAskMorpheus(`How is ${publisher} performing in ${rangeLabel}? Which placements are working, which issuers convert best, and who should we pitch next?`);
+          }}
+          className="text-sm border border-cyan-700 text-cyan-400 hover:bg-cyan-900/30 transition-colors rounded-lg px-4 py-2"
+        >
+          Ask morpheus about {publisher}
+        </button>
       </div>
 
-      {/* 6 KPI cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+      {/* 4 KPI cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="bg-zinc-800/60 border border-zinc-700 rounded-xl px-4 py-3">
           <p className="text-xs text-zinc-500">Sends</p>
           <p className="text-xl font-semibold text-white mt-1">{fmtInt(kpi.sends)}</p>
@@ -1701,14 +1677,6 @@ function PublisherDetail({
         <div className="bg-zinc-800/60 border border-zinc-700 rounded-xl px-4 py-3">
           <p className="text-xs text-zinc-500">Total Spend</p>
           <p className="text-xl font-semibold text-white mt-1">{fmtCurrency(kpi.spend)}</p>
-        </div>
-        <div className="bg-zinc-800/60 border border-zinc-700 rounded-xl px-4 py-3">
-          <p className="text-xs text-zinc-500">Starts</p>
-          <p className="text-xl font-semibold text-white mt-1">{fmtInt(kpi.starts)}</p>
-        </div>
-        <div className="bg-zinc-800/60 border border-zinc-700 rounded-xl px-4 py-3">
-          <p className="text-xs text-zinc-500">TOFU $</p>
-          <p className="text-xl font-semibold text-white mt-1">{fmtCurrency(kpi.tofuDollars)}</p>
         </div>
         <div className="bg-zinc-800/60 border border-zinc-700 rounded-xl px-4 py-3">
           <p className="text-xs text-zinc-500">Funded $</p>
@@ -1836,8 +1804,6 @@ function PublisherDetail({
                     { key: 'client',       label: 'Issuer',      align: 'left'  },
                     { key: 'placement',    label: 'Placement',   align: 'left'  },
                     { key: 'spend',        label: 'Spend',       align: 'right' },
-                    { key: 'starts',       label: 'Starts',      align: 'right' },
-                    { key: 'tofuDollars',  label: 'TOFU $',      align: 'right' },
                     { key: 'fundedDollars',label: 'Funded $',    align: 'right' },
                     { key: 'fundedRoas',   label: 'Funded ROAS', align: 'right' },
                   ] as { key: SendSortKey; label: string; align: string }[]
@@ -1862,14 +1828,12 @@ function PublisherDetail({
                   <td className="px-3 py-2 text-zinc-300">{r.client}</td>
                   <td className="px-3 py-2 text-zinc-400 max-w-[200px]"><span title={r.placement} className="truncate block">{r.placement}</span></td>
                   <td className="px-3 py-2 text-right text-zinc-400">{fmtCurrency(r.spend)}</td>
-                  <td className="px-3 py-2 text-right text-zinc-400">{fmtInt(r.starts)}</td>
-                  <td className="px-3 py-2 text-right text-zinc-400">{fmtCurrency(r.tofuDollars)}</td>
                   <td className="px-3 py-2 text-right text-zinc-300">{fmtCurrency(r.fundedDollars)}</td>
                   <td className={`px-3 py-2 text-right font-medium ${roasColor(r.fundedRoas)}`}>{fmtRoas(r.fundedRoas)}</td>
                 </tr>
               ))}
               {sortedSendRows.length === 0 && (
-                <tr><td colSpan={8} className="px-3 py-6 text-center text-zinc-600">No sends</td></tr>
+                <tr><td colSpan={6} className="px-3 py-6 text-center text-zinc-600">No sends</td></tr>
               )}
             </tbody>
           </table>
@@ -2977,15 +2941,8 @@ export default function DISTab({
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
 
-  // Library-level AI insight
-  const [libraryInsight, setLibraryInsight] = useState('');
-  const [libraryInsightLoading, setLibraryInsightLoading] = useState(false);
-  const libraryAbortRef = useRef<AbortController | null>(null);
-
-  // Publisher detail AI insight
-  const [publisherInsight, setPublisherInsight] = useState('');
-  const [publisherInsightLoading, setPublisherInsightLoading] = useState(false);
-  const publisherAbortRef = useRef<AbortController | null>(null);
+  // Agent prefill (set by "Ask morpheus" button)
+  const [agentPrefill, setAgentPrefill] = useState('');
 
   // ── Deep-link: open publisher detail when navigated from Partnerships ────────
   useEffect(() => {
@@ -3192,76 +3149,6 @@ export default function DISTab({
     setSelectedPublisher(pub);
   };
 
-  const handleRefreshPublisherInsight = () => {
-    if (!selectedPublisher || !data) return;
-    const pubRows = dateFilteredRows.filter(r => r.publisher === selectedPublisher);
-    if (pubRows.length === 0) return;
-    if (publisherAbortRef.current) publisherAbortRef.current.abort();
-    publisherAbortRef.current = new AbortController();
-    setPublisherInsightLoading(true);
-    setPublisherInsight('');
-    const context = buildPublisherContext(pubRows, selectedPublisher);
-
-    // Build date range label and determine tense
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    let dateRangeLabel = 'all time';
-    let usePastTense = false;
-    if (dateFilter === 'all') {
-      dateRangeLabel = 'all time';
-      usePastTense = false;
-    } else if (dateFilter === 'custom') {
-      const start = customStart ? parseDisDate(customStart) : null;
-      const end = customEnd ? parseDisDate(customEnd) : null;
-      const startLabel = customStart || '?';
-      const endLabel = customEnd || '?';
-      dateRangeLabel = `from ${startLabel} to ${endLabel}`;
-      usePastTense = !!(end && end < today);
-    } else {
-      const year = parseInt(dateFilter);
-      dateRangeLabel = `in ${dateFilter}`;
-      usePastTense = year < today.getFullYear();
-    }
-
-    const tenseInstruction = usePastTense
-      ? 'Use past tense throughout — this date range is in the past.'
-      : 'Use present tense throughout — this date range includes current or future data.';
-
-    streamAnalyze(
-      `You are analyzing historical newsletter partnership data.\n\n${context}`,
-      `You are a sharp analyst briefing a colleague on ${selectedPublisher}'s performance ${dateRangeLabel}. Based on ${pubRows.length} sends in this period, write 2–3 insights a partnerships manager needs before their next pitch. ${tenseInstruction} Open by referencing the date range explicitly (e.g. "In 2026, ${selectedPublisher} delivered..." or "From [start] to [end], ${selectedPublisher}..."). Lead with the most important insight, not a summary of totals. Every claim must include a specific number. Use bullets only where you are listing multiple data points side by side — do not bullet every sentence. Maximum 150 words total. No markdown bold or asterisks. No filler phrases like "at scale", "when timed right", or "proven converter". Only reference data within the selected date range.`,
-      publisherAbortRef.current.signal,
-      txt => setPublisherInsight(txt),
-    ).then(() => setPublisherInsightLoading(false)).catch(() => setPublisherInsightLoading(false));
-  };
-
-  // Auto-refresh publisher insight when date range or publisher changes (skip initial mount)
-  const insightAutoTriggerMounted = useRef(false);
-  useEffect(() => {
-    if (!insightAutoTriggerMounted.current) { insightAutoTriggerMounted.current = true; return; }
-    if (!selectedPublisher || !data) return;
-    handleRefreshPublisherInsight();
-  }, [selectedPublisher, dateFilter, customStart, customEnd]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const handleRefreshLibraryInsight = () => {
-    if (!data) return;
-    sessionStorage.removeItem('dis_library_insight_v1');
-    if (libraryAbortRef.current) libraryAbortRef.current.abort();
-    libraryAbortRef.current = new AbortController();
-    setLibraryInsightLoading(true);
-    setLibraryInsight('');
-    const context = buildMatchContext(data.rows);
-    streamAnalyze(
-      `You are analyzing a historical newsletter partnership database covering ${data.rows.length} sends across 66 clients from 2021–2024.\n\n${context}`,
-      'State the single most important, specific insight from this publisher dataset that a partnerships manager needs to know before their next pitch. Include at least one specific publisher name and a number. One sentence only.',
-      libraryAbortRef.current.signal,
-      txt => setLibraryInsight(txt),
-    ).then(acc => {
-      if (acc) sessionStorage.setItem('dis_library_insight_v1', acc);
-      setLibraryInsightLoading(false);
-    }).catch(() => setLibraryInsightLoading(false));
-  };
-
   // ── Loading / error states ────────────────────────────────────────────────
   if (loading) {
     return (
@@ -3331,7 +3218,7 @@ export default function DISTab({
 
       {/* Agents view — always mounted to persist chat state across sub-tab switches */}
       <div className={view !== 'agents' ? 'hidden' : ''}>
-        <AgentsChatView rows={data?.rows ?? []} />
+        <AgentsChatView rows={data?.rows ?? []} externalQuery={agentPrefill} />
       </div>
 
       {/* Library view */}
@@ -3419,9 +3306,7 @@ export default function DISTab({
                 rows={detailRows}
                 publisher={selectedPublisher}
                 dateRangeLabel={dateFilter === 'all' ? 'all-time' : dateFilter === 'custom' ? `${customStart || 'start'}-to-${customEnd || 'end'}` : dateFilter}
-                insight={publisherInsight}
-                insightLoading={publisherInsightLoading}
-                onRefreshInsight={handleRefreshPublisherInsight}
+                onAskMorpheus={query => { setAgentPrefill(query); onViewChange('agents'); }}
                 onClose={() => { setSelectedPublisher(null); setSavedIssuerState(null); }}
                 onBackToIssuerMatch={savedIssuerState ? () => {
                   setSelectedPublisher(null);

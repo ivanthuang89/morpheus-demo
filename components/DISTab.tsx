@@ -3010,7 +3010,7 @@ export default function DISTab({
       totalFundedDollars,
       totalSpend,
     };
-  }, [clientFilteredRows]);
+  }, [dateFilteredRows]);
 
   const publisherStats = useMemo((): PublisherStat[] => {
     const map = new Map<string, DisRow[]>();

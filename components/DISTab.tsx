@@ -3096,7 +3096,7 @@ export default function DISTab({
               {view === 'library' && 'Research publishers before you buy'}
               {view === 'matchmaker' && 'Dynamic Inventory System — match issuers to publishers or publishers to issuers'}
               {view === 'content-repo' && 'Search 2,400+ placements by keyword, publisher, or issuer'}
-              {view === 'agents' && 'Chat with your Ad Network Planner — publisher intelligence, angle analysis, campaign planning'}
+              {view === 'agents' && 'Chat with your Planning Agent — publisher intelligence, angle analysis, campaign planning'}
             </p>
           </div>
           <span className="text-xs text-zinc-600 bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1.5 shrink-0">

@@ -1,14 +1,42 @@
 import { NextResponse } from 'next/server';
 import { fetchDISRows } from '@/lib/dis';
 
-// Strip deal-type suffix from portal names so multiple portals for the
-// same issuer (e.g. "Miso Robotics - Reg A", "Miso Robotics - Reg CF")
-// collapse to a single entry ("Miso Robotics").
-// Matches " - " followed by any content containing a deal type keyword.
-// Trailing \b removed to also catch "Reg A+ Offering", "$13.00 Reg A+", "Reg CF Round 2", etc.
-const DEAL_SUFFIX_RE = /\s+-\s+(?=.*\b(?:Reg(?:ulation)?\s+(?:A\+?|CF|D|S)|506[bc])).*/i;
+// Strip all deal-type, year, round, and entity suffixes from the END of a
+// portal name so that multiple portals for the same issuer collapse to a
+// single entry in the clients dropdown.
+//
+// Strips (repeatedly until stable):
+//   - Reg / Regulation A / A+ / CF / D / S
+//   - 506c / 506b
+//   - Years 2021–2026
+//   - Round N / (Round N)
+//   - Dollar amounts like $13.00
+//   - Words: Offering, Direct, Launch, Live
+//   - Parentheticals: (US), (Canada), (Round N)
+//   - Entity suffixes: Ltd., Inc., Corp., LLC
+//   - Leading/trailing " - " separators and whitespace
+const SUFFIX_PATTERNS = [
+  /\s*[-–]\s*$/,                                                    // trailing dash
+  /\s*\(Round\s*\d+\)\s*$/i,                                       // (Round N)
+  /\s*Round\s*\d+\s*$/i,                                           // Round N
+  /\s*\((?:US|Canada|CA|UK)\)\s*$/i,                               // (US) (Canada) etc.
+  /\s*\b(?:Ltd|Inc|Corp|LLC)\.?\s*$/i,                             // entity suffixes
+  /\s*\$\d+(?:\.\d+)?\s*$/,                                        // dollar amounts
+  /\s*\b20(?:2[1-6])\b\s*$/,                                       // years 2021–2026
+  /\s*\b(?:Reg(?:ulation)?\s*(?:A\+?|CF|D|S)|506[bc])\b.*$/i,     // reg types + anything after
+  /\s*\bCF\b\s*$/i,                                                // bare "CF" (e.g. "Aura Health CF")
+  /\s*\b(?:Offering|Direct|Launch|Live)\s*$/i,                     // trailing keywords
+  /\s*[-–]\s*$/,                                                    // trailing dash (second pass)
+];
+
 export function stripDealType(name: string): string {
-  return name.replace(DEAL_SUFFIX_RE, '').trim();
+  let s = name.trim();
+  let prev = '';
+  while (s !== prev) {
+    prev = s;
+    for (const re of SUFFIX_PATTERNS) s = s.replace(re, '').trim();
+  }
+  return s;
 }
 
 export async function GET() {

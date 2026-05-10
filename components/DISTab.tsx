@@ -1605,25 +1605,21 @@ function PublisherDetail({
             >‹ Issuer Match</button>
           )}
         </div>
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-4">
           <div>
             <h3 className="text-lg font-semibold text-white">{publisher}</h3>
             <p className="text-xs text-zinc-500 mt-0.5">{agg.totalSends} total sends · {agg.sendsWithConversions} with funded investors</p>
           </div>
+          <button
+            onClick={() => {
+              const rangeLabel = dateRangeLabel === 'all-time' ? 'all time' : dateRangeLabel;
+              onAskMorpheus(`How is ${publisher} performing in ${rangeLabel}? Which placements are working, which issuers convert best, and who should we pitch next?`);
+            }}
+            className="text-sm border border-cyan-700 text-cyan-400 hover:bg-cyan-900/30 transition-colors rounded-lg px-4 py-2 shrink-0"
+          >
+            Ask morpheus about {publisher}
+          </button>
         </div>
-      </div>
-
-      {/* Ask morpheus button */}
-      <div className="flex">
-        <button
-          onClick={() => {
-            const rangeLabel = dateRangeLabel === 'all-time' ? 'all time' : dateRangeLabel;
-            onAskMorpheus(`How is ${publisher} performing in ${rangeLabel}? Which placements are working, which issuers convert best, and who should we pitch next?`);
-          }}
-          className="text-sm border border-cyan-700 text-cyan-400 hover:bg-cyan-900/30 transition-colors rounded-lg px-4 py-2"
-        >
-          Ask morpheus about {publisher}
-        </button>
       </div>
 
       {/* 4 KPI cards */}

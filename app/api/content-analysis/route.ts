@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { google } from 'googleapis';
 import { getDisAuth } from '@/lib/dis';
+import { fetchNewsletterData } from '@/lib/looker';
 
 export const runtime = 'nodejs';
 
@@ -69,6 +70,66 @@ export async function GET() {
     } catch (sheetsError) {
       console.error('[content-analysis] sheets fetch error:', sheetsError);
       return NextResponse.json({ rows: [], error: String(sheetsError) });
+    }
+
+    // Cross-reference ROAS with Looker partnership_metrics
+    try {
+      const lookerRows = await fetchNewsletterData();
+      // Build a lookup keyed by isoDate+publisher (lowercased) for fast access
+      const byDatePub = new Map<string, typeof lookerRows>();
+      for (const lr of lookerRows) {
+        const key = `${lr.isoDate}|${lr.publisher.toLowerCase()}`;
+        if (!byDatePub.has(key)) byDatePub.set(key, []);
+        byDatePub.get(key)!.push(lr);
+      }
+
+      const parseSheetDate = (s: string): Date | null => {
+        if (!s) return null;
+        // ISO: YYYY-MM-DD
+        if (/^\d{4}-\d{2}-\d{2}/.test(s)) return new Date(s.slice(0, 10));
+        // M/D/YYYY or M/D/YY
+        const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+        if (m) {
+          const yr = m[3].length === 2 ? 2000 + parseInt(m[3]) : parseInt(m[3]);
+          return new Date(yr, parseInt(m[1]) - 1, parseInt(m[2]));
+        }
+        const d = new Date(s);
+        return isNaN(d.getTime()) ? null : d;
+      };
+
+      const toIso = (d: Date) => d.toISOString().slice(0, 10);
+
+      let matched = 0;
+      for (const row of data) {
+        const sheetDate = parseSheetDate(row.date);
+        if (!sheetDate) continue;
+        const pubLower = row.publisher.toLowerCase();
+        const issuerLower = row.issuer.toLowerCase();
+
+        // Try exact date, then ±1 day
+        let best: typeof lookerRows[0] | null = null;
+        for (let delta = 0; delta <= 1 && !best; delta++) {
+          for (const sign of [0, 1, -1]) {
+            if (delta === 0 && sign !== 0) continue;
+            const d = new Date(sheetDate);
+            d.setDate(d.getDate() + sign * delta);
+            const candidates = byDatePub.get(`${toIso(d)}|${pubLower}`) ?? [];
+            best = candidates.find(lr =>
+              lr.client.toLowerCase().includes(issuerLower) ||
+              issuerLower.includes(lr.client.toLowerCase())
+            ) ?? null;
+            if (best) break;
+          }
+        }
+
+        if (best) {
+          row.roas = best.fundedRoas;
+          matched++;
+        }
+      }
+      console.log(`[content-analysis] ROAS cross-ref: ${matched}/${data.length} rows matched from Looker`);
+    } catch (lookerErr) {
+      console.warn('[content-analysis] ROAS cross-ref skipped (Looker error):', lookerErr);
     }
 
     cache = { rows: data, ts: Date.now() };

@@ -618,3 +618,37 @@ export async function fetchAgeData(portalId: string): Promise<AgeRow[]> {
       avgFundedDollars: n(r['fct_investment.average_completed_investment_amount']),
     }));
 }
+
+// ── Critical periods diagnostic (temporary) ────────────────────────────────────
+
+export async function fetchCriticalPeriodsAudit(): Promise<Record<string, unknown>[]> {
+  const fields = [
+    'deal_critical_periods.start_date',
+    'deal_critical_periods.end_date',
+    'deal_critical_periods.urgency_period_type',
+    'deal_critical_periods.other_detail',
+    'deal_critical_periods.percent_spend_by_period',
+    'deal_critical_periods.period_days',
+    'dim_deal_portal.deal_id',
+  ];
+
+  const rows = await queryLookerExplore(
+    'data_warehouse',
+    'marserv_campaign_forecast',
+    fields,
+    {},
+    500,
+  );
+
+  const startDates = rows.map(r => String(r['deal_critical_periods.start_date'] ?? '')).filter(Boolean).sort();
+  const endDates   = rows.map(r => String(r['deal_critical_periods.end_date']   ?? '')).filter(Boolean).sort();
+  const deals      = new Set(rows.map(r => r['dim_deal_portal.deal_id']).filter(Boolean));
+  const types      = [...new Set(rows.map(r => r['deal_critical_periods.urgency_period_type']).filter(Boolean))];
+
+  console.log(`[critical-periods] fetched ${rows.length} rows`);
+  console.log(`[critical-periods] date range: ${startDates[0] ?? 'n/a'} → ${endDates[endDates.length - 1] ?? 'n/a'}`);
+  console.log(`[critical-periods] unique deals: ${deals.size}`);
+  console.log(`[critical-periods] urgency_period_types found: [${types.join(', ')}]`);
+
+  return rows;
+}

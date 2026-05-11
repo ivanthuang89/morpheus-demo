@@ -1061,19 +1061,23 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                 );
               })}
             </div>
-            <div className="hidden sm:block w-px h-4 bg-zinc-700" />
-            <div className="flex items-center gap-1">
-              <span className="text-[10px] text-zinc-500 uppercase tracking-wide mr-0.5">Status</span>
-              {STATUS_CHIPS.map(({ label, value }) => {
-                const active = statusFilter === value;
-                return (
-                  <button key={label} onClick={() => setStatusFilter(active ? '' : value)}
-                    className={`text-xs px-2.5 py-1 rounded-lg border transition-colors ${active ? 'bg-cyan-900/60 border-cyan-700 text-cyan-300' : 'bg-zinc-800 border-zinc-700 text-zinc-500 hover:text-zinc-300'}`}>
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
+            {chView !== 'funnel' && (
+              <>
+                <div className="hidden sm:block w-px h-4 bg-zinc-700" />
+                <div className="flex items-center gap-1">
+                  <span className="text-[10px] text-zinc-500 uppercase tracking-wide mr-0.5">Status</span>
+                  {STATUS_CHIPS.map(({ label, value }) => {
+                    const active = statusFilter === value;
+                    return (
+                      <button key={label} onClick={() => setStatusFilter(active ? '' : value)}
+                        className={`text-xs px-2.5 py-1 rounded-lg border transition-colors ${active ? 'bg-cyan-900/60 border-cyan-700 text-cyan-300' : 'bg-zinc-800 border-zinc-700 text-zinc-500 hover:text-zinc-300'}`}>
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
           </div>
 
           {/* Performance / Funnel toggle */}
@@ -1093,7 +1097,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
           {(() => {
             const hasPixel = chView === 'performance' && channelList.some(ch => ch.pixelFundedDollars > 0);
             const perfCols = 10 + (hasPixel ? 2 : 0);
-            const colSpan = chView === 'funnel' ? 12 : perfCols;
+            const colSpan = chView === 'funnel' ? 11 : perfCols;
 
             const funnelVal = (ch: ChannelEntry, col: string): number => {
               const nf = !hasFunnelMetrics(ch.name);
@@ -1182,7 +1186,6 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                 return (
                   <tr key={ch.name} onClick={() => ch.name === 'Partnerships' && onNavigateToPartnerships ? onNavigateToPartnerships() : setSelectedChannel(ch)} className="cursor-pointer hover:bg-cyan-900/10 transition-colors" style={{ background: rowBg }}>
                     <td style={tdS}><span className="font-medium text-white">{ch.name}</span></td>
-                    {statusCell}
                     <td style={tdC}>{ch.spend > 0 ? fmtD(ch.spend) : dash}</td>
                     <td style={tdC}>{fmtN(ch.traffic)}</td>
                     <td style={tdC}>{nf ? dash : fmtRate(ch.traffic > 0 ? ch.starts / ch.traffic : null)}</td>
@@ -1233,16 +1236,16 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                 <table className="w-full table-fixed">
                   <colgroup>
                     <col style={{ width: '14%' }} />
-                    <col style={{ width: '8%' }} />
+                    {chView !== 'funnel' && <col style={{ width: '8%' }} />}
                     {chView === 'funnel'
-                      ? Array.from({ length: 10 }).map((_, i) => <col key={i} style={{ width: `${78 / 10}%` }} />)
+                      ? Array.from({ length: 11 }).map((_, i) => <col key={i} style={{ width: `${86 / 11}%` }} />)
                       : Array.from({ length: perfCols - 2 }).map((_, i) => <col key={i} style={{ width: `${78 / (perfCols - 2)}%` }} />)
                     }
                   </colgroup>
                   <thead style={{ borderBottom: '1px solid #1a2d3d', background: 'rgba(0,0,0,0.2)' }}>
                     <tr>
                       <th style={thS} onClick={() => handleChSort('name')}>Channel{arrow('name')}</th>
-                      <th style={{ ...thC, cursor: 'default' }}>Status</th>
+                      {chView !== 'funnel' && <th style={{ ...thC, cursor: 'default' }}>Status</th>}
                       {chView === 'funnel' ? (
                         <>
                           <th style={thC} onClick={() => handleChSort('spend')}>Spend{arrow('spend')}</th>

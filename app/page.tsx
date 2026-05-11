@@ -630,8 +630,8 @@ export default function Home() {
                       Loading…
                     </span>
                   )}
-                  {/* Key date countdown */}
-                  <KeyDateCountdown accountId={selectedAccountId} />
+                  {/* TODO: restore end date display when key dates logic is updated via Looker */}
+                  {/* <KeyDateCountdown accountId={selectedAccountId} /> */}
 
                 </>
               )}

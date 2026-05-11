@@ -1101,7 +1101,7 @@ function filterRowsByQuery(
   return scored.slice(0, 150).map(s => s.row);
 }
 
-function AgentsChatView({ rows, externalQuery }: { rows: DisRow[]; externalQuery?: string }) {
+function AgentsChatView({ rows, externalQuery, issuerName }: { rows: DisRow[]; externalQuery?: string; issuerName?: string }) {
   const [messages, setMessages] = useState<DISChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
@@ -1207,11 +1207,12 @@ function AgentsChatView({ rows, externalQuery }: { rows: DisRow[]; externalQuery
     try {
       const { context: systemContext, count } = await getContext(text.trim());
       setContextCount(count);
+      console.log('[DIS] firing analyze — issuer:', issuerName || '(none)');
       const res = await fetch('/api/analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: AbortSignal.any([abortRef.current.signal, AbortSignal.timeout(180000)]),
-        body: JSON.stringify({ adSets: [], thresholds: {}, systemPrompt: systemContext, messages: nextMessages }),
+        body: JSON.stringify({ adSets: [], thresholds: {}, systemPrompt: systemContext, messages: nextMessages, accountName: issuerName || '' }),
       });
       if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.error || `Request failed ${res.status}`); }
       const reader = res.body?.getReader();
@@ -3125,7 +3126,7 @@ export default function DISTab({
 
       {/* Agents view — always mounted to persist chat state across sub-tab switches */}
       <div className={view !== 'agents' ? 'hidden' : ''}>
-        <AgentsChatView rows={data?.rows ?? []} externalQuery={agentPrefill} />
+        <AgentsChatView rows={data?.rows ?? []} externalQuery={agentPrefill} issuerName={selectedClient || undefined} />
       </div>
 
       {/* Library view */}

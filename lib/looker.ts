@@ -578,6 +578,7 @@ export async function fetchPartnershipsData(portalId: string): Promise<Partnersh
         traffic:            n(r['int_partnership_metrics.total_traffic_count']),
         starts:             n(r['int_partnership_metrics.total_started_count']),
         tofuAmount:         n(r['int_partnership_metrics.total_tofu_amount']),
+        tofuCount:          n(r['int_partnership_metrics.total_tofu_count']),
       };
     });
 }

@@ -269,6 +269,7 @@ export interface PartnershipRow {
   traffic?: number;
   starts?: number;
   tofuAmount?: number;
+  tofuCount?: number;
   // Set when funded_count > 0 but ROAS cannot be reliably computed — never show as 0%
   roasDataIncomplete?: boolean;
 }

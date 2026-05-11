@@ -621,7 +621,7 @@ export async function fetchAgeData(portalId: string): Promise<AgeRow[]> {
 
 // ── Critical periods diagnostic (temporary) ────────────────────────────────────
 
-export async function fetchCriticalPeriodsAudit(): Promise<Record<string, unknown>[]> {
+export async function fetchCriticalPeriodsAudit(): Promise<{ rows: Record<string, unknown>[]; model: string; view: string }> {
   const fields = [
     'deal_critical_periods.start_date',
     'deal_critical_periods.end_date',
@@ -632,23 +632,38 @@ export async function fetchCriticalPeriodsAudit(): Promise<Record<string, unknow
     'dim_deal_portal.deal_id',
   ];
 
-  const rows = await queryLookerExplore(
-    'data_warehouse',
-    'marserv_campaign_forecast',
-    fields,
-    {},
-    500,
-  );
+  const attempts = [
+    { model: 'data_warehouse',        view: 'deal_critical_periods'    },
+    { model: 'marketing_performance', view: 'deal_critical_periods'    },
+    { model: 'data_warehouse',        view: 'marserv_campaign_forecast' },
+    { model: 'marketing_performance', view: 'marserv_campaign_forecast' },
+  ];
 
-  const startDates = rows.map(r => String(r['deal_critical_periods.start_date'] ?? '')).filter(Boolean).sort();
-  const endDates   = rows.map(r => String(r['deal_critical_periods.end_date']   ?? '')).filter(Boolean).sort();
-  const deals      = new Set(rows.map(r => r['dim_deal_portal.deal_id']).filter(Boolean));
-  const types      = [...new Set(rows.map(r => r['deal_critical_periods.urgency_period_type']).filter(Boolean))];
+  const errors: string[] = [];
 
-  console.log(`[critical-periods] fetched ${rows.length} rows`);
-  console.log(`[critical-periods] date range: ${startDates[0] ?? 'n/a'} → ${endDates[endDates.length - 1] ?? 'n/a'}`);
-  console.log(`[critical-periods] unique deals: ${deals.size}`);
-  console.log(`[critical-periods] urgency_period_types found: [${types.join(', ')}]`);
+  for (const { model, view } of attempts) {
+    try {
+      const rows = await queryLookerExplore(model, view, fields, {}, 500);
 
-  return rows;
+      console.log(`[critical-periods] found working explore: ${model}/${view}`);
+
+      const startDates = rows.map(r => String(r['deal_critical_periods.start_date'] ?? '')).filter(Boolean).sort();
+      const endDates   = rows.map(r => String(r['deal_critical_periods.end_date']   ?? '')).filter(Boolean).sort();
+      const deals      = new Set(rows.map(r => r['dim_deal_portal.deal_id']).filter(Boolean));
+      const types      = [...new Set(rows.map(r => r['deal_critical_periods.urgency_period_type']).filter(Boolean))];
+
+      console.log(`[critical-periods] fetched ${rows.length} rows`);
+      console.log(`[critical-periods] date range: ${startDates[0] ?? 'n/a'} → ${endDates[endDates.length - 1] ?? 'n/a'}`);
+      console.log(`[critical-periods] unique deals: ${deals.size}`);
+      console.log(`[critical-periods] urgency_period_types found: [${types.join(', ')}]`);
+
+      return { rows, model, view };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.log(`[critical-periods] ${model}/${view} failed: ${msg.slice(0, 200)}`);
+      errors.push(`${model}/${view}: ${msg}`);
+    }
+  }
+
+  throw new Error(`All explore attempts failed:\n${errors.join('\n')}`);
 }

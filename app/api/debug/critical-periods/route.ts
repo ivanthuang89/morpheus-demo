@@ -5,11 +5,11 @@ export const runtime = 'nodejs';
 
 export async function GET() {
   try {
-    const rows = await fetchCriticalPeriodsAudit();
-    return NextResponse.json({ count: rows.length, rows });
+    const { rows, model, view } = await fetchCriticalPeriodsAudit();
+    return NextResponse.json({ explore: `${model}/${view}`, count: rows.length, rows });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    console.error('[critical-periods] error:', message);
+    console.error('[critical-periods] all attempts failed:', message);
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

@@ -116,6 +116,7 @@ interface ChannelEntry {
   cpStart: number;
   tofu: number;
   cpTofu: number;
+  traffic: number;
 }
 
 const CHANNEL_TYPE_MAP: Record<string, 'paid' | 'comms' | 'referral' | 'organic'> = {
@@ -400,7 +401,19 @@ function ChannelTrendChart({ channelName, daily, dateRange, customStart, customE
 }
 
 type SortDir = 'asc' | 'desc';
-type SortCol = 'date' | 'spend' | 'starts' | 'cpStart' | 'tofu' | 'cpTofu' | 'funded' | 'fundedDollars' | 'pixelFundedDollars' | 'cpFunded' | 'roas' | 'pixelRoas';
+type SortCol = 'date' | 'spend' | 'traffic' | 'starts' | 'cpStart' | 'tofu' | 'cpTofu' | 'funded' | 'fundedDollars' | 'pixelFundedDollars' | 'cpFunded' | 'roas' | 'pixelRoas' | 'lpCvr' | 'clickToStart' | 'startToTofu' | 'tofuToFunded' | 'clickToFund' | 'costPerClick';
+
+const NON_FUNNEL = new Set(['Email', 'Direct', 'Organic', 'Organic Prospecting', 'Organic Retargeting', 'Referral', 'Referral Retargeting', 'Other']);
+function hasFunnelMetrics(name: string): boolean { return !NON_FUNNEL.has(name); }
+
+function fmtRate(val: number | null): string {
+  if (val === null || !isFinite(val)) return '—';
+  return (val * 100).toFixed(1) + '%';
+}
+function fmtCostPerClick(val: number | null): string {
+  if (val === null || !isFinite(val)) return '—';
+  return '$' + val.toFixed(2);
+}
 
 function ChannelDailyTable({ channelName, daily, dateRange, customStart, customEnd }: {
   channelName: string; daily: SheetRow[];
@@ -408,6 +421,7 @@ function ChannelDailyTable({ channelName, daily, dateRange, customStart, customE
 }) {
   const [sortCol, setSortCol] = useState<SortCol>('date');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
+  const [view, setView] = useState<'performance' | 'funnel'>('performance');
 
   const rows = useMemo(() => {
     const filtered = filterByDateRange(daily, dateRange, customStart, customEnd);
@@ -424,17 +438,25 @@ function ChannelDailyTable({ channelName, daily, dateRange, customStart, customE
         const pixelFundedDollars = ch.pixelFundedDollars ?? 0;
         const starts = ch.starts ?? 0;
         const tofu = ch.tofu ?? 0;
+        const traffic = ch.traffic ?? 0;
         const cpFunded = funded > 0 ? spend / funded : 0;
         const cpStart = starts > 0 ? spend / starts : 0;
         const cpTofu = tofu > 0 ? spend / tofu : 0;
         const roas = spend > 0 ? (fundedDollars / spend) * 100 : 0;
         const pixelRoas = spend > 0 && pixelFundedDollars > 0 ? (pixelFundedDollars / spend) * 100 : 0;
+        // Funnel computed
+        const lpCvr = traffic > 0 ? starts / traffic : 0;
+        const startToTofu = starts > 0 ? tofu / starts : 0;
+        const tofuToFunded = tofu > 0 ? funded / tofu : 0;
+        const clickToFund = traffic > 0 ? funded / traffic : 0;
+        const costPerClick = traffic > 0 ? spend / traffic : 0;
         const dateObj = parsePacingDate(row.date);
-        return { date: row.date, dateObj, spend, starts, cpStart, tofu, cpTofu, funded, fundedDollars, pixelFundedDollars, cpFunded, roas, pixelRoas };
+        return { date: row.date, dateObj, spend, traffic, starts, cpStart, tofu, cpTofu, funded, fundedDollars, pixelFundedDollars, cpFunded, roas, pixelRoas, lpCvr, startToTofu, tofuToFunded, clickToFund, costPerClick };
       });
   }, [channelName, daily, dateRange, customStart, customEnd]);
 
   const hasPixel = useMemo(() => rows.some(r => r.pixelFundedDollars > 0), [rows]);
+  const noFunnel = !hasFunnelMetrics(channelName);
 
   const sorted = useMemo(() => {
     const dir = sortDir === 'desc' ? -1 : 1;
@@ -443,9 +465,11 @@ function ChannelDailyTable({ channelName, daily, dateRange, customStart, customE
       if (sortCol === 'date') {
         av = a.dateObj?.getTime() ?? 0;
         bv = b.dateObj?.getTime() ?? 0;
+      } else if (sortCol in a) {
+        av = a[sortCol as keyof typeof a] as number;
+        bv = b[sortCol as keyof typeof b] as number;
       } else {
-        av = a[sortCol] as number;
-        bv = b[sortCol] as number;
+        av = 0; bv = 0;
       }
       return (av - bv) * dir;
     });
@@ -472,12 +496,12 @@ function ChannelDailyTable({ channelName, daily, dateRange, customStart, customE
   const fmtR = (n: number) => n.toFixed(0) + '%';
   const roasColor = (n: number) => n >= 150 ? '#2ec99a' : n >= 100 ? '#f59e0b' : '#ef4444';
 
-  const thStyle: React.CSSProperties = { fontSize: 10, fontWeight: 500, color: '#8899aa', padding: '6px 8px', textAlign: 'right', cursor: 'pointer', whiteSpace: 'nowrap', userSelect: 'none' };
+  const thStyle: React.CSSProperties = { fontSize: 10, fontWeight: 500, color: '#8899aa', padding: '6px 8px', textAlign: 'center', cursor: 'pointer', whiteSpace: 'nowrap', userSelect: 'none' };
   const thLeft: React.CSSProperties = { ...thStyle, textAlign: 'left' };
-  const tdStyle: React.CSSProperties = { fontSize: 11, color: '#cbd5e1', padding: '8px 8px', textAlign: 'right', whiteSpace: 'nowrap', verticalAlign: 'middle' };
-  const tdLeft: React.CSSProperties = { ...tdStyle, textAlign: 'left' };
+  const tdStyle: React.CSSProperties = { fontSize: 11, color: '#cbd5e1', padding: '8px 8px', textAlign: 'center', whiteSpace: 'nowrap', verticalAlign: 'middle', fontFamily: 'ui-monospace, monospace' };
+  const tdLeft: React.CSSProperties = { ...tdStyle, textAlign: 'left', fontFamily: 'inherit' };
 
-  const cols: { key: SortCol; label: string }[] = [
+  const perfCols: { key: SortCol; label: string }[] = [
     { key: 'date',              label: 'Date' },
     { key: 'spend',             label: 'Spend' },
     { key: 'starts',            label: 'Starts' },
@@ -489,13 +513,43 @@ function ChannelDailyTable({ channelName, daily, dateRange, customStart, customE
     ...(hasPixel ? [{ key: 'pixelFundedDollars' as SortCol, label: 'Funded $ (px)' }] : []),
     { key: 'cpFunded',          label: 'Cost/Funded' },
     { key: 'roas',              label: 'ROAS' },
-    ...(hasPixel ? [{ key: 'pixelRoas' as SortCol,          label: 'ROAS (px)' }] : []),
+    ...(hasPixel ? [{ key: 'pixelRoas' as SortCol, label: 'ROAS (px)' }] : []),
   ];
+
+  const funnelCols: { key: SortCol; label: string }[] = [
+    { key: 'date',         label: 'Date' },
+    { key: 'spend',        label: 'Spend' },
+    { key: 'lpCvr',        label: 'LP CVR' },
+    { key: 'clickToStart', label: 'Click to Start' },
+    { key: 'startToTofu',  label: 'Start to TOFU' },
+    { key: 'tofuToFunded', label: 'TOFU to Funded' },
+    { key: 'clickToFund',  label: 'Click to Fund' },
+    { key: 'costPerClick', label: 'Cost/Click' },
+  ];
+
+  const cols = view === 'funnel' ? funnelCols : perfCols;
 
   return (
     <div style={{ background: '#0f1a24', border: '1px solid #1a2d3d', borderRadius: '10px', overflow: 'hidden' }}>
-      <div style={{ padding: '14px 16px 10px', borderBottom: '1px solid #1a2d3d' }}>
+      <div style={{ padding: '14px 16px 10px', borderBottom: '1px solid #1a2d3d', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <h4 className="text-sm font-semibold text-white">Daily Breakdown</h4>
+        <div style={{ display: 'flex', gap: 4 }}>
+          {(['performance', 'funnel'] as const).map(v => (
+            <button
+              key={v}
+              onClick={() => { setView(v); setSortCol('date'); setSortDir('desc'); }}
+              style={{
+                fontSize: 11, padding: '3px 10px', borderRadius: 6, cursor: 'pointer', border: '1px solid',
+                background: view === v ? 'rgba(8,145,178,0.15)' : 'rgba(39,39,42,0.8)',
+                borderColor: view === v ? '#0891b2' : '#3f3f46',
+                color: view === v ? '#67e8f9' : '#71717a',
+                transition: 'all 150ms',
+              }}
+            >
+              {v.charAt(0).toUpperCase() + v.slice(1)}
+            </button>
+          ))}
+        </div>
       </div>
       <div style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
@@ -515,22 +569,39 @@ function ChannelDailyTable({ channelName, daily, dateRange, customStart, customE
             </tr>
           </thead>
           <tbody>
-            {sorted.map((row, idx) => (
-              <tr key={row.date + idx} style={{ borderBottom: '1px solid #1a2d3d', background: idx % 2 === 1 ? '#111f2d' : 'transparent' }}>
-                <td style={tdLeft}>{row.date}</td>
-                <td style={tdStyle}>{fmtD(row.spend)}</td>
-                <td style={tdStyle}>{row.starts > 0 ? fmtN(row.starts) : '—'}</td>
-                <td style={tdStyle}>{row.cpStart > 0 ? fmtD(row.cpStart) : '—'}</td>
-                <td style={tdStyle}>{row.tofu > 0 ? fmtN(row.tofu) : '—'}</td>
-                <td style={tdStyle}>{row.cpTofu > 0 ? fmtD(row.cpTofu) : '—'}</td>
-                <td style={tdStyle}>{fmtN(row.funded)}</td>
-                <td style={tdStyle}>{fmtD(row.fundedDollars)}</td>
-                {hasPixel && <td style={tdStyle}>{row.pixelFundedDollars > 0 ? fmtD(row.pixelFundedDollars) : '—'}</td>}
-                <td style={tdStyle}>{row.cpFunded > 0 ? fmtD(row.cpFunded) : '—'}</td>
-                <td style={{ ...tdStyle, fontWeight: 600, color: row.spend > 0 ? roasColor(row.roas) : '#8899aa' }}>{row.spend > 0 ? fmtR(row.roas) : '—'}</td>
-                {hasPixel && <td style={{ ...tdStyle, fontWeight: 600, color: row.pixelRoas > 0 ? roasColor(row.pixelRoas) : '#8899aa' }}>{row.pixelRoas > 0 ? fmtR(row.pixelRoas) : '—'}</td>}
-              </tr>
-            ))}
+            {sorted.map((row, idx) => {
+              const bg = idx % 2 === 1 ? '#111f2d' : 'transparent';
+              if (view === 'funnel') {
+                return (
+                  <tr key={row.date + idx} style={{ borderBottom: '1px solid #1a2d3d', background: bg }}>
+                    <td style={tdLeft}>{row.date}</td>
+                    <td style={tdStyle}>{fmtD(row.spend)}</td>
+                    <td style={tdStyle}>{noFunnel ? '—' : fmtRate(row.lpCvr > 0 ? row.lpCvr : null)}</td>
+                    <td style={tdStyle}>{noFunnel ? '—' : fmtRate(row.lpCvr > 0 ? row.lpCvr : null)}</td>
+                    <td style={tdStyle}>{noFunnel ? '—' : fmtRate(row.startToTofu > 0 ? row.startToTofu : null)}</td>
+                    <td style={tdStyle}>{noFunnel ? '—' : fmtRate(row.tofuToFunded > 0 ? row.tofuToFunded : null)}</td>
+                    <td style={tdStyle}>{noFunnel ? '—' : fmtRate(row.clickToFund > 0 ? row.clickToFund : null)}</td>
+                    <td style={tdStyle}>{noFunnel ? '—' : fmtCostPerClick(row.costPerClick > 0 ? row.costPerClick : null)}</td>
+                  </tr>
+                );
+              }
+              return (
+                <tr key={row.date + idx} style={{ borderBottom: '1px solid #1a2d3d', background: bg }}>
+                  <td style={tdLeft}>{row.date}</td>
+                  <td style={tdStyle}>{fmtD(row.spend)}</td>
+                  <td style={tdStyle}>{row.starts > 0 ? fmtN(row.starts) : '—'}</td>
+                  <td style={tdStyle}>{row.cpStart > 0 ? fmtD(row.cpStart) : '—'}</td>
+                  <td style={tdStyle}>{row.tofu > 0 ? fmtN(row.tofu) : '—'}</td>
+                  <td style={tdStyle}>{row.cpTofu > 0 ? fmtD(row.cpTofu) : '—'}</td>
+                  <td style={tdStyle}>{fmtN(row.funded)}</td>
+                  <td style={tdStyle}>{fmtD(row.fundedDollars)}</td>
+                  {hasPixel && <td style={tdStyle}>{row.pixelFundedDollars > 0 ? fmtD(row.pixelFundedDollars) : '—'}</td>}
+                  <td style={tdStyle}>{row.cpFunded > 0 ? fmtD(row.cpFunded) : '—'}</td>
+                  <td style={{ ...tdStyle, fontWeight: 600, color: row.spend > 0 ? roasColor(row.roas) : '#8899aa' }}>{row.spend > 0 ? fmtR(row.roas) : '—'}</td>
+                  {hasPixel && <td style={{ ...tdStyle, fontWeight: 600, color: row.pixelRoas > 0 ? roasColor(row.pixelRoas) : '#8899aa' }}>{row.pixelRoas > 0 ? fmtR(row.pixelRoas) : '—'}</td>}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -546,7 +617,7 @@ function ChannelSubPage({ channel, daily, dateRange, customStart, customEnd, ran
   // Recompute aggregates live so KPI cards update when date selector changes
   const liveChannel = useMemo(() => {
     const filtered = filterByDateRange(daily, dateRange, customStart, customEnd);
-    let spend = 0, fundedDollars = 0, funded = 0, pixelFundedDollars = 0, starts = 0, tofu = 0;
+    let spend = 0, fundedDollars = 0, funded = 0, pixelFundedDollars = 0, starts = 0, tofu = 0, traffic = 0;
     for (const row of filtered) {
       const ch = row.channels[channel.name];
       if (!ch) continue;
@@ -556,6 +627,7 @@ function ChannelSubPage({ channel, daily, dateRange, customStart, customEnd, ran
       pixelFundedDollars += (ch.pixelFundedDollars ?? 0);
       starts += ch.starts ?? 0;
       tofu += ch.tofu ?? 0;
+      traffic += ch.traffic ?? 0;
     }
     return {
       name: channel.name,
@@ -571,6 +643,7 @@ function ChannelSubPage({ channel, daily, dateRange, customStart, customEnd, ran
       cpStart: starts > 0 ? spend / starts : 0,
       tofu,
       cpTofu: tofu > 0 ? spend / tofu : 0,
+      traffic,
     };
   }, [channel.name, daily, dateRange, customStart, customEnd]);
 
@@ -661,16 +734,17 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
     const channelName = pendingChannelRef.current;
     pendingChannelRef.current = '';
     const filteredDaily = filterByDateRange(data.daily ?? [], dateRange, customStart, customEnd);
-    const agg: Record<string, { spend: number; fundedDollars: number; funded: number; pixelFundedDollars: number; starts: number; tofu: number }> = {};
+    const agg: Record<string, { spend: number; fundedDollars: number; funded: number; pixelFundedDollars: number; starts: number; tofu: number; traffic: number }> = {};
     for (const r of filteredDaily) {
       for (const [ch, m] of Object.entries(r.channels ?? {})) {
-        if (!agg[ch]) agg[ch] = { spend: 0, fundedDollars: 0, funded: 0, pixelFundedDollars: 0, starts: 0, tofu: 0 };
+        if (!agg[ch]) agg[ch] = { spend: 0, fundedDollars: 0, funded: 0, pixelFundedDollars: 0, starts: 0, tofu: 0, traffic: 0 };
         agg[ch].spend              += m.spend;
         agg[ch].fundedDollars      += m.fundedDollars;
         agg[ch].funded             += m.funded;
         agg[ch].pixelFundedDollars += m.pixelFundedDollars ?? 0;
         agg[ch].starts             += m.starts ?? 0;
         agg[ch].tofu               += m.tofu ?? 0;
+        agg[ch].traffic            += m.traffic ?? 0;
       }
     }
     const d = agg[channelName];
@@ -689,6 +763,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
       cpStart:            d.starts > 0 ? d.spend / d.starts : 0,
       tofu:               d.tofu,
       cpTofu:             d.tofu > 0 ? d.spend / d.tofu : 0,
+      traffic:            d.traffic,
     });
   }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -700,8 +775,9 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
       channel:        selectedChannel?.name ?? null,
     });
   }, [typeFilter, statusFilter, selectedChannel]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [chSortCol,       setChSortCol]       = useState<'name' | 'spend' | 'starts' | 'cpStart' | 'tofu' | 'cpTofu' | 'fundedDollars' | 'cpFunded' | 'roas' | 'pixelFundedDollars' | 'pixelRoas'>('roas');
+  const [chSortCol,       setChSortCol]       = useState<'name' | 'spend' | 'starts' | 'cpStart' | 'tofu' | 'cpTofu' | 'fundedDollars' | 'cpFunded' | 'roas' | 'pixelFundedDollars' | 'pixelRoas' | 'lpCvr' | 'clickToStart' | 'startToTofu' | 'tofuToFunded' | 'clickToFund' | 'costPerClick'>('roas');
   const [chSortDir,       setChSortDir]       = useState<SortDir>('desc');
+  const [chView,          setChView]          = useState<'performance' | 'funnel'>('performance');
 
   useEffect(() => {
     const cacheKey = accountId ?? '';
@@ -775,16 +851,17 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
 
   // Channel aggregates
   const filteredDaily = filterByDateRange(data.daily ?? [], dateRange, customStart, customEnd);
-  const channelData: Record<string, { spend: number; fundedDollars: number; funded: number; pixelFundedDollars: number; starts: number; tofu: number }> = {};
+  const channelData: Record<string, { spend: number; fundedDollars: number; funded: number; pixelFundedDollars: number; starts: number; tofu: number; traffic: number }> = {};
   for (const r of filteredDaily) {
     for (const [ch, m] of Object.entries(r.channels ?? {})) {
-      if (!channelData[ch]) channelData[ch] = { spend: 0, fundedDollars: 0, funded: 0, pixelFundedDollars: 0, starts: 0, tofu: 0 };
+      if (!channelData[ch]) channelData[ch] = { spend: 0, fundedDollars: 0, funded: 0, pixelFundedDollars: 0, starts: 0, tofu: 0, traffic: 0 };
       channelData[ch].spend               += m.spend;
       channelData[ch].fundedDollars       += m.fundedDollars;
       channelData[ch].funded              += m.funded;
       channelData[ch].pixelFundedDollars  += m.pixelFundedDollars ?? 0;
       channelData[ch].starts              += m.starts ?? 0;
       channelData[ch].tofu                += m.tofu ?? 0;
+      channelData[ch].traffic             += m.traffic ?? 0;
     }
   }
   const channelList: ChannelEntry[] = Object.entries(channelData)
@@ -803,6 +880,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
       cpStart:  d.starts > 0 ? d.spend / d.starts : 0,
       tofu:     d.tofu,
       cpTofu:   d.tofu > 0 ? d.spend / d.tofu : 0,
+      traffic:  d.traffic,
     }))
     .sort((a, b) => b.spend - a.spend);
 
@@ -992,14 +1070,42 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
             </div>
           </div>
 
+          {/* Performance / Funnel toggle */}
+          <div className="flex gap-1 mb-3">
+            {(['performance', 'funnel'] as const).map(v => (
+              <button
+                key={v}
+                onClick={() => { setChView(v); setChSortCol('roas'); setChSortDir('desc'); }}
+                className={`text-xs px-3 py-1 rounded-lg border transition-colors ${chView === v ? 'bg-cyan-900/60 border-cyan-700 text-cyan-300' : 'bg-zinc-800 border-zinc-700 text-zinc-500 hover:text-zinc-300'}`}
+              >
+                {v.charAt(0).toUpperCase() + v.slice(1)}
+              </button>
+            ))}
+          </div>
+
           {/* Channel table */}
           {(() => {
-            const hasPixel = channelList.some(ch => ch.pixelFundedDollars > 0);
-            const colSpan = 10 + (hasPixel ? 2 : 0);
+            const hasPixel = chView === 'performance' && channelList.some(ch => ch.pixelFundedDollars > 0);
+            const perfCols = 10 + (hasPixel ? 2 : 0);
+            const colSpan = chView === 'funnel' ? 9 : perfCols;
+
+            const funnelVal = (ch: ChannelEntry, col: string): number => {
+              if (!hasFunnelMetrics(ch.name)) return -1;
+              if (col === 'lpCvr' || col === 'clickToStart') return ch.traffic > 0 ? ch.starts / ch.traffic : 0;
+              if (col === 'startToTofu') return ch.starts > 0 ? ch.tofu / ch.starts : 0;
+              if (col === 'tofuToFunded') return ch.tofu > 0 ? ch.funded / ch.tofu : 0;
+              if (col === 'clickToFund') return ch.traffic > 0 ? ch.funded / ch.traffic : 0;
+              if (col === 'costPerClick') return ch.traffic > 0 ? ch.spend / ch.traffic : 0;
+              return 0;
+            };
 
             const sorted = [...filteredChannels].sort((a, b) => {
               const dir = chSortDir === 'desc' ? -1 : 1;
-              if (chSortCol === 'name')               return a.name.localeCompare(b.name) * dir;
+              if (chSortCol === 'name') return a.name.localeCompare(b.name) * dir;
+              if (chView === 'funnel') {
+                if (chSortCol === 'spend') return (a.spend - b.spend) * dir;
+                return (funnelVal(a, chSortCol) - funnelVal(b, chSortCol)) * dir;
+              }
               if (chSortCol === 'spend')              return (a.spend - b.spend) * dir;
               if (chSortCol === 'starts')             return (a.starts - b.starts) * dir;
               if (chSortCol === 'cpStart')            return (a.cpStart - b.cpStart) * dir;
@@ -1044,27 +1150,47 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
               const rowBg = isAttribution
                 ? (i % 2 === 1 ? '#0e1c28' : '#0b1620')
                 : (i % 2 === 1 ? '#111f2d' : 'transparent');
+
+              const statusCell = (
+                <td style={{ ...tdC }}>
+                  {rec.label ? (
+                    <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full inline-flex items-center gap-1 ${rec.badge}`}>
+                      <span className={`w-1.5 h-1.5 rounded-full ${rec.dot}`} />
+                      {rec.label}
+                      {rec.usingTagFallback && (
+                        <span style={{ fontSize: 9, fontWeight: 500, background: '#334155', color: '#94A3B8', borderRadius: 3, padding: '1px 3px' }} title="Using tag ROAS (no pixel data)">T</span>
+                      )}
+                    </span>
+                  ) : dash}
+                </td>
+              );
+
+              if (chView === 'funnel') {
+                const noFunnel = !hasFunnelMetrics(ch.name);
+                const lpCvr = !noFunnel && ch.traffic > 0 ? ch.starts / ch.traffic : null;
+                const startToTofu = !noFunnel && ch.starts > 0 ? ch.tofu / ch.starts : null;
+                const tofuToFunded = !noFunnel && ch.tofu > 0 ? ch.funded / ch.tofu : null;
+                const clickToFund = !noFunnel && ch.traffic > 0 ? ch.funded / ch.traffic : null;
+                const costPerClick = !noFunnel && ch.traffic > 0 ? ch.spend / ch.traffic : null;
+                return (
+                  <tr key={ch.name} onClick={() => ch.name === 'Partnerships' && onNavigateToPartnerships ? onNavigateToPartnerships() : setSelectedChannel(ch)} className="cursor-pointer hover:bg-cyan-900/10 transition-colors" style={{ background: rowBg }}>
+                    <td style={tdS}><span className="font-medium text-white">{ch.name}</span></td>
+                    {statusCell}
+                    <td style={tdC}>{ch.spend > 0 ? fmtD(ch.spend) : dash}</td>
+                    <td style={tdC}>{fmtRate(lpCvr)}</td>
+                    <td style={tdC}>{fmtRate(lpCvr)}</td>
+                    <td style={tdC}>{fmtRate(startToTofu)}</td>
+                    <td style={tdC}>{fmtRate(tofuToFunded)}</td>
+                    <td style={tdC}>{fmtRate(clickToFund)}</td>
+                    <td style={tdC}>{fmtCostPerClick(costPerClick)}</td>
+                  </tr>
+                );
+              }
+
               return (
-                <tr
-                  key={ch.name}
-                  onClick={() => ch.name === 'Partnerships' && onNavigateToPartnerships ? onNavigateToPartnerships() : setSelectedChannel(ch)}
-                  className="cursor-pointer hover:bg-cyan-900/10 transition-colors"
-                  style={{ background: rowBg }}
-                >
-                  <td style={tdS}>
-                    <span className="font-medium text-white">{ch.name}</span>
-                  </td>
-                  <td style={{ ...tdC }}>
-                    {rec.label ? (
-                      <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full inline-flex items-center gap-1 ${rec.badge}`}>
-                        <span className={`w-1.5 h-1.5 rounded-full ${rec.dot}`} />
-                        {rec.label}
-                        {rec.usingTagFallback && (
-                          <span style={{ fontSize: 9, fontWeight: 500, background: '#334155', color: '#94A3B8', borderRadius: 3, padding: '1px 3px' }} title="Using tag ROAS (no pixel data)">T</span>
-                        )}
-                      </span>
-                    ) : <span style={{ color: '#4a5568' }}>—</span>}
-                  </td>
+                <tr key={ch.name} onClick={() => ch.name === 'Partnerships' && onNavigateToPartnerships ? onNavigateToPartnerships() : setSelectedChannel(ch)} className="cursor-pointer hover:bg-cyan-900/10 transition-colors" style={{ background: rowBg }}>
+                  <td style={tdS}><span className="font-medium text-white">{ch.name}</span></td>
+                  {statusCell}
                   <td style={tdC}>{ch.spend > 0 ? fmtD(ch.spend) : dash}</td>
                   <td style={tdC}>{ch.starts > 0 ? ch.starts.toLocaleString('en-US') : dash}</td>
                   <td style={tdC}>{ch.cpStart > 0 ? fmtD(ch.cpStart) : dash}</td>
@@ -1098,24 +1224,39 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                   <colgroup>
                     <col style={{ width: '14%' }} />
                     <col style={{ width: '8%' }} />
-                    {Array.from({ length: colSpan - 2 }).map((_, i) => (
-                      <col key={i} style={{ width: `${78 / (colSpan - 2)}%` }} />
-                    ))}
+                    {chView === 'funnel'
+                      ? Array.from({ length: 7 }).map((_, i) => <col key={i} style={{ width: `${78 / 7}%` }} />)
+                      : Array.from({ length: perfCols - 2 }).map((_, i) => <col key={i} style={{ width: `${78 / (perfCols - 2)}%` }} />)
+                    }
                   </colgroup>
                   <thead style={{ borderBottom: '1px solid #1a2d3d', background: 'rgba(0,0,0,0.2)' }}>
                     <tr>
                       <th style={thS} onClick={() => handleChSort('name')}>Channel{arrow('name')}</th>
                       <th style={{ ...thC, cursor: 'default' }}>Status</th>
-                      <th style={thC} onClick={() => handleChSort('spend')}>Spend{arrow('spend')}</th>
-                      <th style={thC} onClick={() => handleChSort('starts')}>Starts{arrow('starts')}</th>
-                      <th style={thC} onClick={() => handleChSort('cpStart')}>Cost/Start{arrow('cpStart')}</th>
-                      <th style={thC} onClick={() => handleChSort('tofu')}>TOFU{arrow('tofu')}</th>
-                      <th style={thC} onClick={() => handleChSort('cpTofu')}>Cost/TOFU{arrow('cpTofu')}</th>
-                      <th style={thC} onClick={() => handleChSort('fundedDollars')}>Funded ${arrow('fundedDollars')}</th>
-                      {hasPixel && <th style={thC} onClick={() => handleChSort('pixelFundedDollars')}>Funded $ (px){arrow('pixelFundedDollars')}</th>}
-                      <th style={thC} onClick={() => handleChSort('cpFunded')}>Cost/Funded{arrow('cpFunded')}</th>
-                      <th style={thC} onClick={() => handleChSort('roas')}>ROAS{arrow('roas')}</th>
-                      {hasPixel && <th style={thC} onClick={() => handleChSort('pixelRoas')}>ROAS (px){arrow('pixelRoas')}</th>}
+                      {chView === 'funnel' ? (
+                        <>
+                          <th style={thC} onClick={() => handleChSort('spend')}>Spend{arrow('spend')}</th>
+                          <th style={thC} onClick={() => handleChSort('lpCvr')}>LP CVR{arrow('lpCvr')}</th>
+                          <th style={thC} onClick={() => handleChSort('clickToStart')}>Click to Start{arrow('clickToStart')}</th>
+                          <th style={thC} onClick={() => handleChSort('startToTofu')}>Start to TOFU{arrow('startToTofu')}</th>
+                          <th style={thC} onClick={() => handleChSort('tofuToFunded')}>TOFU to Funded{arrow('tofuToFunded')}</th>
+                          <th style={thC} onClick={() => handleChSort('clickToFund')}>Click to Fund{arrow('clickToFund')}</th>
+                          <th style={thC} onClick={() => handleChSort('costPerClick')}>Cost/Click{arrow('costPerClick')}</th>
+                        </>
+                      ) : (
+                        <>
+                          <th style={thC} onClick={() => handleChSort('spend')}>Spend{arrow('spend')}</th>
+                          <th style={thC} onClick={() => handleChSort('starts')}>Starts{arrow('starts')}</th>
+                          <th style={thC} onClick={() => handleChSort('cpStart')}>Cost/Start{arrow('cpStart')}</th>
+                          <th style={thC} onClick={() => handleChSort('tofu')}>TOFU{arrow('tofu')}</th>
+                          <th style={thC} onClick={() => handleChSort('cpTofu')}>Cost/TOFU{arrow('cpTofu')}</th>
+                          <th style={thC} onClick={() => handleChSort('fundedDollars')}>Funded ${arrow('fundedDollars')}</th>
+                          {hasPixel && <th style={thC} onClick={() => handleChSort('pixelFundedDollars')}>Funded $ (px){arrow('pixelFundedDollars')}</th>}
+                          <th style={thC} onClick={() => handleChSort('cpFunded')}>Cost/Funded{arrow('cpFunded')}</th>
+                          <th style={thC} onClick={() => handleChSort('roas')}>ROAS{arrow('roas')}</th>
+                          {hasPixel && <th style={thC} onClick={() => handleChSort('pixelRoas')}>ROAS (px){arrow('pixelRoas')}</th>}
+                        </>
+                      )}
                     </tr>
                   </thead>
                   <tbody>

@@ -102,6 +102,31 @@ export async function fetchDISRows(): Promise<DisRow[]> {
   return rows;
 }
 
+function parseDisDate(s: string): number {
+  if (!s) return 0;
+  const parts = s.split('/');
+  if (parts.length === 3) {
+    const yr = parseInt(parts[2]) < 100 ? 2000 + parseInt(parts[2]) : parseInt(parts[2]);
+    return new Date(yr, parseInt(parts[0]) - 1, parseInt(parts[1])).getTime();
+  }
+  const d = new Date(s);
+  return isNaN(d.getTime()) ? 0 : d.getTime();
+}
+
+export function buildDISIssuerContext(rows: DisRow[], issuerName: string): string {
+  if (rows.length === 0) return '';
+
+  const sorted = [...rows]
+    .sort((a, b) => parseDisDate(b.date) - parseDisDate(a.date))
+    .slice(0, 150);
+
+  const lines = sorted.map(r =>
+    `  [${r.date}] ${r.publisher} | Spend: $${Math.round(r.spend)} | Funded: ${r.funded} | Funded ROAS: ${Math.round(r.fundedRoas)}%`
+  );
+
+  return `\n\nDIS NEWSLETTER DATA — ${issuerName} (${rows.length} total sends, showing most recent ${sorted.length}):\n${lines.join('\n')}`;
+}
+
 export function buildDISContext(rows: DisRow[]): string {
   if (rows.length === 0) return '';
 

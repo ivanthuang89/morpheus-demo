@@ -8,7 +8,7 @@ import { fetchDailyPacingData, fetchGeoData, groupLookerDailyRows } from '@/lib/
 // TODO: restore age affinity scoring when Age Match sheet connection is fixed.
 // import { buildAgeContext, type AgeRow } from '@/lib/sheets';
 // import { fetchAgeData } from '@/lib/looker';
-import { fetchDISRows, buildDISContext, getDisAuth } from '@/lib/dis';
+import { fetchDISRows, buildDISContext, buildDISIssuerContext, getDisAuth } from '@/lib/dis';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300; // 5 minutes — DIS analyze can take 2+ min with large context
@@ -534,9 +534,26 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // DIS data — cross-account, fetch uncached
+    // DIS data — filter by issuer when account name is known, else cross-account
     const disResult = await fetchDISRows().catch(() => null);
-    const disContext = disResult ? buildDISContext(disResult) : '';
+    let disContext = '';
+    if (disResult) {
+      const issuerName = (accountName ?? '').trim();
+      console.log(`[analyze] issuer filter: "${issuerName}" — checking against ${disResult.length} total rows`);
+      if (issuerName) {
+        const issuerLower = issuerName.toLowerCase();
+        const matched = disResult.filter(r => {
+          const clientLower = (r.client ?? '').toLowerCase();
+          return clientLower.includes(issuerLower) || issuerLower.includes(clientLower);
+        });
+        console.log(`[analyze] issuer matched rows: ${matched.length}`);
+        disContext = matched.length > 0
+          ? buildDISIssuerContext(matched, issuerName)
+          : buildDISContext(disResult);
+      } else {
+        disContext = buildDISContext(disResult);
+      }
+    }
 
     // Daily rows capped to last 30 days for agent context (agents need recent performance, not full history)
     const todayISO = new Date().toISOString().slice(0, 10);

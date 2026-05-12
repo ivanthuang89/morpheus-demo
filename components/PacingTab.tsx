@@ -475,6 +475,20 @@ function ChannelDailyTable({ channelName, daily, dateRange, customStart, customE
     });
   }, [rows, sortCol, sortDir]);
 
+  const totals = useMemo(() => {
+    const t = { spend: 0, traffic: 0, starts: 0, tofu: 0, funded: 0, fundedDollars: 0, pixelFundedDollars: 0 };
+    for (const r of rows) {
+      t.spend              += r.spend;
+      t.traffic            += r.traffic;
+      t.starts             += r.starts;
+      t.tofu               += r.tofu;
+      t.funded             += r.funded;
+      t.fundedDollars      += r.fundedDollars;
+      t.pixelFundedDollars += r.pixelFundedDollars;
+    }
+    return t;
+  }, [rows]);
+
   if (rows.length === 0) return null;
 
   function handleSort(col: SortCol) {
@@ -608,6 +622,51 @@ function ChannelDailyTable({ channelName, daily, dateRange, customStart, customE
                 </tr>
               );
             })}
+            {/* Total summary row */}
+            {(() => {
+              const t = totals;
+              const tCpStart  = t.starts > 0  ? t.spend / t.starts  : null;
+              const tCpTofu   = t.tofu > 0    ? t.spend / t.tofu    : null;
+              const tCpFunded = t.funded > 0  ? t.spend / t.funded  : null;
+              const tRoas     = t.spend > 0   ? (t.fundedDollars / t.spend) * 100 : null;
+              const tPixelRoas = (t.spend > 0 && t.pixelFundedDollars > 0) ? (t.pixelFundedDollars / t.spend) * 100 : null;
+              const totalBg: React.CSSProperties = { background: 'rgba(8,145,178,0.08)', borderTop: '2px solid #1a4a5a' };
+              const tdT: React.CSSProperties = { ...tdStyle, fontWeight: 700, color: '#e2e8f0' };
+              const tdTL: React.CSSProperties = { ...tdLeft, fontWeight: 700, color: '#e2e8f0' };
+              if (view === 'funnel') {
+                return (
+                  <tr style={totalBg}>
+                    <td style={tdTL}>Total</td>
+                    <td style={tdT}>{fmtD(t.spend)}</td>
+                    <td style={tdT}>{t.traffic > 0 ? fmtN(t.traffic) : '—'}</td>
+                    <td style={tdT}>{noFunnel ? '—' : fmtRate(t.traffic > 0 ? t.starts / t.traffic : null)}</td>
+                    <td style={tdT}>{t.starts > 0 ? fmtN(t.starts) : '—'}</td>
+                    <td style={tdT}>{noFunnel ? '—' : fmtRate(t.starts > 0 ? t.tofu / t.starts : null)}</td>
+                    <td style={tdT}>{t.tofu > 0 ? fmtN(t.tofu) : '—'}</td>
+                    <td style={tdT}>{noFunnel ? '—' : fmtRate(t.tofu > 0 ? t.funded / t.tofu : null)}</td>
+                    <td style={tdT}>{t.funded > 0 ? fmtN(t.funded) : '—'}</td>
+                    <td style={tdT}>{noFunnel ? '—' : fmtRate(t.traffic > 0 ? t.funded / t.traffic : null)}</td>
+                    <td style={tdT}>{noFunnel ? '—' : fmtCostPerClick(t.traffic > 0 ? t.spend / t.traffic : null)}</td>
+                  </tr>
+                );
+              }
+              return (
+                <tr style={totalBg}>
+                  <td style={tdTL}>Total</td>
+                  <td style={tdT}>{fmtD(t.spend)}</td>
+                  <td style={tdT}>{t.starts > 0 ? fmtN(t.starts) : '—'}</td>
+                  <td style={tdT}>{tCpStart !== null ? fmtD(tCpStart) : '—'}</td>
+                  <td style={tdT}>{t.tofu > 0 ? fmtN(t.tofu) : '—'}</td>
+                  <td style={tdT}>{tCpTofu !== null ? fmtD(tCpTofu) : '—'}</td>
+                  <td style={tdT}>{fmtN(t.funded)}</td>
+                  <td style={tdT}>{fmtD(t.fundedDollars)}</td>
+                  {hasPixel && <td style={tdT}>{t.pixelFundedDollars > 0 ? fmtD(t.pixelFundedDollars) : '—'}</td>}
+                  <td style={tdT}>{tCpFunded !== null ? fmtD(tCpFunded) : '—'}</td>
+                  <td style={{ ...tdT, color: tRoas !== null ? roasColor(tRoas) : '#8899aa' }}>{tRoas !== null ? fmtR(tRoas) : '—'}</td>
+                  {hasPixel && <td style={{ ...tdT, color: tPixelRoas !== null ? roasColor(tPixelRoas) : '#8899aa' }}>{tPixelRoas !== null ? fmtR(tPixelRoas) : '—'}</td>}
+                </tr>
+              );
+            })()}
           </tbody>
         </table>
       </div>

@@ -433,7 +433,12 @@ export default function Home() {
     }
 
     const query = params.toString();
-    router.replace(query ? `/?${query}` : '/', { scroll: false });
+    const newPath = query ? `/?${query}` : '/';
+    // Skip the replace if the target URL already matches — prevents a feedback loop
+    // when router.replace causes a remount (observed in next 16.2.x on the Ad Network toggle).
+    const currentPath = window.location.pathname + window.location.search;
+    if (newPath === currentPath) return;
+    router.replace(newPath, { scroll: false });
   }, [urlInitialized, navMode, activeTab, disView, selectedAccountId, dateRange, customStart, customEnd, urlSyncTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
 

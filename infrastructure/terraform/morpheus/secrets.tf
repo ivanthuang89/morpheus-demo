@@ -131,6 +131,25 @@ resource "aws_secretsmanager_secret_version" "looker_client_secret" {
   }
 }
 
+# --- Google service account JSON ---
+# Consumed by lib/google-auth.ts as GOOGLE_SERVICE_ACCOUNT_JSON.
+# Value is the full JSON key file contents for
+# morpheus-sheets@morpheus-490203.iam.gserviceaccount.com.
+resource "aws_secretsmanager_secret" "google_service_account_json" {
+  name        = "${var.name_prefix}_google_service_account_json"
+  description = "Google service account JSON for ${var.app_name} (Sheets access)"
+  kms_key_id  = aws_kms_key.morpheus.arn
+}
+
+resource "aws_secretsmanager_secret_version" "google_service_account_json" {
+  secret_id     = aws_secretsmanager_secret.google_service_account_json.id
+  secret_string = "REPLACE_ME"
+
+  lifecycle {
+    ignore_changes = [secret_string]
+  }
+}
+
 # --- Cloudflare Tunnel token ---
 # Created in Cloudflare Zero Trust dashboard → Networks → Tunnels
 # Configure hostname: morpheus.dealmaker-labs.com → http://localhost:3000

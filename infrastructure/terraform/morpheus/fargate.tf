@@ -70,6 +70,7 @@ resource "aws_iam_role_policy" "ecs_task_execution_secrets" {
           aws_secretsmanager_secret.slack_bot_token.arn,
           aws_secretsmanager_secret.looker_client_id.arn,
           aws_secretsmanager_secret.looker_client_secret.arn,
+          aws_secretsmanager_secret.google_service_account_json.arn,
           aws_secretsmanager_secret.tunnel_token.arn,
         ]
       },
@@ -153,6 +154,7 @@ resource "aws_ecs_task_definition" "morpheus" {
         { name = "SLACK_BOT_TOKEN", valueFrom = aws_secretsmanager_secret.slack_bot_token.arn },
         { name = "LOOKER_CLIENT_ID", valueFrom = aws_secretsmanager_secret.looker_client_id.arn },
         { name = "LOOKER_CLIENT_SECRET", valueFrom = aws_secretsmanager_secret.looker_client_secret.arn },
+        { name = "GOOGLE_SERVICE_ACCOUNT_JSON", valueFrom = aws_secretsmanager_secret.google_service_account_json.arn },
       ]
 
       logConfiguration = {

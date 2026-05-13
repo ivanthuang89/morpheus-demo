@@ -223,13 +223,12 @@ docker compose down
 
 ### Google Sheets authentication
 
-The app authenticates to Google Sheets using a hardcoded service account (`morpheus-sheets@morpheus-490203.iam.gserviceaccount.com`) with an embedded private key. This key appears in 6 locations:
-- `lib/dis.ts` (`getDisAuth()`)
-- `lib/sheets.ts` (`buildPartnershipsData()`, `fetchSheetsData()`, `buildAccountsList()`)
-- `app/api/age-match/route.ts` (`getAuth()`)
-- `app/api/pdf-analysis/route.ts`
+The app authenticates to Google Sheets using service account `morpheus-sheets@morpheus-490203.iam.gserviceaccount.com`. Credentials are read from env vars by the `getGoogleAuth()` helper in `lib/google-auth.ts`:
 
-**TODO:** Extract to a `GOOGLE_SERVICE_ACCOUNT_KEY` environment variable injected via Secrets Manager. Deferred to a follow-up task — the app works as-is with embedded credentials.
+- `GOOGLE_SERVICE_ACCOUNT_JSON` — full service-account JSON blob (preferred), or
+- `GOOGLE_SERVICE_ACCOUNT_EMAIL` + `GOOGLE_SERVICE_ACCOUNT_KEY` — split form (`\n`-escaped key OK)
+
+In AWS the JSON is injected via Secrets Manager → ECS task definition. Locally, set them in `.env.local`.
 
 ---
 

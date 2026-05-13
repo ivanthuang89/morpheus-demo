@@ -154,9 +154,14 @@ Same OIDC pattern, scoped to `DealMakerTech/morpheus:main`.
 
 ---
 
-## Phase 3: Google Service Account Extraction — DEFERRED
+## Phase 3: Google Service Account Extraction — DONE
 
-The hardcoded private key will remain as-is for now. The app will work because the credentials are embedded in the code. This should be extracted to a `GOOGLE_SERVICE_ACCOUNT_KEY` env var in a follow-up task.
+The service-account credentials are now read from env vars by `lib/google-auth.ts`:
+
+- `GOOGLE_SERVICE_ACCOUNT_JSON` — full JSON blob (preferred), or
+- `GOOGLE_SERVICE_ACCOUNT_EMAIL` + `GOOGLE_SERVICE_ACCOUNT_KEY` — split form
+
+Inject via Secrets Manager → ECS task definition in production.
 
 ---
 

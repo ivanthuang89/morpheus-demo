@@ -3126,7 +3126,11 @@ export default function DISTab({
 
       {/* Agents view — always mounted to persist chat state across sub-tab switches */}
       <div className={view !== 'agents' ? 'hidden' : ''}>
-        <AgentsChatView rows={data?.rows ?? []} externalQuery={agentPrefill} issuerName={selectedClient || undefined} />
+        <AgentsChatView
+          rows={data?.rows ?? []}
+          externalQuery={agentPrefill}
+          issuerName={selectedClient || savedIssuerState?.issuerName || initialDeepParams?.dis_issuer || undefined}
+        />
       </div>
 
       {/* Library view */}

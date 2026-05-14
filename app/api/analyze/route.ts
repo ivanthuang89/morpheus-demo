@@ -318,6 +318,44 @@ function buildContentAnalysisContext(rows: CaRow[]): string {
   return `\n\nCONTENT ANALYSIS — NEWSLETTER PLACEMENT INTELLIGENCE (actual article copy, angles, and proof points from recent sends)\n\n${sections.join('\n\n---\n\n')}`;
 }
 
+function rowDateRange(dates: string[]): { earliest: string; latest: string } | null {
+  const parsed = dates.map(d => parseDateStr(d)).filter(Boolean) as Date[];
+  if (parsed.length === 0) return null;
+  const minTs = Math.min(...parsed.map(d => d.getTime()));
+  const maxTs = Math.max(...parsed.map(d => d.getTime()));
+  const fmt = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return { earliest: fmt(new Date(minTs)), latest: fmt(new Date(maxTs)) };
+}
+
+function buildDataCoverageBlock(
+  disRows: { date: string }[],
+  partnershipRows: { date: string }[],
+  caRows: { date: string }[],
+  effectiveStart: string,
+  effectiveEnd: string,
+): string {
+  const lines: string[] = [];
+  if (disRows.length > 0) {
+    const range = rowDateRange(disRows.map(r => r.date));
+    lines.push(`- Newsletter sends in context: ${disRows.length} rows${range ? ` spanning ${range.earliest} to ${range.latest}` : ''}`);
+  }
+  if (partnershipRows.length > 0) {
+    lines.push(`- Partnerships data: ${partnershipRows.length} rows for date range ${effectiveStart} to ${effectiveEnd}`);
+  }
+  if (caRows.length > 0) {
+    const range = rowDateRange(caRows.map(r => r.date));
+    lines.push(`- Content Repository: ${caRows.length} rows${range ? ` spanning ${range.earliest} to ${range.latest}` : ''}`);
+  }
+  if (lines.length === 0) return '';
+  return `\n\nDATA COVERAGE:\n${lines.join('\n')}\n\nYou ONLY have data for the periods listed above. Do not reference, estimate, or construct analysis for any time period outside these ranges.`;
+}
+
+const CRITICAL_DATA_RULES = `\n\nCRITICAL DATA RULES:
+1. You must only reference data that is explicitly present in your context. Never infer, estimate, or reconstruct data for time periods not covered in your context.
+2. If asked about a time period you don't have data for, say exactly: "I don't have data for that period. My newsletter data covers [date range]. I can answer this question for that window if helpful."
+3. Never retract and re-assert a different answer to the same question. If you are uncertain about your data, say so immediately rather than providing an answer and then walking it back.
+4. If you catch yourself about to reference a month or date range not in your DATA COVERAGE section, stop and tell the user what you actually have instead.`;
+
 function buildContentIntelligenceContext(rows: CaRow[], matchLabel: string): string {
   if (rows.length === 0) return '';
   const sorted = [...rows].sort((a, b) => b.roas - a.roas);
@@ -559,6 +597,7 @@ export async function POST(req: NextRequest) {
     // DIS data — filter by issuer when account name is known, else cross-account
     const disResult = await fetchDISRows().catch(() => null);
     let disContext = '';
+    let disContextRows: { date: string }[] = [];
     if (disResult) {
       const issuerName = (accountName ?? '').trim();
       console.log(`[analyze] issuer filter: "${issuerName}" — checking against ${disResult.length} total rows`);
@@ -569,10 +608,15 @@ export async function POST(req: NextRequest) {
           return clientLower.includes(issuerLower) || issuerLower.includes(clientLower);
         });
         console.log(`[analyze] issuer matched rows: ${matched.length}`);
-        disContext = matched.length > 0
-          ? buildDISIssuerContext(matched, issuerName)
-          : buildDISContext(disResult);
+        if (matched.length > 0) {
+          disContextRows = matched;
+          disContext = buildDISIssuerContext(matched, issuerName);
+        } else {
+          disContextRows = disResult;
+          disContext = buildDISContext(disResult);
+        }
       } else {
+        disContextRows = disResult;
         disContext = buildDISContext(disResult);
       }
     }
@@ -665,7 +709,22 @@ export async function POST(req: NextRequest) {
       ? `\n\nRECOMMENDED ACTIONS (top priorities — Next Steps must align with these):\n${recommendedActions}`
       : '';
     const crossChannelBlock = !reportMode ? CROSS_CHANNEL_INTEL : '';
-    const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, dateRangeContext, sheetsContext, geoContext, ageContext, dualPartnershipsContext, partnershipsContext, disContext, contentAnalysisContext, crossChannelBlock, clientContext, recommendedActionsBlock].filter(Boolean).join('');
+
+    // Data coverage + critical data rules — injected when DIS, partnerships, or CA data is present
+    const filteredPartnershipRowsForCoverage = rawPartnershipRows.filter(r => {
+      const d = parsePartnershipDate(r.date);
+      return d && d >= new Date(effectiveStart + 'T00:00:00') && d <= new Date(effectiveEnd + 'T23:59:59');
+    });
+    const dataCoverageBlock = buildDataCoverageBlock(
+      disContextRows,
+      filteredPartnershipRowsForCoverage,
+      contentAnalysisRows,
+      effectiveStart,
+      effectiveEnd,
+    );
+    const criticalDataRulesBlock = dataCoverageBlock ? CRITICAL_DATA_RULES : '';
+
+    const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, dateRangeContext, dataCoverageBlock, sheetsContext, geoContext, ageContext, dualPartnershipsContext, partnershipsContext, disContext, contentAnalysisContext, crossChannelBlock, clientContext, recommendedActionsBlock, criticalDataRulesBlock].filter(Boolean).join('');
 
     try {
       const stream = await anthropic.messages.stream({

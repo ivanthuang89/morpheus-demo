@@ -189,8 +189,13 @@ function normalizePlacement(p: string): string {
 
 function parseDisDate(dateStr: string): Date | null {
   if (!dateStr) return null;
-  const mdy = dateStr.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-  if (mdy) return new Date(parseInt(mdy[3]), parseInt(mdy[1]) - 1, parseInt(mdy[2]));
+  // M/D/YY or M/D/YYYY (DIS rows use 2-digit year e.g. "1/1/26")
+  const mdy = dateStr.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+  if (mdy) {
+    const yr = parseInt(mdy[3]) < 100 ? 2000 + parseInt(mdy[3]) : parseInt(mdy[3]);
+    return new Date(yr, parseInt(mdy[1]) - 1, parseInt(mdy[2]));
+  }
+  // YYYY-MM-DD (used by date inputs and ISO strings)
   const ymd = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (ymd) return new Date(parseInt(ymd[1]), parseInt(ymd[2]) - 1, parseInt(ymd[3]));
   return null;
@@ -2935,6 +2940,15 @@ export default function DISTab({
         if (dir === 'asc' || dir === 'desc') { setSortKey(key); setSortDir(dir); }
       }
     }
+    // Date filter — restore preset or custom range
+    if (initialDeepParams.date) {
+      const d = initialDeepParams.date as 'all' | '2024' | '2025' | '2026' | 'custom';
+      setDateFilter(d);
+      if (d === 'custom') {
+        if (initialDeepParams.start) setCustomStart(initialDeepParams.start);
+        if (initialDeepParams.end)   setCustomEnd(initialDeepParams.end);
+      }
+    }
     // Matchmaker — pre-populate savedIssuerState so IssuerMatchView picks it up
     if (initialDeepParams.dis_issuer) {
       setSavedIssuerState({ issuerName: initialDeepParams.dis_issuer, campaignStage: urlToStage(initialDeepParams.dis_stage ?? ''), results: [] });
@@ -2948,8 +2962,11 @@ export default function DISTab({
       publisher: publisherSearch || null,
       issuer:    selectedClient || null,
       sort:      (sortKey !== 'avgRoas' || sortDir !== 'desc') ? `${sortKey}_${sortDir}` : null,
+      date:      dateFilter !== 'all' ? dateFilter : null,
+      start:     dateFilter === 'custom' && customStart ? customStart : null,
+      end:       dateFilter === 'custom' && customEnd   ? customEnd   : null,
     });
-  }, [publisherSearch, selectedClient, sortKey, sortDir]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [publisherSearch, selectedClient, sortKey, sortDir, dateFilter, customStart, customEnd]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Fetch data ───────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -2990,12 +3007,14 @@ export default function DISTab({
     if (dateFilter === 'all') return clientFilteredRows;
     if (dateFilter === 'custom') {
       const start = customStart ? parseDisDate(customStart) : null;
-      const end = customEnd ? parseDisDate(customEnd) : null;
+      const end   = customEnd   ? parseDisDate(customEnd)   : null;
+      if (!start && !end) return clientFilteredRows;
       return clientFilteredRows.filter(r => {
         const d = parseDisDate(r.date);
         if (!d) return true;
-        if (start && d < start) return false;
-        if (end && d > end) return false;
+        const dTs = d.getTime();
+        if (start && dTs < start.getTime()) return false;
+        if (end   && dTs > end.getTime())   return false;
         return true;
       });
     }

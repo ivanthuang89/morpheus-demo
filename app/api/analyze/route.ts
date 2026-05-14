@@ -8,7 +8,7 @@ import { fetchDailyPacingData, fetchGeoData, groupLookerDailyRows } from '@/lib/
 // TODO: restore age affinity scoring when Age Match sheet connection is fixed.
 // import { buildAgeContext, type AgeRow } from '@/lib/sheets';
 // import { fetchAgeData } from '@/lib/looker';
-import { fetchDISRows, buildDISContext, buildDISIssuerContext, getDisAuth } from '@/lib/dis';
+import { fetchDISRows, buildDISContext, buildDISIssuerContext, getDisAuth, type DisRow } from '@/lib/dis';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300; // 5 minutes — DIS analyze can take 2+ min with large context
@@ -327,6 +327,135 @@ function rowDateRange(dates: string[]): { earliest: string; latest: string } | n
   return { earliest: fmt(new Date(minTs)), latest: fmt(new Date(maxTs)) };
 }
 
+// CHANGE 1 — detect time window from user's last message
+function detectTimeWindow(messages: { role: string; content: string }[]): {
+  start: Date; end: Date; label: string;
+} {
+  const lastMsg = [...messages].reverse().find(m => m.role === 'user')?.content ?? '';
+  const q = lastMsg.toLowerCase();
+  const today = new Date(); today.setHours(23, 59, 59, 999);
+  const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
+
+  const MONTH_NAMES = ['january','february','march','april','may','june','july','august','september','october','november','december'];
+  const MONTH_ABBR  = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+
+  const yearMatch = q.match(/\b(202[0-9])\b/);
+  const year = yearMatch ? parseInt(yearMatch[1]) : null;
+
+  let monthIdx = -1;
+  for (let i = 0; i < 12; i++) {
+    if (new RegExp(`\\b${MONTH_NAMES[i]}\\b|\\b${MONTH_ABBR[i]}\\b`).test(q)) { monthIdx = i; break; }
+  }
+
+  const qMatch = q.match(/\bq([1-4])\b/);
+  const quarter = qMatch ? parseInt(qMatch[1]) : null;
+
+  if (/\bthis month\b/.test(q)) {
+    return { start: new Date(todayStart.getFullYear(), todayStart.getMonth(), 1), end: today, label: 'this month' };
+  }
+  if (/\bthis year\b/.test(q)) {
+    return { start: new Date(todayStart.getFullYear(), 0, 1), end: today, label: String(todayStart.getFullYear()) };
+  }
+  if (/\blast month\b/.test(q)) {
+    const d = new Date(todayStart.getFullYear(), todayStart.getMonth() - 1, 1);
+    return {
+      start: d,
+      end: new Date(d.getFullYear(), d.getMonth() + 1, 0, 23, 59, 59, 999),
+      label: `${MONTH_NAMES[d.getMonth()].charAt(0).toUpperCase() + MONTH_NAMES[d.getMonth()].slice(1)} ${d.getFullYear()}`,
+    };
+  }
+  const lastNMatch = q.match(/\blast\s+(\d+)\s*days?\b/);
+  if (lastNMatch) {
+    const n = parseInt(lastNMatch[1]);
+    const start = new Date(todayStart); start.setDate(start.getDate() - n);
+    return { start, end: today, label: `last ${n} days` };
+  }
+  if (year !== null && monthIdx < 0 && !quarter) {
+    const start = new Date(year, 0, 1);
+    const end = new Date(Math.min(new Date(year, 11, 31, 23, 59, 59, 999).getTime(), today.getTime()));
+    return { start, end, label: String(year) };
+  }
+  if (monthIdx >= 0) {
+    const resolvedYear = year ?? (monthIdx > todayStart.getMonth() ? todayStart.getFullYear() - 1 : todayStart.getFullYear());
+    const start = new Date(resolvedYear, monthIdx, 1);
+    const end = new Date(Math.min(new Date(resolvedYear, monthIdx + 1, 0, 23, 59, 59, 999).getTime(), today.getTime()));
+    return { start, end, label: `${MONTH_NAMES[monthIdx].charAt(0).toUpperCase() + MONTH_NAMES[monthIdx].slice(1)} ${resolvedYear}` };
+  }
+  if (quarter) {
+    const resolvedYear = year ?? todayStart.getFullYear();
+    const qStartMonth = (quarter - 1) * 3;
+    const start = new Date(resolvedYear, qStartMonth, 1);
+    const end = new Date(Math.min(new Date(resolvedYear, qStartMonth + 3, 0, 23, 59, 59, 999).getTime(), today.getTime()));
+    return { start, end, label: `Q${quarter} ${resolvedYear}` };
+  }
+  // Default: last 90 days
+  const dfStart = new Date(todayStart); dfStart.setDate(dfStart.getDate() - 90);
+  return { start: dfStart, end: today, label: 'last 90 days' };
+}
+
+// CHANGE 3+4 — monthly summaries + top 25 individual sends for Planning Agent context
+function buildNewsletterAgentContext(
+  rows: DisRow[],
+  windowStart: Date,
+  windowEnd: Date,
+  windowLabel: string,
+  issuerName?: string,
+): { context: string; filteredCount: number } {
+  const filtered = rows.filter(r => {
+    const d = parseDateStr(r.date) ?? (r.date ? new Date(r.date) : null);
+    if (!d) return false;
+    return d >= windowStart && d <= windowEnd;
+  });
+  if (filtered.length === 0) return { context: '', filteredCount: 0 };
+
+  const MN = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  const fmtMoney = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
+  const blendedRoas = (fd: number, sp: number) => sp > 0 ? Math.round(fd / sp * 100) : 0;
+  const top3 = (map: Map<string, { spend: number; fundedDollars: number }>) =>
+    [...map.entries()]
+      .filter(([, v]) => v.spend > 0)
+      .map(([name, v]) => ({ name, roas: blendedRoas(v.fundedDollars, v.spend) }))
+      .sort((a, b) => b.roas - a.roas)
+      .slice(0, 3)
+      .map(x => `${x.name} (${x.roas}%)`)
+      .join(', ') || 'N/A';
+
+  type MonthBucket = { year: number; month: number; sends: number; spend: number; funded: number; fundedDollars: number; pubMap: Map<string, { spend: number; fundedDollars: number }>; issuerMap: Map<string, { spend: number; fundedDollars: number }> };
+  const monthMap = new Map<string, MonthBucket>();
+
+  for (const r of filtered) {
+    const d = parseDateStr(r.date) ?? (r.date ? new Date(r.date) : null);
+    if (!d) continue;
+    const key = `${d.getFullYear()}-${String(d.getMonth()).padStart(2, '0')}`;
+    if (!monthMap.has(key)) monthMap.set(key, { year: d.getFullYear(), month: d.getMonth(), sends: 0, spend: 0, funded: 0, fundedDollars: 0, pubMap: new Map(), issuerMap: new Map() });
+    const m = monthMap.get(key)!;
+    m.sends++; m.spend += r.spend; m.funded += r.funded; m.fundedDollars += r.fundedDollars;
+    if (r.publisher) {
+      const p = m.pubMap.get(r.publisher) ?? { spend: 0, fundedDollars: 0 };
+      p.spend += r.spend; p.fundedDollars += r.fundedDollars; m.pubMap.set(r.publisher, p);
+    }
+    if (r.client) {
+      const c = m.issuerMap.get(r.client) ?? { spend: 0, fundedDollars: 0 };
+      c.spend += r.spend; c.fundedDollars += r.fundedDollars; m.issuerMap.set(r.client, c);
+    }
+  }
+
+  const sortedMonths = [...monthMap.entries()].sort(([a], [b]) => a.localeCompare(b));
+  const summaryLines = sortedMonths.map(([, m]) =>
+    `${MN[m.month]} ${m.year}: ${m.sends} sends · ${fmtMoney(m.spend)} spend · ${m.funded} funded investors · ${blendedRoas(m.fundedDollars, m.spend)}% blended ROAS\nTop publishers: ${top3(m.pubMap)}\nTop issuers: ${top3(m.issuerMap)}`
+  );
+
+  const top25 = [...filtered]
+    .filter(r => r.spend > 0)
+    .sort((a, b) => b.fundedRoas - a.fundedRoas)
+    .slice(0, 25)
+    .map(r => `  [${r.date}] ${r.publisher} | ${r.client || '\u2014'} | ${r.placement.slice(0, 50)} | ${fmtMoney(r.spend)} spend | ${fmtMoney(r.fundedDollars)} funded | ${Math.round(r.fundedRoas)}% ROAS`);
+
+  const issuerNote = issuerName ? ` \u2014 ${issuerName}` : '';
+  const context = `\n\nNEWSLETTER PERFORMANCE \u2014 MONTHLY SUMMARIES${issuerNote} (${windowLabel}):\n\n${summaryLines.join('\n\n')}\n\nTOP 25 SENDS BY ROAS (${windowLabel}):\n${top25.join('\n')}`;
+  return { context, filteredCount: filtered.length };
+}
+
 function buildDataCoverageBlock(
   disContextCount: number,
   totalDisRows: number,
@@ -335,6 +464,7 @@ function buildDataCoverageBlock(
   caRows: { date: string }[],
   effectiveStart: string,
   effectiveEnd: string,
+  windowLabel?: string,
 ): string {
   const lines: string[] = [];
   let disEarliestDate = '';
@@ -343,9 +473,15 @@ function buildDataCoverageBlock(
     const allRange = rowDateRange(allDisRows.map(r => r.date));
     disEarliestDate = allRange?.earliest ?? '';
     const fullRange = allRange ? `${allRange.earliest} to ${allRange.latest}` : 'unknown';
-    lines.push(`Total newsletter sends available in the morpheus database: ${totalDisRows}`);
-    lines.push(`Sends included in this context: ${disContextCount} (most recent, sorted by date descending)`);
-    lines.push(`Full date range of all available data: ${fullRange}`);
+    if (windowLabel) {
+      // Agent call — show filtered window info
+      lines.push(`Newsletter data filtered to: ${windowLabel} \u2014 ${disContextCount} sends`);
+      lines.push(`Full database coverage: ${fullRange} (${totalDisRows} total sends)`);
+    } else {
+      lines.push(`Total newsletter sends available in the morpheus database: ${totalDisRows}`);
+      lines.push(`Sends included in this context: ${disContextCount} (most recent, sorted by date descending)`);
+      lines.push(`Full date range of all available data: ${fullRange}`);
+    }
   }
 
   if (partnershipRows.length > 0) {
@@ -608,10 +744,12 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // DIS data — filter by issuer when account name is known, else cross-account
-    // Planning Agent calls pass systemPromptOverride; give them a larger row window for trend analysis
+    // DIS data — Planning Agent calls use time-windowed monthly summaries; Paid Media keeps existing format
     const isAgentCall = !!systemPromptOverride;
     const disRowLimit = isAgentCall ? 500 : 150;
+
+    // CHANGE 1: detect time window from user message (agent calls only)
+    const timeWindow = isAgentCall ? detectTimeWindow(messages ?? []) : null;
 
     const disResult = await fetchDISRows().catch(() => null);
     let disContext = '';
@@ -620,6 +758,9 @@ export async function POST(req: NextRequest) {
     if (disResult) {
       const issuerName = (accountName ?? '').trim();
       console.log(`[analyze] issuer filter: "${issuerName}" — checking against ${disResult.length} total rows (limit=${disRowLimit})`);
+
+      // Resolve issuer-specific rows (or full set for cross-account)
+      let baseRows: DisRow[];
       if (issuerName) {
         const issuerLower = issuerName.toLowerCase();
         const matched = disResult.filter(r => {
@@ -627,19 +768,33 @@ export async function POST(req: NextRequest) {
           return clientLower.includes(issuerLower) || issuerLower.includes(clientLower);
         });
         console.log(`[analyze] issuer matched rows: ${matched.length}`);
-        if (matched.length > 0) {
-          disContextRows = matched;
-          disContextCount = Math.min(matched.length, disRowLimit);
-          disContext = buildDISIssuerContext(matched, issuerName, disRowLimit);
-        } else {
-          disContextRows = disResult;
-          disContextCount = disResult.length; // cross-account uses aggregated context
-          disContext = buildDISContext(disResult);
-        }
+        baseRows = matched.length > 0 ? matched : disResult;
       } else {
-        disContextRows = disResult;
-        disContextCount = disResult.length;
-        disContext = buildDISContext(disResult);
+        baseRows = disResult;
+      }
+      disContextRows = baseRows;
+
+      if (isAgentCall && timeWindow) {
+        // CHANGE 2+3+4: filter to detected window, build monthly summaries + top 25 sends
+        const { context, filteredCount } = buildNewsletterAgentContext(
+          baseRows,
+          timeWindow.start,
+          timeWindow.end,
+          timeWindow.label,
+          issuerName || undefined,
+        );
+        disContext = context;
+        disContextCount = filteredCount;
+        console.log(`[analyze] agent newsletter context — window: "${timeWindow.label}", filtered: ${filteredCount} sends`);
+      } else {
+        // Paid Media: existing aggregated or issuer-specific context
+        if (issuerName && baseRows !== disResult) {
+          disContextCount = Math.min(baseRows.length, disRowLimit);
+          disContext = buildDISIssuerContext(baseRows, issuerName, disRowLimit);
+        } else {
+          disContextCount = baseRows.length;
+          disContext = buildDISContext(baseRows);
+        }
       }
     }
 
@@ -745,6 +900,7 @@ export async function POST(req: NextRequest) {
       contentAnalysisRows,
       effectiveStart,
       effectiveEnd,
+      timeWindow?.label,
     );
     const criticalDataRulesBlock = dataCoverageBlock ? CRITICAL_DATA_RULES : '';
 

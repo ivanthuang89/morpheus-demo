@@ -251,8 +251,8 @@ function parseDateStr(s: string): Date | null {
   return null;
 }
 
-async function fetchContentAnalysisRows(issuerName: string, effectiveStart: string, effectiveEnd: string): Promise<CaRow[]> {
-  if (!issuerName) return [];
+async function fetchContentAnalysisRows(issuerName: string, publisherName: string, effectiveStart: string, effectiveEnd: string): Promise<CaRow[]> {
+  if (!issuerName && !publisherName) return [];
   const auth = getDisAuth(['https://www.googleapis.com/auth/spreadsheets.readonly']);
   const sheets = google.sheets({ version: 'v4', auth });
   const res = await sheets.spreadsheets.values.get({
@@ -261,6 +261,7 @@ async function fetchContentAnalysisRows(issuerName: string, effectiveStart: stri
   });
   const SKIP = new Set(['unavailable', 'analysis_failed', '']);
   const issuerLower = issuerName.toLowerCase();
+  const publisherLower = publisherName.toLowerCase();
   const rangeStart = new Date(effectiveStart + 'T00:00:00');
   const rangeEnd   = new Date(effectiveEnd   + 'T23:59:59');
   return (res.data.values ?? []).slice(1)
@@ -278,15 +279,17 @@ async function fetchContentAnalysisRows(issuerName: string, effectiveStart: stri
     }))
     .filter(r => {
       const rIssuer = r.issuer.toLowerCase();
-      if (!rIssuer.includes(issuerLower) && !issuerLower.includes(rIssuer)) return false;
+      const rPublisher = r.publisher.toLowerCase();
+      const issuerMatch = issuerLower && (rIssuer.includes(issuerLower) || issuerLower.includes(rIssuer));
+      const publisherMatch = publisherLower && (rPublisher.includes(publisherLower) || publisherLower.includes(rPublisher));
+      if (!issuerMatch && !publisherMatch) return false;
       if (SKIP.has(r.angle.toLowerCase())) return false;
-      if (!r.placementText) return false;
       const d = parseDateStr(r.date);
       if (d && (d < rangeStart || d > rangeEnd)) return false;
       return true;
     })
     .sort((a, b) => b.roas - a.roas)
-    .slice(0, 25);
+    .slice(0, 50);
 }
 
 function buildContentAnalysisContext(rows: CaRow[]): string {
@@ -313,6 +316,23 @@ function buildContentAnalysisContext(rows: CaRow[]): string {
   }
 
   return `\n\nCONTENT ANALYSIS — NEWSLETTER PLACEMENT INTELLIGENCE (actual article copy, angles, and proof points from recent sends)\n\n${sections.join('\n\n---\n\n')}`;
+}
+
+function buildContentIntelligenceContext(rows: CaRow[], matchLabel: string): string {
+  if (rows.length === 0) return '';
+  const sorted = [...rows].sort((a, b) => b.roas - a.roas);
+  const lines = sorted.map((r, i) => {
+    const base = `[${r.date}] ${r.publisher} \u00d7 ${r.issuer} | ${r.placement} | ROAS: ${r.roas}%
+Angle: ${r.angle}
+Proof Points: ${r.proofPoints}
+CTA Framing: ${r.ctaFraming}
+Tone: ${r.tone}`;
+    if (i < 10 && r.placementText) {
+      return base + `\nPlacement Text: ${r.placementText.slice(0, 500)}${r.placementText.length > 500 ? '...' : ''}`;
+    }
+    return base;
+  });
+  return `\n\nCONTENT REPOSITORY — Creative Intelligence for ${matchLabel}:\n${lines.join('\n\n')}`;
 }
 
 const ROAS_BENCHMARKS = `PERFORMANCE BENCHMARKS — apply these consistently in every response:
@@ -428,7 +448,7 @@ export async function POST(req: NextRequest) {
       clientContext, accountId, keyDates,
       accountName, dateLabel, userPreferences,
       recommendedActions, dateRange, startDate, endDate,
-      chipMode,
+      chipMode, publisher,
     } = await req.json();
 
     // Chip mode: fast, non-streaming follow-up chip generation — fires in parallel with main response
@@ -480,9 +500,11 @@ export async function POST(req: NextRequest) {
     const portalId = account?.portalId ?? '';
 
     // ── Context cache check ────────────────────────────────────────────────────
+    const issuerSlug = (accountName ?? '').toLowerCase().replace(/\s+/g, '_').slice(0, 30);
+    const publisherSlug = (publisher ?? '').toLowerCase().replace(/\s+/g, '_').slice(0, 30);
     const cacheKey = dateRange === 'custom'
-      ? `${accountId ?? 'none'}_custom_${startDate ?? ''}_${endDate ?? ''}`
-      : `${accountId ?? 'none'}_${dateRange ?? 'last_30d'}`;
+      ? `${accountId ?? 'none'}_${issuerSlug}_${publisherSlug}_custom_${startDate ?? ''}_${endDate ?? ''}`
+      : `${accountId ?? 'none'}_${issuerSlug}_${publisherSlug}_${dateRange ?? 'last_30d'}`;
 
     const cachedCtx = contextCacheMap.get(cacheKey);
     let dailyRows: SheetRow[] = [];
@@ -508,7 +530,7 @@ export async function POST(req: NextRequest) {
         // TODO: restore age affinity scoring when Age Match sheet connection is fixed.
         // portalId ? fetchAgeData(portalId) : Promise.resolve([]),
         buildPartnershipsData(resolvedPartnershipsSheetId),
-        fetchContentAnalysisRows(accountName ?? '', effectiveStart, effectiveEnd),
+        fetchContentAnalysisRows(accountName ?? '', publisher ?? '', effectiveStart, effectiveEnd),
       ]);
       if (lookerDailyResult.status === 'fulfilled') {
         dailyRows = groupLookerDailyRows(lookerDailyResult.value);
@@ -590,10 +612,11 @@ export async function POST(req: NextRequest) {
       effectiveEnd,
     );
 
-    // Content Analysis — newsletter placement intelligence (excluded from report mode)
+    // Content Repository — creative intelligence (excluded from report mode)
     let contentAnalysisContext = '';
-    if (!reportMode) {
-      contentAnalysisContext = buildContentAnalysisContext(contentAnalysisRows);
+    if (!reportMode && contentAnalysisRows.length > 0) {
+      const matchLabel = [accountName, publisher].filter(Boolean).join(' / ') || 'this account';
+      contentAnalysisContext = buildContentIntelligenceContext(contentAnalysisRows, matchLabel);
     }
 
     // Log context sizes

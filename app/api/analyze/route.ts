@@ -328,26 +328,40 @@ function rowDateRange(dates: string[]): { earliest: string; latest: string } | n
 }
 
 function buildDataCoverageBlock(
-  disRows: { date: string }[],
+  disContextCount: number,
+  totalDisRows: number,
+  allDisRows: { date: string }[],
   partnershipRows: { date: string }[],
   caRows: { date: string }[],
   effectiveStart: string,
   effectiveEnd: string,
 ): string {
   const lines: string[] = [];
-  if (disRows.length > 0) {
-    const range = rowDateRange(disRows.map(r => r.date));
-    lines.push(`- Newsletter sends in context: ${disRows.length} rows${range ? ` spanning ${range.earliest} to ${range.latest}` : ''}`);
+  let disEarliestDate = '';
+
+  if (totalDisRows > 0) {
+    const allRange = rowDateRange(allDisRows.map(r => r.date));
+    disEarliestDate = allRange?.earliest ?? '';
+    const fullRange = allRange ? `${allRange.earliest} to ${allRange.latest}` : 'unknown';
+    lines.push(`Total newsletter sends available in the morpheus database: ${totalDisRows}`);
+    lines.push(`Sends included in this context: ${disContextCount} (most recent, sorted by date descending)`);
+    lines.push(`Full date range of all available data: ${fullRange}`);
   }
+
   if (partnershipRows.length > 0) {
-    lines.push(`- Partnerships data: ${partnershipRows.length} rows for date range ${effectiveStart} to ${effectiveEnd}`);
+    lines.push(`Partnerships data: ${partnershipRows.length} rows for date range ${effectiveStart} to ${effectiveEnd}`);
   }
   if (caRows.length > 0) {
     const range = rowDateRange(caRows.map(r => r.date));
-    lines.push(`- Content Repository: ${caRows.length} rows${range ? ` spanning ${range.earliest} to ${range.latest}` : ''}`);
+    lines.push(`Content Repository: ${caRows.length} rows${range ? ` spanning ${range.earliest} to ${range.latest}` : ''}`);
   }
   if (lines.length === 0) return '';
-  return `\n\nDATA COVERAGE:\n${lines.join('\n')}\n\nYou ONLY have data for the periods listed above. Do not reference, estimate, or construct analysis for any time period outside these ranges.`;
+
+  const scopeNote = disEarliestDate
+    ? `\n\nIf the user asks about trends or time periods beyond what is in this context, tell them the full dataset covers the date range above and offer to answer based on the sends you do have. Never say you only have a 30-day window — you have access to historical send intelligence going back to ${disEarliestDate}.`
+    : '';
+
+  return `\n\nDATA COVERAGE:\n${lines.join('\n')}${scopeNote}\n\nYou ONLY have data for the periods listed above. Do not reference, estimate, or construct analysis for any time period not represented in your actual context rows.`;
 }
 
 const CRITICAL_DATA_RULES = `\n\nCRITICAL DATA RULES:
@@ -595,12 +609,17 @@ export async function POST(req: NextRequest) {
     }
 
     // DIS data — filter by issuer when account name is known, else cross-account
+    // Planning Agent calls pass systemPromptOverride; give them a larger row window for trend analysis
+    const isAgentCall = !!systemPromptOverride;
+    const disRowLimit = isAgentCall ? 500 : 150;
+
     const disResult = await fetchDISRows().catch(() => null);
     let disContext = '';
     let disContextRows: { date: string }[] = [];
+    let disContextCount = 0;
     if (disResult) {
       const issuerName = (accountName ?? '').trim();
-      console.log(`[analyze] issuer filter: "${issuerName}" — checking against ${disResult.length} total rows`);
+      console.log(`[analyze] issuer filter: "${issuerName}" — checking against ${disResult.length} total rows (limit=${disRowLimit})`);
       if (issuerName) {
         const issuerLower = issuerName.toLowerCase();
         const matched = disResult.filter(r => {
@@ -610,13 +629,16 @@ export async function POST(req: NextRequest) {
         console.log(`[analyze] issuer matched rows: ${matched.length}`);
         if (matched.length > 0) {
           disContextRows = matched;
-          disContext = buildDISIssuerContext(matched, issuerName);
+          disContextCount = Math.min(matched.length, disRowLimit);
+          disContext = buildDISIssuerContext(matched, issuerName, disRowLimit);
         } else {
           disContextRows = disResult;
+          disContextCount = disResult.length; // cross-account uses aggregated context
           disContext = buildDISContext(disResult);
         }
       } else {
         disContextRows = disResult;
+        disContextCount = disResult.length;
         disContext = buildDISContext(disResult);
       }
     }
@@ -716,7 +738,9 @@ export async function POST(req: NextRequest) {
       return d && d >= new Date(effectiveStart + 'T00:00:00') && d <= new Date(effectiveEnd + 'T23:59:59');
     });
     const dataCoverageBlock = buildDataCoverageBlock(
-      disContextRows,
+      disContextCount,
+      disResult?.length ?? 0,
+      disResult ?? [],
       filteredPartnershipRowsForCoverage,
       contentAnalysisRows,
       effectiveStart,

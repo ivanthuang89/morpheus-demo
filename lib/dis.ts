@@ -109,12 +109,12 @@ function parseDisDate(s: string): number {
   return isNaN(d.getTime()) ? 0 : d.getTime();
 }
 
-export function buildDISIssuerContext(rows: DisRow[], issuerName: string): string {
+export function buildDISIssuerContext(rows: DisRow[], issuerName: string, limit = 150): string {
   if (rows.length === 0) return '';
 
   const sorted = [...rows]
     .sort((a, b) => parseDisDate(b.date) - parseDisDate(a.date))
-    .slice(0, 150);
+    .slice(0, limit);
 
   const lines = sorted.map(r =>
     `  [${r.date}] ${r.publisher} | Spend: $${Math.round(r.spend)} | Funded: ${r.funded} | Funded ROAS: ${Math.round(r.fundedRoas)}%`

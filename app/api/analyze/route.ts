@@ -393,7 +393,8 @@ function detectTimeWindow(messages: { role: string; content: string }[]): {
   return { start: dfStart, end: today, label: 'last 90 days' };
 }
 
-// CHANGE 3+4 — monthly summaries + top 25 individual sends for Planning Agent context
+// Monthly summaries + top 25 individual sends for Planning Agent context.
+// Always receives the full disResult — no issuer or publisher pre-filter applied here.
 function buildNewsletterAgentContext(
   rows: DisRow[],
   windowStart: Date,
@@ -411,16 +412,20 @@ function buildNewsletterAgentContext(
   const MN = ['January','February','March','April','May','June','July','August','September','October','November','December'];
   const fmtMoney = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
   const blendedRoas = (fd: number, sp: number) => sp > 0 ? Math.round(fd / sp * 100) : 0;
-  const top3 = (map: Map<string, { spend: number; fundedDollars: number }>) =>
-    [...map.entries()]
-      .filter(([, v]) => v.spend > 0)
-      .map(([name, v]) => ({ name, roas: blendedRoas(v.fundedDollars, v.spend) }))
-      .sort((a, b) => b.roas - a.roas)
-      .slice(0, 3)
-      .map(x => `${x.name} (${x.roas}%)`)
-      .join(', ') || 'N/A';
 
-  type MonthBucket = { year: number; month: number; sends: number; spend: number; funded: number; fundedDollars: number; pubMap: Map<string, { spend: number; fundedDollars: number }>; issuerMap: Map<string, { spend: number; fundedDollars: number }> };
+  // FIX 3: list ALL publishers/issuers with at least one send, sorted by spend descending
+  type PubEntry = { sends: number; spend: number; fundedDollars: number };
+  const allBySpend = (map: Map<string, PubEntry>) =>
+    [...map.entries()]
+      .filter(([, v]) => v.sends > 0)
+      .sort((a, b) => b[1].spend - a[1].spend)
+      .map(([name, v]) => `${name} (${v.sends} send${v.sends !== 1 ? 's' : ''}, ${fmtMoney(v.spend)}, ${blendedRoas(v.fundedDollars, v.spend)}% ROAS)`)
+      .join('; ') || 'N/A';
+
+  type MonthBucket = {
+    year: number; month: number; sends: number; spend: number; funded: number; fundedDollars: number;
+    pubMap: Map<string, PubEntry>; issuerMap: Map<string, PubEntry>;
+  };
   const monthMap = new Map<string, MonthBucket>();
 
   for (const r of filtered) {
@@ -431,19 +436,21 @@ function buildNewsletterAgentContext(
     const m = monthMap.get(key)!;
     m.sends++; m.spend += r.spend; m.funded += r.funded; m.fundedDollars += r.fundedDollars;
     if (r.publisher) {
-      const p = m.pubMap.get(r.publisher) ?? { spend: 0, fundedDollars: 0 };
-      p.spend += r.spend; p.fundedDollars += r.fundedDollars; m.pubMap.set(r.publisher, p);
+      const p = m.pubMap.get(r.publisher) ?? { sends: 0, spend: 0, fundedDollars: 0 };
+      p.sends++; p.spend += r.spend; p.fundedDollars += r.fundedDollars; m.pubMap.set(r.publisher, p);
     }
     if (r.client) {
-      const c = m.issuerMap.get(r.client) ?? { spend: 0, fundedDollars: 0 };
-      c.spend += r.spend; c.fundedDollars += r.fundedDollars; m.issuerMap.set(r.client, c);
+      const c = m.issuerMap.get(r.client) ?? { sends: 0, spend: 0, fundedDollars: 0 };
+      c.sends++; c.spend += r.spend; c.fundedDollars += r.fundedDollars; m.issuerMap.set(r.client, c);
     }
   }
 
   const sortedMonths = [...monthMap.entries()].sort(([a], [b]) => a.localeCompare(b));
-  const summaryLines = sortedMonths.map(([, m]) =>
-    `${MN[m.month]} ${m.year}: ${m.sends} sends · ${fmtMoney(m.spend)} spend · ${m.funded} funded investors · ${blendedRoas(m.fundedDollars, m.spend)}% blended ROAS\nTop publishers: ${top3(m.pubMap)}\nTop issuers: ${top3(m.issuerMap)}`
-  );
+  const summaryLines = sortedMonths.map(([, m]) => {
+    // FIX 4: log per-month publisher coverage
+    console.log(`[analyze] monthly summary ${MN[m.month].slice(0, 3)} ${m.year}: ${m.sends} sends, ${m.pubMap.size} publishers`);
+    return `${MN[m.month]} ${m.year}: ${m.sends} sends · ${fmtMoney(m.spend)} spend · ${m.funded} funded investors · ${blendedRoas(m.fundedDollars, m.spend)}% blended ROAS\nPublishers (${m.pubMap.size}, by spend): ${allBySpend(m.pubMap)}\nIssuers (${m.issuerMap.size}, by spend): ${allBySpend(m.issuerMap)}`;
+  });
 
   const top25 = [...filtered]
     .filter(r => r.spend > 0)
@@ -775,9 +782,10 @@ export async function POST(req: NextRequest) {
       disContextRows = baseRows;
 
       if (isAgentCall && timeWindow) {
-        // CHANGE 2+3+4: filter to detected window, build monthly summaries + top 25 sends
+        // FIX 1: always use full disResult for monthly summaries — never apply issuer filter here.
+        // The issuer filter in baseRows is only for the paid-media DIS context, not trend queries.
         const { context, filteredCount } = buildNewsletterAgentContext(
-          baseRows,
+          disResult,
           timeWindow.start,
           timeWindow.end,
           timeWindow.label,

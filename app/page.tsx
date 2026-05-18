@@ -365,7 +365,7 @@ export default function Home() {
     const start = p.get('start');
     const end = p.get('end');
 
-    if (tab === 'newsletter') { setNavMode('dis'); setDisView('library'); }
+    if (tab === 'newsletter' || tab === 'library') { setNavMode('dis'); setDisView('library'); }
     else if (tab === 'dis') { setNavMode('dis'); setDisView('matchmaker'); }
     else if (tab === 'content-repo') { setNavMode('dis'); setDisView('content-repo'); }
     else if (tab === 'dis-agents') { setNavMode('dis'); setDisView('agents'); }
@@ -402,7 +402,7 @@ export default function Home() {
 
     // Deep param keys that belong to each view (only include relevant ones)
     const VIEW_DEEP: Record<string, string[]> = {
-      newsletter:    ['publisher', 'issuer', 'sort'],
+      library:       ['publisher', 'issuer', 'sort'],
       dis:           ['dis_issuer', 'dis_publisher', 'dis_stage'],
       'content-repo': ['cr_publisher', 'cr_placement', 'cr_issuer', 'cr_sort'],
       pacing:        ['channel_type', 'channel_status', 'channel'],
@@ -410,7 +410,7 @@ export default function Home() {
     let viewKey = '';
 
     if (navMode === 'dis') {
-      const disTabMap: Record<DISView, string> = { library: 'newsletter', matchmaker: 'dis', 'content-repo': 'content-repo', agents: 'dis-agents' };
+      const disTabMap: Record<DISView, string> = { library: 'library', matchmaker: 'dis', 'content-repo': 'content-repo', agents: 'dis-agents' };
       viewKey = disTabMap[disView];
       params.set('tab', viewKey);
     } else if (activeTab !== 'overview') {

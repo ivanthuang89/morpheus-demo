@@ -673,6 +673,9 @@ export async function fetchCriticalPeriodsAudit(): Promise<{ rows: Record<string
 
 // ── Critical periods (production) ──────────────────────────────────────────────
 
+const criticalPeriodsCache = new Map<string, { data: CriticalPeriod[]; ts: number }>();
+const CRITICAL_PERIODS_TTL = 5 * 60 * 1000; // 5 minutes
+
 export interface CriticalPeriod {
   startDate: string;
   endDate: string;
@@ -684,6 +687,11 @@ export interface CriticalPeriod {
 }
 
 export async function fetchCriticalPeriods(portalId: string): Promise<CriticalPeriod[]> {
+  const cached = criticalPeriodsCache.get(portalId);
+  if (cached && Date.now() - cached.ts < CRITICAL_PERIODS_TTL) {
+    console.log(`[critical-periods] cache hit for portalId=${portalId}`);
+    return cached.data;
+  }
   try {
     const rows = await queryLookerExplore(
       'marketing_performance',
@@ -717,6 +725,7 @@ export async function fetchCriticalPeriods(portalId: string): Promise<CriticalPe
     });
 
     console.log(`[critical-periods] fetched ${periods.length} periods for portalId=${portalId}`);
+    criticalPeriodsCache.set(portalId, { data: periods, ts: Date.now() });
     return periods;
   } catch (err) {
     console.error(`[critical-periods] fetch failed for portalId=${portalId}: ${err instanceof Error ? err.message : err}`);

@@ -22,12 +22,12 @@ export type DISView = 'library' | 'matchmaker' | 'content-repo' | 'agents';
 
 type ConfidenceTier = 'Emerging' | 'Promising' | 'Reliable' | 'Proven';
 
-const CAMPAIGN_STAGES = ['Evergreen', 'Final Month', 'Final Week', 'Final Day'] as const;
+const CAMPAIGN_STAGES = ['Evergreen', 'Key Period', 'Closing'] as const;
 type CampaignStage = typeof CAMPAIGN_STAGES[number];
 
 function stageToUrl(stage: string): string { return stage.toLowerCase().replace(/ /g, '_'); }
 function urlToStage(url: string): CampaignStage {
-  const map: Record<string, CampaignStage> = { evergreen: 'Evergreen', final_month: 'Final Month', final_week: 'Final Week', final_day: 'Final Day' };
+  const map: Record<string, CampaignStage> = { evergreen: 'Evergreen', key_period: 'Key Period', closing: 'Closing' };
   return map[url] ?? 'Evergreen';
 }
 type DeepStateCallback = (params: Record<string, string | null>) => void;
@@ -2044,8 +2044,8 @@ function MethodologyPanel() {
             <p className="text-xs text-zinc-400 leading-relaxed">2024+ sends carry full weight. Earlier years are progressively discounted — 2023 at 85%, 2022 at 70%, 2021 and earlier at 55% — to account for market changes and cost inflation.</p>
           </div>
           <div>
-            <p className="text-xs font-semibold text-zinc-200 mb-0.5">Campaign Stage Filtering <span style={{ color: '#EF4444', fontSize: '10px', fontWeight: 400 }}>(Pending)</span></p>
-            <p className="text-xs text-zinc-400 leading-relaxed">Only sends matching your selected campaign stage are included. This ensures recommendations reflect the specific urgency context.</p>
+            <p className="text-xs font-semibold text-zinc-200 mb-0.5">Campaign Stage Filtering</p>
+            <p className="text-xs text-zinc-400 leading-relaxed">Sends are matched to your selected campaign stage — Evergreen (standard periods), Key Period (incentive/perk windows), or Closing (final campaign phase). This ensures recommendations reflect the specific urgency context.</p>
           </div>
         </div>
       )}
@@ -2268,8 +2268,9 @@ function IssuerMatchView({
         setCriticalPeriods(periods);
         if (periods.length > 0) {
           const today = new Date().toISOString().slice(0, 10);
-          const stage = computeStage(today, periods);
-          if (stage !== 'unknown') setCampaignStage(stage);
+          const internalStage = computeStage(today, periods);
+          const bucketMap: Record<string, string> = { closing: 'Closing', key_period: 'Key Period', standard: 'Evergreen' };
+          setCampaignStage(bucketMap[internalStage] ?? 'Evergreen');
         }
       })
       .catch(() => setCriticalPeriods([]));
@@ -2315,12 +2316,12 @@ function IssuerMatchView({
 
       let campaignStageSection = '';
       if (criticalPeriods.length > 0) {
-        const today = new Date().toISOString().slice(0, 10);
-        const currentStage = computeStage(today, criticalPeriods);
-        const periodLines = criticalPeriods
-          .map(p => `  ${p.startDate} to ${p.endDate} — ${p.urgencyPeriodType} — isCriticalPeriod: ${p.isCriticalPeriod} — ${p.percentSpendByPeriod}%`)
-          .join('\n');
-        campaignStageSection = `\n\nCAMPAIGN STAGE CONTEXT FOR ${issuerName}:\n${periodLines}\n\nCurrent stage as of today: ${currentStage}\n\nOptimization logic by stage:\n- standard: recommend based on historical ROAS, prioritize proven publishers\n- key_period (is_critical_period = true): prioritize urgency-heavy publishers with strong perk/price-change conversion history. Higher spend concentration justified.\n- closing: prioritize late-funnel publishers, avoid expensive top-of-funnel. Focus on publishers with proven final-month conversion track record.\n- unknown: no campaign stage data available, recommend based on ROAS only`;
+        const stageGuidance: Record<string, string> = {
+          'Evergreen': 'Standard BAU period. Weight recommendations on historical Funded ROAS. Prioritize proven publishers with consistent performance.',
+          'Key Period': 'Incentive or perk window (isCriticalPeriod = true). Prioritize urgency-heavy publishers with strong perk and price-change conversion history. Higher spend concentration is justified.',
+          'Closing': 'Final campaign phase. Prioritize late-funnel publishers. Deprioritize expensive top-of-funnel. Focus on publishers with proven final-month conversion track records.',
+        };
+        campaignStageSection = `\n\nCAMPAIGN STAGE CONTEXT FOR ${issuerName}:\nSelected stage: ${campaignStage}\n\nOptimization guidance: ${stageGuidance[campaignStage] ?? stageGuidance['Evergreen']}`;
       }
 
       const acc = await streamAnalyze(
@@ -2405,9 +2406,9 @@ function IssuerMatchView({
                 onChange={e => setCampaignStage(e.target.value)}
                 className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-cyan-500 cursor-pointer"
               >
-                {[...new Set(criticalPeriods.map(p => p.urgencyPeriodType).filter(Boolean))].map(s => (
-                  <option key={s} value={s}>{s}</option>
-                ))}
+                <option value="Evergreen">Evergreen</option>
+                <option value="Key Period">Key Period</option>
+                <option value="Closing">Closing</option>
               </select>
             )}
             <button

@@ -2400,17 +2400,32 @@ function IssuerMatchView({
               placeholder="Search active issuers…"
               className="flex-1 min-w-[200px]"
             />
-            {criticalPeriods.length > 0 && (
-              <select
-                value={campaignStage}
-                onChange={e => setCampaignStage(e.target.value)}
-                className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-cyan-500 cursor-pointer"
-              >
-                <option value="Evergreen">Evergreen</option>
-                <option value="Key Period">Key Period</option>
-                <option value="Closing">Closing</option>
-              </select>
-            )}
+            {(() => {
+              const bucketMap: Record<string, string> = { closing: 'Closing', key_period: 'Key Period', standard: 'Evergreen', unknown: 'Evergreen' };
+              const issuerRows = issuerName ? rows.filter(r => r.client.toLowerCase().includes(issuerName.toLowerCase())) : [];
+              const stagesWithData = new Set(issuerRows.map(r => bucketMap[computeStage(r.isoDate, criticalPeriods)] ?? 'Evergreen'));
+              const opts: [string, string][] = [
+                ['Evergreen', 'Evergreen'],
+                ['Key Period', 'Key Period'],
+                ['Closing', 'Closing'],
+              ];
+              return (
+                <select
+                  value={campaignStage}
+                  onChange={e => { if (stagesWithData.has(e.target.value) || !issuerName) setCampaignStage(e.target.value); }}
+                  className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-cyan-500 cursor-pointer"
+                >
+                  {opts.map(([val, label]) => {
+                    const hasData = !issuerName || stagesWithData.has(val);
+                    return (
+                      <option key={val} value={val} disabled={!hasData} style={{ color: hasData ? '' : '#71717a', fontStyle: hasData ? 'normal' : 'italic' }}>
+                        {hasData ? label : `${label} (no data)`}
+                      </option>
+                    );
+                  })}
+                </select>
+              );
+            })()}
             <button
               onClick={handleFind}
               disabled={!issuerName.trim() || loading}

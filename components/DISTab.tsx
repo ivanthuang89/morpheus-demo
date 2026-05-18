@@ -66,8 +66,26 @@ interface ScoredPublisherResult extends PublisherMatchResult {
 
 interface SavedIssuerState {
   issuerName: string;
-  campaignStage: CampaignStage;
+  campaignStage: string;
   results: ScoredIssuerResult[];
+}
+
+interface CriticalPeriod {
+  startDate: string;
+  endDate: string;
+  urgencyPeriodType: string;
+  isCriticalPeriod: boolean;
+  percentSpendByPeriod: number;
+  periodDays: number;
+  dealId: number;
+}
+
+function computeStage(isoDate: string, periods: CriticalPeriod[]): string {
+  const match = periods.find(p => p.startDate && p.endDate && p.startDate <= isoDate && isoDate <= p.endDate);
+  if (!match) return 'unknown';
+  if (match.urgencyPeriodType.toLowerCase().includes('clos')) return 'closing';
+  if (match.isCriticalPeriod) return 'key_period';
+  return 'standard';
 }
 
 interface ChatMessage {
@@ -2223,7 +2241,8 @@ function IssuerMatchView({
   onIssuerStateChange?: (issuerName: string, stage: string) => void;
 }) {
   const [issuerName, setIssuerName] = useState(initialState?.issuerName ?? '');
-  const [campaignStage, setCampaignStage] = useState<CampaignStage>(initialState?.campaignStage ?? 'Evergreen');
+  const [campaignStage, setCampaignStage] = useState<string>(initialState?.campaignStage ?? 'Evergreen');
+  const [criticalPeriods, setCriticalPeriods] = useState<CriticalPeriod[]>([]);
 
   // Update when initialState is set after mount (e.g. URL restore)
   useEffect(() => {
@@ -2235,6 +2254,26 @@ function IssuerMatchView({
   useEffect(() => {
     onIssuerStateChange?.(issuerName, campaignStage);
   }, [issuerName, campaignStage]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Fetch critical periods when issuer changes
+  useEffect(() => {
+    if (!issuerName.trim()) { setCriticalPeriods([]); return; }
+    const issuerRows = rows.filter(r => r.client.toLowerCase().includes(issuerName.toLowerCase()));
+    const portalId = issuerRows.find(r => r.portalId)?.portalId;
+    if (!portalId) { setCriticalPeriods([]); return; }
+    fetch(`/api/dis?portalId=${encodeURIComponent(portalId)}`)
+      .then(r => r.json())
+      .then(d => {
+        const periods: CriticalPeriod[] = d.criticalPeriods ?? [];
+        setCriticalPeriods(periods);
+        if (periods.length > 0) {
+          const today = new Date().toISOString().slice(0, 10);
+          const stage = computeStage(today, periods);
+          if (stage !== 'unknown') setCampaignStage(stage);
+        }
+      })
+      .catch(() => setCriticalPeriods([]));
+  }, [issuerName]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [results, setResults] = useState<ScoredIssuerResult[]>(initialState?.results ?? []);
   const [loading, setLoading] = useState(false);
@@ -2273,8 +2312,19 @@ function IssuerMatchView({
       }
 
       const context = buildMatchContext(recentRows);
+
+      let campaignStageSection = '';
+      if (criticalPeriods.length > 0) {
+        const today = new Date().toISOString().slice(0, 10);
+        const currentStage = computeStage(today, criticalPeriods);
+        const periodLines = criticalPeriods
+          .map(p => `  ${p.startDate} to ${p.endDate} — ${p.urgencyPeriodType} — isCriticalPeriod: ${p.isCriticalPeriod} — ${p.percentSpendByPeriod}%`)
+          .join('\n');
+        campaignStageSection = `\n\nCAMPAIGN STAGE CONTEXT FOR ${issuerName}:\n${periodLines}\n\nCurrent stage as of today: ${currentStage}\n\nOptimization logic by stage:\n- standard: recommend based on historical ROAS, prioritize proven publishers\n- key_period (is_critical_period = true): prioritize urgency-heavy publishers with strong perk/price-change conversion history. Higher spend concentration justified.\n- closing: prioritize late-funnel publishers, avoid expensive top-of-funnel. Focus on publishers with proven final-month conversion track record.\n- unknown: no campaign stage data available, recommend based on ROAS only`;
+      }
+
       const acc = await streamAnalyze(
-        `You are a newsletter partnerships expert. You have historical performance data below. Return ONLY a valid JSON array. No markdown, no backticks, no explanation, no preamble. Start your response with [ and end with ].\n\n${context}`,
+        `You are a newsletter partnerships expert. You have historical performance data below. Return ONLY a valid JSON array. No markdown, no backticks, no explanation, no preamble. Start your response with [ and end with ].\n\n${context}${campaignStageSection}`,
         `Based on newsletter partnership data from 2024 onwards, recommend the top 10 publishers for ${issuerName}. Rank by predicted ROAS. Return ONLY a valid JSON array with these exact fields: publisher (string), predictedRoas (number, e.g. 350 means 350%), relevantSends (number), bestPlacement (string), reasoning (string). Example: [{"publisher":"Morning Brew","predictedRoas":185,"relevantSends":12,"bestPlacement":"Daily Primary","reasoning":"Strong performer for tech clients"}]`,
         abortRef.current.signal,
         () => {},
@@ -2349,14 +2399,15 @@ function IssuerMatchView({
               placeholder="Search active issuers…"
               className="flex-1 min-w-[200px]"
             />
-            {/* TODO: restore when campaign stage data is available in Looker (was column AC in master Google Sheet). */}
-            {false && (
+            {criticalPeriods.length > 0 && (
               <select
                 value={campaignStage}
-                onChange={e => setCampaignStage(e.target.value as CampaignStage)}
+                onChange={e => setCampaignStage(e.target.value)}
                 className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-cyan-500 cursor-pointer"
               >
-                {CAMPAIGN_STAGES.map(s => <option key={s}>{s}</option>)}
+                {[...new Set(criticalPeriods.map(p => p.urgencyPeriodType).filter(Boolean))].map(s => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
               </select>
             )}
             <button

@@ -1,5 +1,6 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
 import { fetchDISRows } from '@/lib/dis';
+import { fetchCriticalPeriods, getCampaignStage } from '@/lib/looker';
 
 // Strip all deal-type, year, round, and entity suffixes from the END of a
 // portal name so that multiple portals for the same issuer collapse to a
@@ -39,11 +40,24 @@ export function stripDealType(name: string): string {
   return s;
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
+    const portalId = request.nextUrl.searchParams.get('portalId');
     const rows = await fetchDISRows();
     const publishers = [...new Set(rows.map(r => r.publisher).filter(Boolean))].sort();
     const clients = [...new Set(rows.map(r => r.client).filter(Boolean).map(stripDealType))].sort();
+
+    if (portalId) {
+      const periods = await fetchCriticalPeriods(portalId);
+      const enriched = rows.map(r => ({
+        ...r,
+        campaignStage: getCampaignStage(r.isoDate, periods),
+      }));
+      const enrichedCount = enriched.filter(r => r.campaignStage !== 'unknown').length;
+      console.log(`[critical-periods] enriched ${enrichedCount}/${rows.length} newsletter rows with campaign stage`);
+      return NextResponse.json({ rows: enriched, publishers, clients, criticalPeriods: periods });
+    }
+
     return NextResponse.json({ rows, publishers, clients });
   } catch (err) {
     return NextResponse.json(

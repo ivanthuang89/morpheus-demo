@@ -463,12 +463,14 @@ export interface LookerNewsletterRow {
   spend:     number;
   fundedRoas: number; // funded_to_spend_ratio * 100 (as %)
   funded:    number;
+  portalId:  string;  // int_partnership_metrics.portal_id
 }
 
 export async function fetchNewsletterData(portalId?: string): Promise<LookerNewsletterRow[]> {
   const fields = [
     'int_partnership_metrics.flight_date',
     'int_partnership_metrics.portal_name',
+    'int_partnership_metrics.portal_id',
     'int_partnership_metrics.publisher',
     'int_partnership_metrics.placement',
     'int_partnership_metrics.total_cost',
@@ -498,6 +500,7 @@ export async function fetchNewsletterData(portalId?: string): Promise<LookerNews
         isoDate:    iso,
         date:       isoToAppDate(iso),
         client:     String(r['int_partnership_metrics.portal_name'] ?? ''),
+        portalId:   String(r['int_partnership_metrics.portal_id'] ?? ''),
         publisher:  String(r['int_partnership_metrics.publisher'] ?? ''),
         placement:  String(r['int_partnership_metrics.placement'] ?? ''),
         spend:      n(r['int_partnership_metrics.total_cost']),
@@ -666,4 +669,65 @@ export async function fetchCriticalPeriodsAudit(): Promise<{ rows: Record<string
   }
 
   throw new Error(`All explore attempts failed:\n${errors.join('\n')}`);
+}
+
+// ── Critical periods (production) ──────────────────────────────────────────────
+
+export interface CriticalPeriod {
+  startDate: string;
+  endDate: string;
+  urgencyPeriodType: string; // urgency_period_type if non-null, otherwise other_detail
+  isCriticalPeriod: boolean;
+  percentSpendByPeriod: number;
+  periodDays: number;
+  dealId: number;
+}
+
+export async function fetchCriticalPeriods(portalId: string): Promise<CriticalPeriod[]> {
+  try {
+    const rows = await queryLookerExplore(
+      'marketing_performance',
+      'marserv_campaign_forecast',
+      [
+        'deal_critical_periods.start_date',
+        'deal_critical_periods.end_date',
+        'deal_critical_periods.urgency_period_type',
+        'deal_critical_periods.other_detail',
+        'deal_critical_periods.is_critical_period',
+        'deal_critical_periods.percent_spend_by_period',
+        'deal_critical_periods.period_days',
+        'dim_deal_portal.deal_id',
+      ],
+      { 'dim_deal_portal.deal_id': portalId },
+      500,
+    );
+
+    const periods: CriticalPeriod[] = rows.map(r => {
+      const urgencyType = String(r['deal_critical_periods.urgency_period_type'] ?? '').trim();
+      const otherDetail = String(r['deal_critical_periods.other_detail'] ?? '').trim();
+      return {
+        startDate:            String(r['deal_critical_periods.start_date'] ?? ''),
+        endDate:              String(r['deal_critical_periods.end_date'] ?? ''),
+        urgencyPeriodType:    urgencyType || otherDetail,
+        isCriticalPeriod:     Boolean(r['deal_critical_periods.is_critical_period']),
+        percentSpendByPeriod: n(r['deal_critical_periods.percent_spend_by_period']),
+        periodDays:           n(r['deal_critical_periods.period_days']),
+        dealId:               n(r['dim_deal_portal.deal_id']),
+      };
+    });
+
+    console.log(`[critical-periods] fetched ${periods.length} periods for portalId=${portalId}`);
+    return periods;
+  } catch (err) {
+    console.error(`[critical-periods] fetch failed for portalId=${portalId}: ${err instanceof Error ? err.message : err}`);
+    return [];
+  }
+}
+
+export function getCampaignStage(sendDate: string, periods: CriticalPeriod[]): string {
+  const match = periods.find(p => p.startDate && p.endDate && p.startDate <= sendDate && sendDate <= p.endDate);
+  if (!match) return 'unknown';
+  if (match.urgencyPeriodType.toLowerCase().includes('clos')) return 'closing';
+  if (match.isCriticalPeriod) return 'key_period';
+  return 'standard';
 }

@@ -19,7 +19,9 @@ export interface DisRow {
   dayOfWeek: string;
   month: string;
   year: string;
-  campaignStage: string;   // col AC: Evergreen | Final Month | Final Week | Final Day
+  campaignStage: string;   // col AC: Evergreen | Final Month | Final Week | Final Day | closing | key_period | standard | unknown
+  isoDate: string;         // raw ISO date — used for campaign stage enrichment
+  portalId?: string;       // Looker portal_id — used to fetch critical periods
 }
 
 const DIS_SHEET_ID = '1T4zg22aPYhVwl_2a1Pzlv9ZYxYG--ozJKpuA5HqwRds';
@@ -74,6 +76,8 @@ export async function fetchDISRows(): Promise<DisRow[]> {
       return {
         client:        r.client,
         date:          r.date,
+        isoDate:       r.isoDate,
+        portalId:      r.portalId || undefined,
         publisher:     r.publisher,
         placement:     r.placement,
         pdfUrl:        undefined,

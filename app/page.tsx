@@ -294,7 +294,7 @@ function KeyDateCountdown({ accountId }: { accountId: string }) {
 export default function Home() {
   const router = useRouter();
   const [navMode, setNavMode] = useState<NavMode>('morpheus');
-  const [disView, setDisView] = useState<DISView>('library');
+  const [disView, setDisView] = useState<DISView>(() => { if (typeof window === 'undefined') return 'library'; const t = new URLSearchParams(window.location.search).get('tab'); if (t === 'dis') return 'matchmaker'; if (t === 'content-repo') return 'content-repo'; if (t === 'dis-agents') return 'agents'; return 'library'; });
   const [disLibraryResetKey, setDisLibraryResetKey] = useState(0);
   const [disInitialPublisher, setDisInitialPublisher] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>('overview');

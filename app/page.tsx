@@ -410,7 +410,7 @@ export default function Home() {
     let viewKey = '';
 
     if (navMode === 'dis') {
-      const disTabMap: Record<DISView, string> = { library: 'library', matchmaker: 'dis', 'content-repo': 'content-repo', agents: 'dis-agents' };
+      const disTabMap: Record<DISView, string> = { library: 'newsletter', matchmaker: 'dis', 'content-repo': 'content-repo', agents: 'dis-agents' };
       viewKey = disTabMap[disView];
       params.set('tab', viewKey);
     } else if (activeTab !== 'overview') {

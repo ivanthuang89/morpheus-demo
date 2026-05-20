@@ -30,7 +30,19 @@
       "Bash(cd ~/miso-tracker && sed -i '' \"s/border-blue-500 bg-blue-950\\\\/30/border-cyan-400 bg-cyan-950\\\\/30/g\" components/LoadData.tsx)",
       "Bash(cd ~/miso-tracker && sed -i '' 's/focus:border-amber-500 focus:ring-1 focus:ring-amber-500/focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/g' components/ClientHub.tsx)",
       "Bash(git add:*)",
-      "Bash(git push:*)"
+      "Bash(git push:*)",
+      "Bash(node /tmp/patch_distab.js)",
+      "Bash(node /tmp/patch_starts.js)",
+      "Bash(node -e \"\nconst fs = require\\('fs'\\);\nlet src = fs.readFileSync\\('/Users/ivanhuang/miso-tracker/components/TestTracker.tsx', 'utf8'\\);\n// Replace the truncated cell with a correct version using template literal\nsrc = src.replace\\(\n  \\\\`<td className=\\\\\"px-3 py-3 text-center font-mono text-zinc-200\\\\\">{row.starts ? \\('\\\\`,\n  \\\\`<td className=\\\\\"px-3 py-3 text-center font-mono text-zinc-200\\\\\">{row.starts ? formatCurrency\\(row.spend / row.starts\\) : '—'}</td>\\\\n<!--FIXME-->\\\\`\n\\);\n// Remove leftover line up to next td\nsrc = src.replace\\(/<!--FIXME-->[\\\\s\\\\S]*?<td className={\\\\`px-3 py-3 text-center font-mono font-semibold/, '<td className={\\\\`px-3 py-3 text-center font-mono font-semibold'\\);\nfs.writeFileSync\\('/Users/ivanhuang/miso-tracker/components/TestTracker.tsx', src\\);\nconsole.log\\('done'\\);\n\")",
+      "Bash(git checkout:*)",
+      "Bash(node /tmp/patch_tracker.js)",
+      "Bash(node -e \"\nconst fs = require\\('fs'\\);\nlet src = fs.readFileSync\\('/Users/ivanhuang/miso-tracker/components/TestTracker.tsx', 'utf8'\\);\nsrc = src.replace\\(\n  '                  <Th k=\\\\\"cpStart\\\\\" label=\\\\\"Cost/Start\\\\\" center viewKey=\\\\\"adset\\\\\" />',\n  '                  <th className=\\\\\"px-3 py-3 text-center text-xs font-semibold text-zinc-400 uppercase tracking-wide\\\\\">Cost/Start</th>'\n\\);\nfs.writeFileSync\\('/Users/ivanhuang/miso-tracker/components/TestTracker.tsx', src\\);\nconsole.log\\('fixed:', src.includes\\('Cost/Start</th>'\\)\\);\n\")",
+      "Bash(git pull:*)",
+      "Bash(git status:*)",
+      "Bash(node /tmp/test-strip.mjs)",
+      "Bash(npx tsc:*)",
+      "Bash(git commit:*)",
+      "Bash(grep -n \"AgentsChatView\\\\|onDeepStateChange\\\\|onViewChange\\\\|setDisView\\\\|onViewPublisher\" ~/miso-tracker/components/DISTab.tsx | grep -v \"^.*//.*$\" | head -40)"
     ]
   }
 }

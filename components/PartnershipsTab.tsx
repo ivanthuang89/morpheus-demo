@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { PartnershipRow } from '@/lib/sheets';
 import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
 import { Line } from 'react-chartjs-2';
@@ -209,6 +209,7 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
   const [selectedPublisher, setSelectedPublisher] = useState('all');
   const [logSort, setLogSort] = useState<{ col: LogSortCol; dir: 'desc' | 'asc'; cycle: 1 | 2 } | null>(null);
   const [logSearch, setLogSearch] = useState('');
+  const [expandedRowKey, setExpandedRowKey] = useState<string | null>(null);
   const [groupByPublisher, setGroupByPublisher] = useState(false);
   // Content Analysis data (from PDF pipeline)
   const [contentRows, setContentRows] = useState<ContentAnalysisRow[]>([]);
@@ -270,7 +271,7 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
       .catch(() => {/* non-critical, fail silently */});
   }, []);
 
-  // Build lookup map: "date|publisher" → ContentAnalysisRow
+  // Build lookup map: "date|publisher" → ContentAnalysisRow (exact, for search)
   const contentMap = useMemo(() => {
     const map = new Map<string, ContentAnalysisRow>();
     for (const r of contentRows) {
@@ -279,6 +280,7 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
     }
     return map;
   }, [contentRows]);
+
 
   // Reset publisher filter + search when date range changes
   useEffect(() => {
@@ -372,21 +374,6 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
     }));
   }, [filtered]);
 
-  // Top 5 publishers by ROAS from ALL loaded rows (not date-filtered) for sidebar
-  const topPublishers = useMemo(() => {
-    const map = new Map<string, { sends: number; spend: number; fundedDollars: number }>();
-    for (const r of allRows) {
-      if (!r.publisher) continue;
-      if (!map.has(r.publisher)) map.set(r.publisher, { sends: 0, spend: 0, fundedDollars: 0 });
-      const p = map.get(r.publisher)!;
-      p.sends++; p.spend += r.spend; p.fundedDollars += r.fundedDollars;
-    }
-    return Array.from(map.entries())
-      .map(([publisher, d]) => ({ publisher, sends: d.sends, avgRoas: d.spend > 0 ? (d.fundedDollars / d.spend) * 100 : 0 }))
-      .filter(p => p.sends >= 2 && p.avgRoas > 0)
-      .sort((a, b) => b.avgRoas - a.avgRoas)
-      .slice(0, 5);
-  }, [allRows]);
 
   // Send Log sort — date: asc→desc→reset; metrics: desc→asc→reset
   const handleLogSort = (col: LogSortCol) => {
@@ -768,39 +755,94 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
                   </thead>
                   <tbody className="divide-y divide-zinc-800">
                     {searchFiltered.map((row, i) => {
+                      const rowKey = `${row.date}|${row.publisher}|${row.placement}|${i}`;
+                      const isOpen = expandedRowKey === rowKey;
                       const roas = row.spend > 0 ? Math.round((row.fundedDollars / row.spend) * 100) : 0;
                       const roasClr = roas >= 150 ? '#22C55E' : roas >= 100 ? '#F59E0B' : '#EF4444';
+
+                      // Performance context
+                      const normPlacement = row.placement?.replace(/^\((.+)\)$/, '$1').trim() ?? '';
+                      const placementRows = allRows.filter(r => (r.placement?.replace(/^\((.+)\)$/, '$1').trim() ?? '') === normPlacement && r.publisher === row.publisher && r.spend > 0);
+                      const placementSpend = placementRows.reduce((s, r) => s + r.spend, 0);
+                      const placementFundedD = placementRows.reduce((s, r) => s + r.fundedDollars, 0);
+                      const placementAvgRoas = placementSpend > 0 ? Math.round((placementFundedD / placementSpend) * 100) : 0;
+                      const issuerSpend = allRows.reduce((s, r) => s + r.spend, 0);
+                      const issuerFunded = allRows.reduce((s, r) => s + r.fundedDollars, 0);
+                      const issuerAvgRoas = issuerSpend > 0 ? Math.round((issuerFunded / issuerSpend) * 100) : 0;
+                      const volumeCount = placementRows.length;
+                      const confidenceTier = volumeCount >= 11 ? 'Proven' : volumeCount >= 6 ? 'Reliable' : volumeCount >= 3 ? 'Promising' : null;
+                      const confidenceStyle = confidenceTier === 'Proven' ? 'border-emerald-600 text-emerald-400' : confidenceTier === 'Reliable' ? 'border-cyan-700 text-cyan-400' : 'border-amber-700 text-amber-400';
+
                       return (
-                        <tr
-                          key={i}
-                          className={`hover:bg-zinc-800/40 transition-colors align-middle group ${row.previewUrl ? 'cursor-pointer' : ''}`}
-                          onClick={() => { if (row.previewUrl) window.open(row.previewUrl, '_blank', 'noopener,noreferrer'); }}
-                        >
-                          <td className="px-4 py-3 text-zinc-400 whitespace-nowrap overflow-hidden text-ellipsis">{row.date}</td>
-                          <td className="px-3 py-3 text-zinc-200 font-medium overflow-hidden">
-                            <div className="truncate"><Highlight text={row.publisher} query={logSearch} /></div>
-                          </td>
-                          <td className="px-3 py-3 text-zinc-400 overflow-hidden">
-                            <div className="truncate"><Highlight text={row.placement} query={logSearch} /></div>
-                          </td>
-                          <td className="px-3 py-3 text-center font-mono text-zinc-200">{fmtC(row.spend)}</td>
-                          <td className="px-3 py-3 text-center font-mono text-zinc-300">{(row.traffic ?? 0) > 0 ? fmtN(row.traffic!) : '—'}</td>
-                          <td className="px-3 py-3 text-center font-mono text-zinc-300">{(row.starts ?? 0) > 0 ? fmtN(row.starts!) : '—'}</td>
-                          <td className="px-3 py-3 text-center font-mono text-zinc-300">{(row.starts ?? 0) > 0 ? fmtC(row.spend / row.starts!) : '—'}</td>
-                          <td className="px-3 py-3 text-center font-mono text-zinc-300">{(row.tofuAmount ?? 0) > 0 ? fmtC(row.tofuAmount!) : '—'}</td>
-                          <td className="px-3 py-3 text-center font-mono text-zinc-300">{(row.tofuCount ?? 0) > 0 ? fmtC(row.spend / row.tofuCount!) : '—'}</td>
-                          <td className="px-3 py-3 text-center font-mono text-zinc-200">{fmtC(row.fundedDollars)}</td>
-                          <td className="px-3 py-3 text-center font-mono font-semibold" style={{ color: roasClr }}>{fmtP(roas)}</td>
-                          <td className="px-2 py-3 text-right">
-                            {row.previewUrl && (
-                              <svg className="w-3.5 h-3.5 text-zinc-500 opacity-0 group-hover:opacity-100 transition-opacity ml-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-                                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-                                <polyline points="15 3 21 3 21 9" />
-                                <line x1="10" y1="14" x2="21" y2="3" />
-                              </svg>
-                            )}
-                          </td>
-                        </tr>
+                        <React.Fragment key={rowKey}>
+                          <tr
+                            className={`transition-colors align-middle cursor-pointer group ${isOpen ? 'bg-zinc-800/50' : 'hover:bg-zinc-800/40'}`}
+                            onClick={() => setExpandedRowKey(isOpen ? null : rowKey)}
+                          >
+                            <td className="px-4 py-3 text-zinc-400 whitespace-nowrap overflow-hidden text-ellipsis">{row.date}</td>
+                            <td className="px-3 py-3 text-zinc-200 font-medium overflow-hidden">
+                              <div className="truncate"><Highlight text={row.publisher} query={logSearch} /></div>
+                            </td>
+                            <td className="px-3 py-3 text-zinc-400 overflow-hidden">
+                              <div className="truncate"><Highlight text={row.placement} query={logSearch} /></div>
+                            </td>
+                            <td className="px-3 py-3 text-center font-mono text-zinc-200">{fmtC(row.spend)}</td>
+                            <td className="px-3 py-3 text-center font-mono text-zinc-300">{(row.traffic ?? 0) > 0 ? fmtN(row.traffic!) : '—'}</td>
+                            <td className="px-3 py-3 text-center font-mono text-zinc-300">{(row.starts ?? 0) > 0 ? fmtN(row.starts!) : '—'}</td>
+                            <td className="px-3 py-3 text-center font-mono text-zinc-300">{(row.starts ?? 0) > 0 ? fmtC(row.spend / row.starts!) : '—'}</td>
+                            <td className="px-3 py-3 text-center font-mono text-zinc-300">{(row.tofuAmount ?? 0) > 0 ? fmtC(row.tofuAmount!) : '—'}</td>
+                            <td className="px-3 py-3 text-center font-mono text-zinc-300">{(row.tofuCount ?? 0) > 0 ? fmtC(row.spend / row.tofuCount!) : '—'}</td>
+                            <td className="px-3 py-3 text-center font-mono text-zinc-200">{fmtC(row.fundedDollars)}</td>
+                            <td className="px-3 py-3 text-center font-mono font-semibold" style={{ color: roasClr }}>{fmtP(roas)}</td>
+                            <td className="px-2 py-3 text-right">
+                              <span className={`text-zinc-500 transition-colors text-base leading-none ${isOpen ? 'text-zinc-300' : 'opacity-0 group-hover:opacity-100'}`}>
+                                {isOpen ? '▲' : '▼'}
+                              </span>
+                            </td>
+                          </tr>
+                          {isOpen && (
+                            <tr className="border-b border-zinc-800">
+                              <td colSpan={12} className="p-0">
+                                <div className="px-5 py-4 space-y-3" style={{ backgroundColor: '#0f1a24' }}>
+                                  <p className="text-[10px] font-semibold text-zinc-500 uppercase tracking-widest">Performance Context</p>
+                                  <div className="flex flex-wrap gap-x-10 gap-y-2">
+                                    <div className="flex items-center justify-between gap-6 min-w-[220px]">
+                                      <span className="text-xs text-zinc-500">This send</span>
+                                      <span className="text-sm font-semibold tabular-nums" style={{ color: roasClr }}>{fmtP(roas)}</span>
+                                    </div>
+                                    <div className="flex items-center justify-between gap-6 min-w-[280px]">
+                                      <span className="text-xs text-zinc-500 truncate">{row.publisher} avg · {normPlacement || row.placement}</span>
+                                      <span className={`text-sm font-semibold tabular-nums ${placementAvgRoas >= 150 ? 'text-emerald-400' : placementAvgRoas >= 100 ? 'text-amber-400' : placementAvgRoas > 0 ? 'text-red-400' : 'text-zinc-600'}`}>
+                                        {placementAvgRoas > 0 ? `${placementAvgRoas}%` : '—'}
+                                      </span>
+                                    </div>
+                                    <div className="flex items-center justify-between gap-6 min-w-[220px]">
+                                      <span className="text-xs text-zinc-500">Issuer avg · all publishers</span>
+                                      <span className={`text-sm font-semibold tabular-nums ${issuerAvgRoas >= 150 ? 'text-emerald-400' : issuerAvgRoas >= 100 ? 'text-amber-400' : issuerAvgRoas > 0 ? 'text-red-400' : 'text-zinc-600'}`}>
+                                        {issuerAvgRoas > 0 ? `${issuerAvgRoas}%` : '—'}
+                                      </span>
+                                    </div>
+                                    {roas > 0 && placementAvgRoas > 0 && (
+                                      <div className="flex items-center">
+                                        {roas >= placementAvgRoas
+                                          ? <span className="text-xs text-emerald-400">+{roas - placementAvgRoas}% above placement avg</span>
+                                          : <span className="text-xs text-red-400">{roas - placementAvgRoas}% below placement avg</span>
+                                        }
+                                      </div>
+                                    )}
+                                    {confidenceTier && (
+                                      <div className="flex items-center gap-2">
+                                        <span className="text-xs text-zinc-500">Volume confidence</span>
+                                        <span className={`text-[10px] font-semibold border rounded px-1.5 py-0.5 ${confidenceStyle}`}>{confidenceTier}</span>
+                                        <span className="text-xs text-zinc-600">({volumeCount} sends)</span>
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </React.Fragment>
                       );
                     })}
                   </tbody>
@@ -816,37 +858,6 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
         )}
       </div>
 
-      {/* Top Publishers sidebar — DIS intelligence surfaced inline */}
-      {topPublishers.length > 0 && (
-        <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-4">
-          <div className="flex items-center justify-between mb-3">
-            <div>
-              <h3 className="text-sm font-semibold text-white">Top Publishers by ROAS</h3>
-              <p className="text-xs text-zinc-500 mt-0.5">All-time newsletter data · from DIS</p>
-            </div>
-          </div>
-          <div className="space-y-1">
-            {topPublishers.map((p, i) => {
-              const roasClr = p.avgRoas >= 150 ? '#22C55E' : p.avgRoas >= 100 ? '#F59E0B' : '#EF4444';
-              const canNav = !!onOpenPublisherInDIS;
-              return (
-                <div
-                  key={p.publisher}
-                  className={`flex items-center justify-between py-2 px-3 rounded-lg transition-colors ${canNav ? 'cursor-pointer hover:bg-zinc-800' : ''}`}
-                  onClick={() => canNav && onOpenPublisherInDIS(p.publisher)}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="text-[10px] text-zinc-600 font-mono w-4 shrink-0">{i + 1}</span>
-                    <span className="text-sm text-zinc-200 font-medium truncate">{p.publisher}</span>
-                    <span className="text-xs text-zinc-500 shrink-0">{p.sends} sends</span>
-                  </div>
-                  <span className="text-sm font-semibold shrink-0 ml-4" style={{ color: roasClr }}>{fmtP(p.avgRoas)}</span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
 
     </div>
   );

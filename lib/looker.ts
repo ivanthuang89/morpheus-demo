@@ -455,15 +455,20 @@ export async function fetchGeoData(portalId: string): Promise<GeoRow[]> {
 // ── Newsletter / partnership sends ─────────────────────────────────────────────
 
 export interface LookerNewsletterRow {
-  isoDate:   string;  // raw ISO date ("2026-03-15") — use for deriving DOW/month/year
-  date:      string;  // app format ("3/15/26")
-  client:    string;  // portal_name
-  publisher: string;
-  placement: string;
-  spend:     number;
-  fundedRoas: number; // funded_to_spend_ratio * 100 (as %)
-  funded:    number;
-  portalId:  string;  // int_partnership_metrics.portal_id
+  isoDate:      string;  // raw ISO date ("2026-03-15") — use for deriving DOW/month/year
+  date:         string;  // app format ("3/15/26")
+  client:       string;  // portal_name
+  publisher:    string;
+  placement:    string;
+  spend:        number;
+  fundedRoas:   number;  // funded_to_spend_ratio * 100 (as %)
+  funded:       number;
+  fundedDollars: number;
+  traffic:      number;
+  starts:       number;
+  tofuCount:    number;
+  tofuDollars:  number;
+  portalId:     string;  // int_partnership_metrics.portal_id
 }
 
 export async function fetchNewsletterData(portalId?: string): Promise<LookerNewsletterRow[]> {
@@ -476,6 +481,11 @@ export async function fetchNewsletterData(portalId?: string): Promise<LookerNews
     'int_partnership_metrics.total_cost',
     'int_partnership_metrics.funded_to_spend_ratio',
     'int_partnership_metrics.total_funded_count',
+    'int_partnership_metrics.total_funded_amount',
+    'int_partnership_metrics.total_traffic_count',
+    'int_partnership_metrics.total_started_count',
+    'int_partnership_metrics.total_tofu_count',
+    'int_partnership_metrics.total_tofu_amount',
   ];
 
   const filters: Record<string, string> = {};
@@ -503,9 +513,14 @@ export async function fetchNewsletterData(portalId?: string): Promise<LookerNews
         portalId:   String(r['int_partnership_metrics.portal_id'] ?? ''),
         publisher:  String(r['int_partnership_metrics.publisher'] ?? ''),
         placement:  String(r['int_partnership_metrics.placement'] ?? ''),
-        spend:      n(r['int_partnership_metrics.total_cost']),
-        fundedRoas: n(r['int_partnership_metrics.funded_to_spend_ratio']) * 100,
-        funded:     n(r['int_partnership_metrics.total_funded_count']),
+        spend:         n(r['int_partnership_metrics.total_cost']),
+        fundedRoas:    n(r['int_partnership_metrics.funded_to_spend_ratio']) * 100,
+        funded:        n(r['int_partnership_metrics.total_funded_count']),
+        fundedDollars: n(r['int_partnership_metrics.total_funded_amount']),
+        traffic:       n(r['int_partnership_metrics.total_traffic_count']),
+        starts:        n(r['int_partnership_metrics.total_started_count']),
+        tofuCount:     n(r['int_partnership_metrics.total_tofu_count']),
+        tofuDollars:   n(r['int_partnership_metrics.total_tofu_amount']),
       };
     });
 

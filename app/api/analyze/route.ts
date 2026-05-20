@@ -517,7 +517,8 @@ function buildContentIntelligenceContext(rows: CaRow[], matchLabel: string): str
   if (rows.length === 0) return '';
   const sorted = [...rows].sort((a, b) => b.roas - a.roas);
   const lines = sorted.map((r, i) => {
-    const base = `[${r.date}] ${r.publisher} \u00d7 ${r.issuer} | ${r.placement} | ROAS: ${r.roas}%
+    const base = `[${r.date}] ${r.publisher} \u00d7 ${r.issuer} | ROAS: ${r.roas}%
+Headline/Placement: ${r.placement}
 Angle: ${r.angle}
 Proof Points: ${r.proofPoints}
 CTA Framing: ${r.ctaFraming}

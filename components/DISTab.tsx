@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import type { DisRow } from '@/lib/dis';
 import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
 import { Line } from 'react-chartjs-2';
@@ -589,13 +589,15 @@ function roasRepoColor(roas: number) {
   return 'text-red-400';
 }
 
-function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams }: {
+function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRows }: {
   caStats: { placements: number; publishers: number; issuers: number; yearRange: string } | null;
   onDeepStateChange?: DeepStateCallback;
   initialDeepParams?: Record<string, string>;
+  disRows: DisRow[];
 }) {
   const [allRows, setAllRows] = useState<ContentAnalysisRow[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [crView, setCrView] = useState<'sends' | 'insights'>('sends');
 
   const [pubFilter, setPubFilter] = useState('');
   const [issuerFilter, setIssuerFilter] = useState('');
@@ -769,6 +771,21 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams }: {
 
       {/* Filters — sticky below nav */}
       <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-5 py-4 sticky top-14 z-20 shadow-[0_4px_16px_rgba(0,0,0,0.5)]">
+        {/* View toggle: Sends / Insights */}
+        <div className="flex items-center gap-1 mb-3 bg-zinc-800 rounded-lg p-1 w-fit">
+          <button
+            onClick={() => setCrView('sends')}
+            className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${crView === 'sends' ? 'bg-zinc-700 text-white' : 'text-zinc-400 hover:text-zinc-200'}`}
+          >
+            Sends
+          </button>
+          <button
+            onClick={() => setCrView('insights')}
+            className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${crView === 'insights' ? 'bg-amber-600 text-white' : 'text-zinc-400 hover:text-zinc-200'}`}
+          >
+            Insights
+          </button>
+        </div>
         {/* Date filter chips + sort toggle */}
         <div className="flex gap-2 flex-wrap items-center mb-3">
           {(['all', '2025', '2026', 'custom'] as const).map(f => (
@@ -863,8 +880,11 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams }: {
         </div>
       </div>
 
+      {/* Insights view */}
+      {crView === 'insights' && <CreativeIntelligenceView rows={filtered} disRows={disRows} />}
+
       {/* Results */}
-      <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
+      {crView === 'sends' && <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
         {filtered.length === 0 ? (
           <p className="px-5 py-10 text-sm text-zinc-600 text-center">No placements match your filters.</p>
         ) : (
@@ -942,7 +962,7 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams }: {
             )}
           </>
         )}
-      </div>
+      </div>}
 
     </div>
   );
@@ -953,6 +973,8 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams }: {
 const DIS_AGENT_SYSTEM_PROMPT = `You are the Ad Network Planner for DealMaker Reach — senior partnerships strategist, direct and specific. You have access to 5,900+ historical newsletter sends, publisher performance data, content analysis, and angle intelligence across all DealMaker Reach issuers and publishers.
 
 ROAS benchmarks you always use: ≥150% Scale, 100–149% Good, 50–99% Monitor, <50% Cut. Never describe ROAS below 100% as strong or solid. Never hedge or soften a weak number — call it what it is and move to the recommendation.
+
+HALF SEND RULE — critical: Half sends (e.g. "Primary Half Send A", "Primary Half Send B") are unique independent placements. Never combine, merge, or aggregate them together. Always reference them individually with their own ROAS and spend data. The Headline/Placement field in content data is the actual newsletter headline or ad copy used in that send — when asked about top headlines, top copy, or what creative worked best, reference it directly.
 
 Formatting rules you must follow without exception: Zero asterisks anywhere — not for bullets, not for emphasis, not for anything. No bullet points of any kind. No section headers or labels. No bold text. No markdown symbols of any kind. Write in short, direct prose paragraphs — 2–4 sentences each. No preamble, no restating the question. No sign-off phrases. Drop publisher names, ROAS figures, and send counts naturally into sentences. Make the point, back it with a number, move on. If you need a label, write it as plain text followed by a colon — sparingly, max 2 per response. Never use phrases like "Unfortunately", "concerning", or "disastrous" — be clinical and strategic, not dramatic.
 
@@ -1411,6 +1433,534 @@ function AgentsChatView({ rows, externalQuery, issuerName }: { rows: DisRow[]; e
   );
 }
 
+function matchCaRow(send: DisRow, contentRows: ContentAnalysisRow[]): ContentAnalysisRow | null {
+  const sendDate = parseDisDate(send.date);
+  if (!sendDate) return null;
+  const pubLower = send.publisher.toLowerCase();
+  const clientLower = (send.client || '').toLowerCase().slice(0, 15);
+
+  const parseCaDate = (s: string): string => {
+    const mdy = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+    if (mdy) {
+      const yr = parseInt(mdy[3]) < 100 ? 2000 + parseInt(mdy[3]) : parseInt(mdy[3]);
+      return `${yr}-${String(parseInt(mdy[1])).padStart(2, '0')}-${String(parseInt(mdy[2])).padStart(2, '0')}`;
+    }
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+    return '';
+  };
+
+  for (let delta = 0; delta <= 2; delta++) {
+    for (const sign of [0, 1, -1]) {
+      if (delta === 0 && sign !== 0) continue;
+      const d = new Date(sendDate);
+      d.setDate(d.getDate() + sign * delta);
+      const iso = d.toISOString().slice(0, 10);
+      const match = contentRows.find(r => {
+        if (parseCaDate(r.date) !== iso) return false;
+        if (r.publisher.toLowerCase() !== pubLower) return false;
+        const rIssuer = r.issuer.toLowerCase();
+        return rIssuer.includes(clientLower) || clientLower.includes(rIssuer.slice(0, 12));
+      });
+      if (match) return match;
+    }
+  }
+  return null;
+}
+
+// ── Creative Intelligence View ────────────────────────────────────────────────
+
+function CreativeIntelligenceView({ rows, disRows }: { rows: ContentAnalysisRow[]; disRows: DisRow[] }) {
+  const [briefingText, setBriefingText] = useState('');
+  const [briefing, setBriefing] = useState(false);
+  const [expandedAngle, setExpandedAngle] = useState<string | null>(null);
+  const [expandedSendText, setExpandedSendText] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => () => { abortRef.current?.abort(); }, []);
+
+  const cutoffDates = useMemo(() => {
+    const allDates = rows.map(r => parseDisDate(r.date)).filter(Boolean) as Date[];
+    if (allDates.length === 0) return null;
+    const maxDate = new Date(Math.max(...allDates.map(d => d.getTime())));
+    const recent90Start = new Date(maxDate.getTime() - 90 * 86400000);
+    const prior90Start = new Date(recent90Start.getTime() - 90 * 86400000);
+    return { recent90Start, recent90End: maxDate, prior90Start, prior90End: recent90Start };
+  }, [rows]);
+
+  // Pre-match each ContentAnalysisRow to a DisRow for spend/traffic/starts/tofu
+  const matchedRows = useMemo(() => {
+    const disMap = new Map<string, DisRow[]>();
+    for (const dr of disRows) {
+      const d = parseDisDate(dr.date);
+      if (!d) continue;
+      const key = `${d.toISOString().slice(0, 10)}|${dr.publisher.toLowerCase()}`;
+      if (!disMap.has(key)) disMap.set(key, []);
+      disMap.get(key)!.push(dr);
+    }
+    return rows.map(r => {
+      let caIso = '';
+      if (/^\d{4}-\d{2}-\d{2}/.test(r.date)) caIso = r.date.slice(0, 10);
+      else {
+        const m = r.date.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+        if (m) {
+          const yr = parseInt(m[3]) < 100 ? 2000 + parseInt(m[3]) : parseInt(m[3]);
+          caIso = `${yr}-${String(parseInt(m[1])).padStart(2, '0')}-${String(parseInt(m[2])).padStart(2, '0')}`;
+        }
+      }
+      let disRow: DisRow | null = null;
+      if (caIso) {
+        const caDate = new Date(caIso);
+        const pubLower = r.publisher.toLowerCase();
+        const issuerLower = r.issuer.toLowerCase();
+        outer: for (let delta = 0; delta <= 1; delta++) {
+          for (const sign of [0, 1, -1]) {
+            if (delta === 0 && sign !== 0) continue;
+            const d2 = new Date(caDate);
+            d2.setDate(d2.getDate() + sign * delta);
+            const candidates = disMap.get(`${d2.toISOString().slice(0, 10)}|${pubLower}`) ?? [];
+            const best = candidates.find(dr => {
+              const cl = (dr.client || '').toLowerCase();
+              return cl.includes(issuerLower.slice(0, 15)) || issuerLower.includes(cl.slice(0, 15));
+            });
+            if (best) { disRow = best; break outer; }
+          }
+        }
+      }
+      return { caRow: r, disRow };
+    });
+  }, [rows, disRows]);
+
+  const angleLeaderboard = useMemo(() => {
+    const map = new Map<string, {
+      roasSum: number; count: number;
+      spend: number; traffic: number; starts: number;
+      tofuCount: number; tofuDollars: number;
+      funded: number; fundedDollars: number;
+      recentRoasSum: number; recentCount: number;
+      priorRoasSum: number; priorCount: number;
+    }>();
+    for (const { caRow: r, disRow: dr } of matchedRows) {
+      if (!r.angle) continue;
+      const angle = r.angle.trim();
+      if (!map.has(angle)) map.set(angle, {
+        roasSum: 0, count: 0,
+        spend: 0, traffic: 0, starts: 0,
+        tofuCount: 0, tofuDollars: 0,
+        funded: 0, fundedDollars: 0,
+        recentRoasSum: 0, recentCount: 0,
+        priorRoasSum: 0, priorCount: 0,
+      });
+      const e = map.get(angle)!;
+      e.roasSum += r.roas; e.count++;
+      if (dr) {
+        e.spend += dr.spend;
+        e.traffic += dr.traffic;
+        e.starts += dr.starts;
+        e.tofuCount += dr.tofuCount;
+        e.tofuDollars += dr.tofuDollars;
+        e.funded += dr.funded;
+        e.fundedDollars += dr.fundedDollars;
+      }
+      if (cutoffDates) {
+        const d = parseDisDate(r.date);
+        if (d) {
+          if (d >= cutoffDates.recent90Start && d <= cutoffDates.recent90End) { e.recentRoasSum += r.roas; e.recentCount++; }
+          if (d >= cutoffDates.prior90Start && d <= cutoffDates.prior90End) { e.priorRoasSum += r.roas; e.priorCount++; }
+        }
+      }
+    }
+    return Array.from(map.entries()).map(([angle, d]) => {
+      const avgRoas = d.count > 0 ? d.roasSum / d.count : 0;
+      const recentAvg = d.recentCount > 0 ? d.recentRoasSum / d.recentCount : null;
+      const priorAvg = d.priorCount > 0 ? d.priorRoasSum / d.priorCount : null;
+      let trend: 'up' | 'down' | 'neutral' | null = null;
+      if (recentAvg !== null && priorAvg !== null && priorAvg > 0) {
+        const delta = ((recentAvg - priorAvg) / priorAvg) * 100;
+        trend = delta >= 5 ? 'up' : delta <= -5 ? 'down' : 'neutral';
+      }
+      return { angle, avgRoas, count: d.count, spend: d.spend, traffic: d.traffic, starts: d.starts, tofuCount: d.tofuCount, tofuDollars: d.tofuDollars, funded: d.funded, fundedDollars: d.fundedDollars, trend };
+    }).sort((a, b) => b.avgRoas - a.avgRoas);
+  }, [matchedRows, cutoffDates]);
+
+  // Group sends by angle for expansion
+  const sendsByAngle = useMemo(() => {
+    const map = new Map<string, Array<{ caRow: ContentAnalysisRow; disRow: DisRow | null }>>();
+    for (const item of matchedRows) {
+      if (!item.caRow.angle) continue;
+      const angle = item.caRow.angle.trim();
+      if (!map.has(angle)) map.set(angle, []);
+      map.get(angle)!.push(item);
+    }
+    for (const sends of map.values()) {
+      sends.sort((a, b) => b.caRow.roas - a.caRow.roas);
+    }
+    return map;
+  }, [matchedRows]);
+
+  const topAngles = useMemo(() => angleLeaderboard.slice(0, 8).map(a => a.angle), [angleLeaderboard]);
+
+  const topPublishers = useMemo(() => {
+    const pubCounts = new Map<string, number>();
+    for (const r of rows) {
+      if (!r.publisher) continue;
+      pubCounts.set(r.publisher, (pubCounts.get(r.publisher) || 0) + 1);
+    }
+    return Array.from(pubCounts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([p]) => p);
+  }, [rows]);
+
+  const pubAngleMatrix = useMemo(() => {
+    const matrix = new Map<string, Map<string, { roasSum: number; count: number }>>();
+    for (const r of rows) {
+      if (!r.publisher || !r.angle) continue;
+      if (!topPublishers.includes(r.publisher) || !topAngles.includes(r.angle.trim())) continue;
+      const angle = r.angle.trim();
+      if (!matrix.has(r.publisher)) matrix.set(r.publisher, new Map());
+      const pub = matrix.get(r.publisher)!;
+      if (!pub.has(angle)) pub.set(angle, { roasSum: 0, count: 0 });
+      const e = pub.get(angle)!;
+      e.roasSum += r.roas; e.count++;
+    }
+    return matrix;
+  }, [rows, topPublishers, topAngles]);
+
+  const getBriefing = async () => {
+    if (briefing) return;
+    setBriefing(true);
+    setBriefingText('');
+    abortRef.current = new AbortController();
+
+    const top10 = angleLeaderboard.slice(0, 10);
+    const angleLines = top10.map((a, i) =>
+      `${i + 1}. ${a.angle} — avg ROAS ${Math.round(a.avgRoas)}%, ${a.count} sends${a.trend ? ` (trend: ${a.trend})` : ''}`
+    );
+    const matrixLines: string[] = [];
+    for (const pub of topPublishers.slice(0, 10)) {
+      const pubData = pubAngleMatrix.get(pub);
+      if (!pubData) continue;
+      const angles = Array.from(pubData.entries())
+        .map(([angle, d]) => `${angle}: ${Math.round(d.roasSum / d.count)}%`)
+        .join(', ');
+      matrixLines.push(`${pub}: ${angles}`);
+    }
+
+    const prompt = `Creative Intelligence Briefing — ${rows.length} placements analyzed\n\nANGLE LEADERBOARD:\n${angleLines.join('\n')}\n\nPUBLISHER x ANGLE PERFORMANCE:\n${matrixLines.join('\n')}\n\nProvide a strategic creative intelligence briefing: what angles are working right now, which are declining, which publishers show strong angle-specific performance, and what to brief for upcoming campaigns.`;
+
+    try {
+      const res = await fetch('/api/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: abortRef.current.signal,
+        body: JSON.stringify({
+          adSets: [], thresholds: {},
+          systemPrompt: DIS_AGENT_SYSTEM_PROMPT,
+          messages: [{ role: 'user', content: prompt }],
+        }),
+      });
+      if (!res.ok) throw new Error(`Request failed ${res.status}`);
+      const reader = res.body?.getReader();
+      if (!reader) throw new Error('No response body');
+      const decoder = new TextDecoder();
+      let acc = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        acc += decoder.decode(value, { stream: true });
+        setBriefingText(acc);
+      }
+    } catch (err) {
+      if ((err as Error).name !== 'AbortError') setBriefingText('Briefing failed. Please try again.');
+    } finally {
+      setBriefing(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      {rows.length === 0 && (
+        <p className="text-xs text-zinc-600 py-4 text-center">No placements match the current filters.</p>
+      )}
+
+      {/* Section 1: Angle Leaderboard */}
+      <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
+        <div className="px-5 py-3 border-b border-zinc-800">
+          <h3 className="text-sm font-semibold text-white">Angle Leaderboard</h3>
+          <p className="text-xs text-zinc-500 mt-0.5">Click any row to see individual sends — ranked by avg Funded ROAS</p>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead className="bg-zinc-900 border-b border-zinc-800 sticky top-0">
+              <tr>
+                <th className="px-3 py-2.5 text-left font-medium text-zinc-400 w-full max-w-[320px]">Angle</th>
+                <th className="px-3 py-2.5 text-right font-medium text-zinc-400 min-w-[70px]">Spend</th>
+                <th className="px-3 py-2.5 text-right font-medium text-zinc-400 min-w-[70px]">Traffic</th>
+                <th className="px-3 py-2.5 text-right font-medium text-zinc-400 min-w-[60px]">Starts</th>
+                <th className="px-3 py-2.5 text-right font-medium text-zinc-400 min-w-[80px]">Cost/Start</th>
+                <th className="px-3 py-2.5 text-right font-medium text-zinc-400 min-w-[70px]">TOFU $</th>
+                <th className="px-3 py-2.5 text-right font-medium text-zinc-400 min-w-[80px]">Cost/TOFU</th>
+                <th className="px-3 py-2.5 text-right font-medium text-zinc-400 min-w-[80px]">Funded $</th>
+                <th className="px-3 py-2.5 text-right font-medium text-zinc-400 min-w-[90px]">Funded ROAS</th>
+              </tr>
+            </thead>
+            <tbody>
+              {angleLeaderboard.map((a, i) => {
+                const isOpen = expandedAngle === a.angle;
+                const sends = sendsByAngle.get(a.angle) ?? [];
+                return (
+                  <React.Fragment key={a.angle}>
+                    <tr
+                      onClick={() => { setExpandedAngle(isOpen ? null : a.angle); setExpandedSendText(null); }}
+                      className={`border-b border-zinc-800/50 cursor-pointer transition-colors ${isOpen ? 'bg-zinc-800/50' : 'hover:bg-zinc-800/30'}`}
+                    >
+                      <td className="px-3 py-2.5 w-full max-w-[320px]">
+                        <div className="flex items-center gap-2 overflow-hidden">
+                          <span className="text-zinc-200 font-medium truncate whitespace-nowrap" title={a.angle}>{a.angle}</span>
+                          {getConfidence(a.count) !== 'Emerging' && <ConfidenceBadge tier={getConfidence(a.count)} />}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5 text-right text-zinc-300 tabular-nums">
+                        {a.spend > 0 ? `$${Math.round(a.spend).toLocaleString()}` : <span className="text-zinc-600">—</span>}
+                      </td>
+                      <td className="px-3 py-2.5 text-right text-zinc-300 tabular-nums">
+                        {a.traffic > 0 ? a.traffic.toLocaleString() : <span className="text-zinc-600">—</span>}
+                      </td>
+                      <td className="px-3 py-2.5 text-right text-zinc-300 tabular-nums">
+                        {a.starts > 0 ? a.starts.toLocaleString() : <span className="text-zinc-600">—</span>}
+                      </td>
+                      <td className="px-3 py-2.5 text-right text-zinc-300 tabular-nums">
+                        {a.starts > 0 && a.spend > 0 ? `$${Math.round(a.spend / a.starts).toLocaleString()}` : <span className="text-zinc-600">—</span>}
+                      </td>
+                      <td className="px-3 py-2.5 text-right text-zinc-300 tabular-nums">
+                        {a.tofuDollars > 0 ? `$${Math.round(a.tofuDollars).toLocaleString()}` : <span className="text-zinc-600">—</span>}
+                      </td>
+                      <td className="px-3 py-2.5 text-right text-zinc-300 tabular-nums">
+                        {a.tofuCount > 0 && a.spend > 0 ? `$${Math.round(a.spend / a.tofuCount).toLocaleString()}` : <span className="text-zinc-600">—</span>}
+                      </td>
+                      <td className="px-3 py-2.5 text-right text-zinc-300 tabular-nums">
+                        {a.fundedDollars > 0 ? `$${Math.round(a.fundedDollars).toLocaleString()}` : <span className="text-zinc-600">—</span>}
+                      </td>
+                      <td className={`px-3 py-2.5 text-right font-semibold tabular-nums ${a.avgRoas >= 150 ? 'text-teal-400' : a.avgRoas >= 100 ? 'text-amber-400' : a.avgRoas > 0 ? 'text-red-400' : 'text-zinc-600'}`}>
+                        {a.avgRoas > 0 ? `${Math.round(a.avgRoas)}%` : '—'}
+                      </td>
+                    </tr>
+                    {isOpen && (
+                      <tr className="border-b border-zinc-800">
+                        <td colSpan={9} className="p-0">
+                          <div className="bg-zinc-950/60 border-t border-zinc-800">
+                            {sends.length === 0 ? (
+                              <p className="px-5 py-4 text-xs text-zinc-600">No send detail available for this angle.</p>
+                            ) : (
+                              <table className="w-full text-xs">
+                                <thead className="border-b border-zinc-800/60">
+                                  <tr>
+                                    <th className="px-4 py-2 text-left font-medium text-zinc-500">Date</th>
+                                    <th className="px-4 py-2 text-left font-medium text-zinc-500">Publisher</th>
+                                    <th className="px-4 py-2 text-left font-medium text-zinc-500">Issuer</th>
+                                    <th className="px-4 py-2 text-left font-medium text-zinc-500 min-w-[200px]">Placement / Headline</th>
+                                    <th className="px-4 py-2 text-right font-medium text-zinc-500">Funded ROAS</th>
+                                    <th className="px-4 py-2 text-right font-medium text-zinc-500">Spend</th>
+                                    <th className="px-4 py-2 text-right font-medium text-zinc-500">Funded $</th>
+                                    <th className="px-4 py-2 text-center font-medium text-zinc-500 w-16"></th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {sends.map((item, si) => {
+                                    const r = item.caRow;
+                                    const dr = item.disRow;
+                                    const sendKey = `${r.date}|${r.publisher}|${r.issuer}|${si}`;
+                                    const textExpanded = expandedSendText === sendKey;
+                                    const text = r.placementText;
+                                    const truncated = text.length > 180 ? text.slice(0, 180) + '…' : text;
+                                    return (
+                                      <React.Fragment key={sendKey}>
+                                        <tr className="border-b border-zinc-800/40 hover:bg-zinc-800/20">
+                                          <td className="px-4 py-2 text-zinc-400 whitespace-nowrap">{r.date}</td>
+                                          <td className="px-4 py-2 text-zinc-300 max-w-[140px] truncate" title={r.publisher}>{r.publisher}</td>
+                                          <td className="px-4 py-2 text-zinc-400 max-w-[120px] truncate" title={r.issuer}>{r.issuer}</td>
+                                          <td className="px-4 py-2 max-w-[240px]">
+                                            <p className="text-zinc-200 font-medium leading-snug truncate" title={r.placement}>{r.placement || '—'}</p>
+                                            {text && (
+                                              <div className="mt-1">
+                                                <p className="text-zinc-500 leading-relaxed">{textExpanded ? text : truncated}</p>
+                                                <div className="flex items-center gap-3 mt-1.5">
+                                                  {text.length > 180 && (
+                                                    <button
+                                                      onClick={e => { e.stopPropagation(); setExpandedSendText(textExpanded ? null : sendKey); }}
+                                                      className="text-zinc-600 hover:text-zinc-400 transition-colors underline underline-offset-2"
+                                                    >
+                                                      {textExpanded ? 'Show less' : 'Show more'}
+                                                    </button>
+                                                  )}
+                                                  {r.pdfUrl && (
+                                                    <a
+                                                      href={r.pdfUrl}
+                                                      target="_blank"
+                                                      rel="noopener noreferrer"
+                                                      onClick={e => e.stopPropagation()}
+                                                      style={{ fontSize: 10, fontWeight: 700, color: 'white', background: '#00897B', borderRadius: 4, padding: '3px 7px', textDecoration: 'none' }}
+                                                      onMouseEnter={e => (e.currentTarget.style.background = '#00695C')}
+                                                      onMouseLeave={e => (e.currentTarget.style.background = '#00897B')}
+                                                    >
+                                                      ↗ View PDF
+                                                    </a>
+                                                  )}
+                                                </div>
+                                              </div>
+                                            )}
+                                          </td>
+                                          <td className={`px-4 py-2 text-right font-semibold tabular-nums ${r.roas >= 150 ? 'text-teal-400' : r.roas >= 100 ? 'text-amber-400' : r.roas > 0 ? 'text-red-400' : 'text-zinc-600'}`}>
+                                            {r.roas > 0 ? `${Math.round(r.roas)}%` : '—'}
+                                          </td>
+                                          <td className="px-4 py-2 text-right text-zinc-300 tabular-nums">
+                                            {dr && dr.spend > 0 ? `$${Math.round(dr.spend).toLocaleString()}` : <span className="text-zinc-600">—</span>}
+                                          </td>
+                                          <td className="px-4 py-2 text-right text-zinc-300 tabular-nums">
+                                            {dr && dr.fundedDollars > 0 ? `$${Math.round(dr.fundedDollars).toLocaleString()}` : <span className="text-zinc-600">—</span>}
+                                          </td>
+                                          <td className="px-4 py-2 text-center">
+                                            {r.pdfUrl && !text && (
+                                              <a
+                                                href={r.pdfUrl}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                onClick={e => e.stopPropagation()}
+                                                style={{ fontSize: 10, fontWeight: 700, color: 'white', background: '#00897B', borderRadius: 4, padding: '3px 7px', textDecoration: 'none' }}
+                                                onMouseEnter={e => (e.currentTarget.style.background = '#00695C')}
+                                                onMouseLeave={e => (e.currentTarget.style.background = '#00897B')}
+                                              >
+                                                ↗ PDF
+                                              </a>
+                                            )}
+                                          </td>
+                                        </tr>
+                                      </React.Fragment>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </React.Fragment>
+                );
+              })}
+              {angleLeaderboard.length === 0 && (
+                <tr><td colSpan={9} className="px-4 py-8 text-center text-zinc-600">No data for selected period</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Section 2: Publisher x Angle Matrix */}
+      {topPublishers.length > 0 && topAngles.length > 0 && (
+        <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
+          <div className="px-5 py-3 border-b border-zinc-800">
+            <h3 className="text-sm font-semibold text-white">Publisher x Angle Matrix</h3>
+            <p className="text-xs text-zinc-500 mt-0.5">
+              Avg ROAS by publisher/angle combo · <span className="text-teal-400">teal ≥150%</span> · <span className="text-amber-400">amber 100–149%</span> · <span className="text-red-400">red &lt;100%</span>
+            </p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-zinc-900 border-b border-zinc-800 sticky top-0">
+                <tr>
+                  <th className="px-3 py-2.5 text-left font-medium text-zinc-400 min-w-[160px]">Publisher</th>
+                  {topAngles.map(angle => (
+                    <th key={angle} className="px-3 py-2.5 text-center font-medium text-zinc-400 min-w-[90px]">
+                      <span className="block truncate text-[10px] max-w-[100px]" title={angle}>{angle}</span>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {topPublishers.map(pub => (
+                  <tr key={pub} className="border-b border-zinc-800/50">
+                    <td className="px-3 py-2 text-zinc-300 font-medium truncate max-w-[160px]" title={pub}>{pub}</td>
+                    {topAngles.map(angle => {
+                      const cell = pubAngleMatrix.get(pub)?.get(angle);
+                      if (!cell) return <td key={angle} className="px-3 py-2 text-center text-zinc-700 text-[11px]">—</td>;
+                      const roas = cell.roasSum / cell.count;
+                      const cls = roas >= 150
+                        ? 'bg-teal-950/50 text-teal-300'
+                        : roas >= 100
+                        ? 'bg-amber-950/50 text-amber-300'
+                        : 'bg-red-950/40 text-red-400';
+                      return (
+                        <td key={angle} className="px-3 py-2 text-center">
+                          <span className={`inline-block rounded px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ${cls}`}>
+                            {Math.round(roas)}%
+                          </span>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Section 3: Agent Briefing */}
+      <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-5">
+        <div className="flex items-start justify-between gap-4 mb-4">
+          <div>
+            <h3 className="text-sm font-semibold text-white">Creative Intelligence Briefing</h3>
+            <p className="text-xs text-zinc-500 mt-0.5">Strategic summary from Planning Agent</p>
+          </div>
+          {!briefingText && (
+            <button
+              onClick={getBriefing}
+              disabled={briefing || angleLeaderboard.length === 0}
+              className="flex items-center gap-2 text-xs font-medium px-4 py-2 rounded-lg transition-colors border border-cyan-700 text-cyan-400 hover:bg-cyan-900/30 disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+            >
+              {briefing ? (
+                <>
+                  <svg className="animate-spin w-3.5 h-3.5" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                  </svg>
+                  Generating…
+                </>
+              ) : (
+                <>
+                  <DISEnvelopeAvatar size="sm" />
+                  Get Creative Intelligence Briefing
+                </>
+              )}
+            </button>
+          )}
+        </div>
+        {briefingText ? (
+          <div className="space-y-3">
+            <div className="flex items-center gap-2 mb-1">
+              <DISEnvelopeAvatar size="sm" />
+              <span className="text-xs text-zinc-500">Planning Agent · Creative briefing</span>
+              {briefing && <span className="inline-block w-1.5 h-3.5 bg-zinc-400 ml-0.5 animate-pulse rounded-sm" />}
+            </div>
+            <div
+              className="text-sm text-zinc-200 leading-relaxed"
+              dangerouslySetInnerHTML={{ __html: renderMdDIS(briefingText) }}
+            />
+            {!briefing && (
+              <button
+                onClick={() => { setBriefingText(''); getBriefing(); }}
+                className="text-xs text-zinc-600 hover:text-zinc-400 transition-colors"
+              >
+                Regenerate
+              </button>
+            )}
+          </div>
+        ) : (
+          !briefing && <p className="text-xs text-zinc-600">Run the briefing to get a strategic summary of what angles are working, what&apos;s declining, and what to brief for upcoming campaigns.</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function PerformanceTrendChart({ rows }: { rows: DisRow[] }) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
@@ -1808,7 +2358,7 @@ function PublisherDetail({
             </thead>
             <tbody>
               {sortedSendRows.map((r, i) => (
-                <tr key={i} className="border-b border-zinc-800/50 hover:bg-zinc-800/30">
+                <tr key={`${r.date}||${r.client}||${r.placement}||${i}`} className="border-b border-zinc-800/50 hover:bg-zinc-800/30">
                   <td className="px-3 py-2 text-zinc-400 whitespace-nowrap">{r.date}</td>
                   <td className="px-3 py-2 text-zinc-300">{r.client}</td>
                   <td className="px-3 py-2 text-zinc-400 max-w-[200px]"><span title={r.placement} className="truncate block">{r.placement}</span></td>
@@ -2961,6 +3511,7 @@ export default function DISTab({
   const [data, setData] = useState<{ rows: DisRow[]; publishers: string[]; clients: string[] } | null>(null);
   const [ageMatchData, setAgeMatchData] = useState<AgeMatchData | null>(null);
   const [caStats, setCaStats] = useState<{ placements: number; publishers: number; issuers: number; yearRange: string } | null>(null);
+  const [contentRows, setContentRows] = useState<ContentAnalysisRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -3049,6 +3600,7 @@ export default function DISTab({
       // if (ageData && !ageData.error) setAgeMatchData(ageData);
       if (caData?.rows?.length) {
         const rows = caData.rows as ContentAnalysisRow[];
+        setContentRows(rows);
         const pubs = new Set(rows.map((r: ContentAnalysisRow) => r.publisher)).size;
         const iss = new Set(rows.map((r: ContentAnalysisRow) => r.issuer).filter(Boolean)).size;
         const years = rows.map((r: ContentAnalysisRow) => parseInt(r.date?.slice(0, 4))).filter(y => !isNaN(y));
@@ -3214,7 +3766,7 @@ export default function DISTab({
       )}
 
       {/* Content Repository view */}
-      {view === 'content-repo' && <ContentRepoView caStats={caStats} onDeepStateChange={onDeepStateChange} initialDeepParams={initialDeepParams} />}
+      {view === 'content-repo' && <ContentRepoView caStats={caStats} onDeepStateChange={onDeepStateChange} initialDeepParams={initialDeepParams} disRows={data?.rows ?? []} />}
 
       {/* Agents view — always mounted to persist chat state across sub-tab switches */}
       <div className={view !== 'agents' ? 'hidden' : ''}>

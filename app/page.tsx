@@ -30,10 +30,10 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 
 const DIS_TABS: { id: DISView; label: string }[] = [
-  { id: 'library',      label: 'Newsletter Library' },
-  { id: 'matchmaker',   label: 'Dynamic Inventory System' },
-  { id: 'content-repo', label: 'Content Repository' },
-  { id: 'agents',       label: 'Planning Agent' },
+  { id: 'library',        label: 'Newsletter Library' },
+  { id: 'matchmaker',     label: 'Dynamic Inventory System' },
+  { id: 'content-repo',   label: 'Content Repository' },
+  { id: 'agents',         label: 'Planning Agent' },
 ];
 
 const DATE_OPTIONS = [

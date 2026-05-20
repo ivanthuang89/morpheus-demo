@@ -8,6 +8,7 @@ export interface DisRow {
   placement: string;
   pdfUrl?: string;         // hyperlink from col D — Google Drive PDF link, if present
   spend: number;
+  traffic: number;
   starts: number;
   tofuCount: number;
   tofuDollars: number;
@@ -82,11 +83,12 @@ export async function fetchDISRows(): Promise<DisRow[]> {
         placement:     r.placement,
         pdfUrl:        undefined,
         spend:         r.spend,
-        starts:        0,
-        tofuCount:     0,
-        tofuDollars:   0,
+        traffic:       r.traffic,
+        starts:        r.starts,
+        tofuCount:     r.tofuCount,
+        tofuDollars:   r.tofuDollars,
         funded:        r.funded,
-        fundedDollars,
+        fundedDollars: r.fundedDollars > 0 ? r.fundedDollars : fundedDollars,
         cpFunded:      r.funded > 0 ? r.spend / r.funded : 0,
         tofuRoas:      0,
         fundedRoas:    r.fundedRoas,

@@ -292,6 +292,102 @@ async function fetchContentAnalysisRows(issuerName: string, publisherName: strin
     .slice(0, 50);
 }
 
+// Full CA dataset cache — used by Planning Agent (not date-filtered)
+let allCaCache: { data: CaRow[]; ts: number } | null = null;
+const ALL_CA_CACHE_TTL = 10 * 60 * 1000;
+
+async function fetchAllContentAnalysisRows(): Promise<CaRow[]> {
+  if (allCaCache && Date.now() - allCaCache.ts < ALL_CA_CACHE_TTL) return allCaCache.data;
+  const auth = getDisAuth(['https://www.googleapis.com/auth/spreadsheets.readonly']);
+  const sheets = google.sheets({ version: 'v4', auth });
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId: CA_SHEET_ID,
+    range: 'Content Analysis!A:L',
+  });
+  const SKIP = new Set(['unavailable', 'analysis_failed', '']);
+  const rows: CaRow[] = (res.data.values ?? []).slice(1)
+    .map(r => ({
+      date:          r[0]?.toString().trim() ?? '',
+      publisher:     r[1]?.toString().trim() ?? '',
+      issuer:        r[2]?.toString().trim() ?? '',
+      placement:     r[3]?.toString().trim() ?? '',
+      roas:          parseFloat(r[4]?.toString() ?? '0') || 0,
+      angle:         r[6]?.toString().trim() ?? '',
+      proofPoints:   r[7]?.toString().trim() ?? '',
+      ctaFraming:    r[8]?.toString().trim() ?? '',
+      tone:          r[9]?.toString().trim() ?? '',
+      placementText: r[11]?.toString().trim() ?? '',
+    }))
+    .filter(r => r.issuer && r.publisher && !SKIP.has(r.angle.toLowerCase()));
+  allCaCache = { data: rows, ts: Date.now() };
+  return rows;
+}
+
+function buildAgentContentContext(caRows: CaRow[], disRows: DisRow[]): string {
+  if (caRows.length === 0) return '';
+
+  const toISO = (s: string): string => {
+    const mdy = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+    if (mdy) {
+      const yr = parseInt(mdy[3]) < 100 ? 2000 + parseInt(mdy[3]) : parseInt(mdy[3]);
+      return new Date(yr, parseInt(mdy[1]) - 1, parseInt(mdy[2])).toISOString().slice(0, 10);
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    return '';
+  };
+
+  // Build lookup: publisher_lower -> [{isoDate, row}]
+  const disByPub = new Map<string, { isoDate: string; row: DisRow }[]>();
+  for (const r of disRows) {
+    const key = r.publisher.toLowerCase();
+    if (!disByPub.has(key)) disByPub.set(key, []);
+    disByPub.get(key)!.push({ isoDate: r.isoDate, row: r });
+  }
+
+  const DAY_MS = 86400000;
+  const matched = caRows.map(ca => {
+    const caISO = toISO(ca.date);
+    const caTime = caISO ? new Date(caISO + 'T00:00:00').getTime() : 0;
+    const candidates = disByPub.get(ca.publisher.toLowerCase()) ?? [];
+    let best: DisRow | null = null;
+    let bestDelta = Infinity;
+    for (const { isoDate, row } of candidates) {
+      const delta = Math.abs(new Date(isoDate + 'T00:00:00').getTime() - caTime) / DAY_MS;
+      if (delta <= 3 && delta < bestDelta) {
+        const ik = row.client.toLowerCase();
+        const cak = ca.issuer.toLowerCase();
+        if (ik.includes(cak) || cak.includes(ik)) { best = row; bestDelta = delta; }
+      }
+    }
+    return { ca, dis: best };
+  });
+
+  // Group by issuer
+  const byIssuer = new Map<string, typeof matched>();
+  for (const m of matched) {
+    const issuer = m.ca.issuer || 'Unknown';
+    if (!byIssuer.has(issuer)) byIssuer.set(issuer, []);
+    byIssuer.get(issuer)!.push(m);
+  }
+
+  const sections: string[] = [];
+  for (const [issuer, rows] of [...byIssuer.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    const lines = rows.map(({ ca, dis }) => {
+      const roas    = dis ? Math.round(dis.fundedRoas) : ca.roas;
+      const spend   = dis ? `$${Math.round(dis.spend).toLocaleString()}` : 'n/a';
+      const funded  = dis ? dis.funded : 'n/a';
+      return `[${ca.date}] ${ca.publisher} | Headline/Placement: ${ca.placement} | ROAS: ${roas}% | Spend: ${spend} | Funded: ${funded}
+  Angle: ${ca.angle}
+  Proof Points: ${ca.proofPoints}
+  CTA Framing: ${ca.ctaFraming}
+  Tone: ${ca.tone}`;
+    });
+    sections.push(`${issuer.toUpperCase()}:\n${lines.join('\n\n')}`);
+  }
+
+  return `\n\nCONTENT REPOSITORY — Creative Intelligence by Issuer:\n\n${sections.join('\n\n---\n\n')}`;
+}
+
 function buildContentAnalysisContext(rows: CaRow[]): string {
   if (rows.length === 0) return '';
 
@@ -844,13 +940,31 @@ export async function POST(req: NextRequest) {
 
     // Content Repository — creative intelligence (excluded from report mode)
     let contentAnalysisContext = '';
-    if (!reportMode && contentAnalysisRows.length > 0) {
-      const matchLabel = [accountName, publisher].filter(Boolean).join(' / ') || 'this account';
-      contentAnalysisContext = buildContentIntelligenceContext(contentAnalysisRows, matchLabel);
+    if (!reportMode) {
+      if (isAgentCall && disResult) {
+        // Planning Agent: full dataset organized by issuer with DisRow performance enrichment
+        try {
+          const allCaRows = await fetchAllContentAnalysisRows();
+          if (allCaRows.length > 0) {
+            contentAnalysisContext = buildAgentContentContext(allCaRows, disResult);
+            const byIssuer = new Map<string, number>();
+            for (const r of allCaRows) byIssuer.set(r.issuer, (byIssuer.get(r.issuer) ?? 0) + 1);
+            const issuerLog = [...byIssuer.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}: ${v}`).join(', ');
+            console.log(`[analyze] content context: ${allCaRows.length} total rows — ${issuerLog}`);
+          }
+        } catch (err) {
+          console.error('[analyze] fetchAllContentAnalysisRows failed:', err);
+        }
+      } else if (contentAnalysisRows.length > 0) {
+        const matchLabel = [accountName, publisher].filter(Boolean).join(' / ') || 'this account';
+        contentAnalysisContext = buildContentIntelligenceContext(contentAnalysisRows, matchLabel);
+      }
     }
 
-    // Log context sizes
-    console.log(`[analyze] context — daily=${dailyLast30.length} geo=${cachedGeo.length} partnerships=${rawPartnershipRows.length} content=${contentAnalysisRows.length}`);
+    // Log context sizes (non-agent path)
+    if (!isAgentCall) {
+      console.log(`[analyze] context — daily=${dailyLast30.length} geo=${cachedGeo.length} partnerships=${rawPartnershipRows.length} content=${contentAnalysisRows.length}`);
+    }
 
     // Ground truth — always injected so totals are never ambiguous
     const groundTruth = buildGroundTruth(adSets, accountName, dateLabel);

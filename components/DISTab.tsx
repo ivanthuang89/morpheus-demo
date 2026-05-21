@@ -984,7 +984,9 @@ CRITICAL DATA RULES:
 1. You must only reference data that is explicitly present in your context. Never infer, estimate, or reconstruct data for time periods not covered in your context.
 2. If asked about a time period you don't have data for, say exactly: "I don't have data for that period. My newsletter data covers [date range from DATA COVERAGE]. I can answer this question for that window if helpful."
 3. Never retract and re-assert a different answer to the same question. If you are uncertain about your data, say so immediately rather than providing an answer and then walking it back.
-4. If you catch yourself about to reference a month or date range not in your DATA COVERAGE section, stop and tell the user what you actually have instead.`;
+4. If you catch yourself about to reference a month or date range not in your DATA COVERAGE section, stop and tell the user what you actually have instead.
+
+CRITICAL ISSUER ISOLATION: The content repository is organized by issuer. Never attribute headlines, angles, proof points, or creative copy from one issuer to another. If asked about creative intelligence for a specific issuer, only reference rows listed under that issuer's section. Do not suggest that a headline, angle, or tone that worked for one issuer will work for a different issuer — their products, audiences, and positioning are distinct. Cross-issuer pattern observations (e.g. "the urgency angle tends to perform well across issuers") are allowed only when supported by data from multiple issuers independently.`;
 
 const PLANNER_STARTERS = [
   'Best publishers for an energy issuer',

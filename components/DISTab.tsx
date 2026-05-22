@@ -604,6 +604,7 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
   const [pubFilter, setPubFilter] = useState('');
   const [issuerFilter, setIssuerFilter] = useState('');
   const [placementFilter, setPlacementFilter] = useState('');
+  const [placementSearch, setPlacementSearch] = useState('');
   const [keyword, setKeyword] = useState('');
   const [page, setPage] = useState(1);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -694,7 +695,7 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
     hasRestoredRef.current = true;
   }, [issuers, placementFilter, issuerFilter]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const isFiltering = pubFilter || issuerFilter || placementFilter || keyword.trim();
+  const isFiltering = pubFilter || issuerFilter || placementFilter || placementSearch.trim() || keyword.trim();
 
   const dateFilteredRows = useMemo(() => {
     if (repoDateFilter === 'all') return allRows;
@@ -721,6 +722,7 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
     let out = dateFilteredRows;
     if (pubFilter) out = out.filter(r => r.publisher === pubFilter);
     if (placementFilter) out = out.filter(r => normalizePlacement(r.placement) === placementFilter);
+    if (placementSearch.trim()) { const psq = placementSearch.trim().toLowerCase(); out = out.filter(r => (r.placement ?? '').toLowerCase().includes(psq)); }
     if (issuerFilter) out = out.filter(r => r.issuer === issuerFilter);
     if (q) out = out.filter(r =>
       r.placementText.toLowerCase().includes(q) ||
@@ -741,10 +743,10 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
       const bTime = parseDisDate(b.date)?.getTime() ?? 0;
       return repoSortOrder === 'newest' ? bTime - aTime : aTime - bTime;
     });
-  }, [dateFilteredRows, pubFilter, placementFilter, issuerFilter, keyword, repoSortOrder]);
+  }, [dateFilteredRows, pubFilter, placementFilter, placementSearch, issuerFilter, keyword, repoSortOrder]);
 
   // Reset page on filter change
-  useEffect(() => { setPage(1); }, [pubFilter, placementFilter, issuerFilter, keyword, repoDateFilter, repoCustomStart, repoCustomEnd, repoSortOrder]);
+  useEffect(() => { setPage(1); }, [pubFilter, placementFilter, placementSearch, issuerFilter, keyword, repoDateFilter, repoCustomStart, repoCustomEnd, repoSortOrder]);
 
   const shown = filtered.slice(0, page * REPO_PAGE);
 
@@ -752,7 +754,7 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
     setExpanded(prev => { const n = new Set(prev); n.has(key) ? n.delete(key) : n.add(key); return n; });
   }
 
-  function clearFilters() { setPubFilter(''); setPlacementFilter(''); setIssuerFilter(''); setKeyword(''); }
+  function clearFilters() { setPubFilter(''); setPlacementFilter(''); setPlacementSearch(''); setIssuerFilter(''); setKeyword(''); }
 
   if (!loaded) {
     return (
@@ -857,6 +859,19 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
               className="min-w-[180px] flex-1"
             />
           )}
+          {/* Placement text search */}
+          <div className="relative min-w-[180px] flex-1">
+            <input
+              type="text"
+              value={placementSearch}
+              onChange={e => setPlacementSearch(e.target.value)}
+              placeholder="Placement includes…"
+              className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 pr-7 py-2 text-sm text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-cyan-500"
+            />
+            {placementSearch && (
+              <button onClick={() => setPlacementSearch('')} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 transition-colors">×</button>
+            )}
+          </div>
           <SearchableSelect
             options={issuers}
             value={issuerFilter}

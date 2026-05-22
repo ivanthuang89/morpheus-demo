@@ -549,9 +549,13 @@ export default function Home() {
                   Paid Media
                 </button>
                 <button
-                  disabled
-                  title="Under Construction"
-                  className="px-5 py-2 text-xs font-bold rounded-lg transition-all whitespace-nowrap bg-zinc-800 text-zinc-500 opacity-50 cursor-not-allowed"
+                  onClick={() => setNavMode('dis')}
+                  onMouseDown={e => e.preventDefault()}
+                  className={`px-5 py-2 text-xs font-bold rounded-lg transition-all whitespace-nowrap ${
+                    navMode === 'dis'
+                      ? 'bg-amber-500 text-zinc-950 shadow'
+                      : 'bg-zinc-800 text-zinc-500 hover:text-zinc-300'
+                  }`}
                 >
                   Ad Network
                 </button>

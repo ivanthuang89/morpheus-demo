@@ -941,8 +941,10 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
                         <span className={`text-sm font-semibold tabular-nums shrink-0 ${roasRepoColor(row.roas)}`}>
                           {Math.round(row.roas)}%
                         </span>
+                      ) : row.roasConfirmed ? (
+                        <span className="text-sm font-semibold tabular-nums shrink-0 text-red-400" title="Ran but no funded investors — 0% ROAS.">0%</span>
                       ) : (
-                        <span className="text-sm font-semibold tabular-nums shrink-0 text-zinc-600" title="No conversion data for this send.">—</span>
+                        <span className="text-sm font-semibold tabular-nums shrink-0 text-zinc-600" title="No ROAS data available for this send.">—</span>
                       )}
                     </div>
                   </div>

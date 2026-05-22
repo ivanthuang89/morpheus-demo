@@ -15,6 +15,7 @@ export interface ContentAnalysisRow {
   issuer: string;
   placement: string;
   roas: number;
+  roasConfirmed: boolean; // true when ROAS was matched from Looker (even if 0%)
   converted: string;
   angle: string;
   proofPoints: string;
@@ -64,6 +65,7 @@ export async function GET() {
           proofPoints: r[7]?.toString().trim() ?? '',
           ctaFraming: r[8]?.toString().trim() ?? '',
           tone: r[9]?.toString().trim() ?? '',
+          roasConfirmed: false,
           pdfUrl: r[10]?.toString().trim() ?? '',
           placementText: r[11]?.toString().trim() ?? '',
         }));
@@ -124,6 +126,7 @@ export async function GET() {
 
         if (best) {
           row.roas = best.fundedRoas;
+          row.roasConfirmed = true;
           matched++;
         }
       }

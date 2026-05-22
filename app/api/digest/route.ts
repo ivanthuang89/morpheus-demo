@@ -60,6 +60,7 @@ async function fetchContentAnalysisRows(): Promise<ContentAnalysisRow[]> {
       issuer: r[2]?.toString().trim() ?? '',
       placement: r[3]?.toString().trim() ?? '',
       roas: parseFloat(r[4]?.toString() ?? '0') || 0,
+      roasConfirmed: false,
       converted: r[5]?.toString().trim() ?? '',
       angle: r[6]?.toString().trim() ?? '',
       proofPoints: r[7]?.toString().trim() ?? '',

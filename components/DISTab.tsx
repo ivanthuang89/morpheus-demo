@@ -440,6 +440,7 @@ async function streamAnalyze(
   userMessage: string,
   signal: AbortSignal,
   onChunk: (acc: string) => void,
+  accountName?: string,
 ): Promise<string> {
   const res = await fetch('/api/analyze', {
     method: 'POST',
@@ -449,6 +450,7 @@ async function streamAnalyze(
       adSets: [], thresholds: {},
       systemPrompt: systemContext,
       messages: [{ role: 'user', content: userMessage }],
+      ...(accountName ? { accountName } : {}),
     }),
   });
   if (!res.ok) throw new Error(`API error ${res.status}`);
@@ -988,7 +990,11 @@ CRITICAL DATA RULES:
 3. Never retract and re-assert a different answer to the same question. If you are uncertain about your data, say so immediately rather than providing an answer and then walking it back.
 4. If you catch yourself about to reference a month or date range not in your DATA COVERAGE section, stop and tell the user what you actually have instead.
 
-CRITICAL ISSUER ISOLATION: The content repository is organized by issuer. Never attribute headlines, angles, proof points, or creative copy from one issuer to another. If asked about creative intelligence for a specific issuer, only reference rows listed under that issuer's section. Do not suggest that a headline, angle, or tone that worked for one issuer will work for a different issuer — their products, audiences, and positioning are distinct. Cross-issuer pattern observations (e.g. "the urgency angle tends to perform well across issuers") are allowed only when supported by data from multiple issuers independently.`;
+CRITICAL ISSUER ISOLATION: The content repository is organized by issuer. Never attribute headlines, angles, proof points, or creative copy from one issuer to another. If asked about creative intelligence for a specific issuer, only reference rows listed under that issuer's section. Do not suggest that a headline, angle, or tone that worked for one issuer will work for a different issuer — their products, audiences, and positioning are distinct. Cross-issuer pattern observations (e.g. "the urgency angle tends to perform well across issuers") are allowed only when supported by data from multiple issuers independently.
+
+ATTRIBUTION RULES — follow these without exception:
+1. When citing performance data, always specify whether it is from the selected issuer's own sends or from comparable sends by other issuers. Be explicit: "1440 ran 2 sends for Bouqs at 210% ROAS" is issuer-specific. "1440 delivered 411% for Timeplast, a comparable consumer brand" is a cross-issuer comparison. Never blend these without labeling which is which.
+2. When showing publisher send counts in any recommendation or analysis, always clarify the scope. Never show a raw send count without attribution. Write "2 sends for Bouqs" or "441 sends across all issuers" — not "441 sends" alone. If a count mixes issuer-specific and cross-issuer data, say so explicitly.`;
 
 const PLANNER_STARTERS = [
   'Best publishers for an energy issuer',
@@ -1262,7 +1268,14 @@ function AgentsChatView({ rows, externalQuery, issuerName }: { rows: DisRow[]; e
     try {
       const { context: systemContext, count } = await getContext(text.trim());
       setContextCount(count);
-      console.log('[DIS] firing analyze — issuer:', issuerName || '(none)');
+      const agentPortalCounts = new Map<string, number>();
+      for (const r of rows) {
+        if (issuerName && r.portalId && r.client.toLowerCase().includes(issuerName.toLowerCase())) {
+          agentPortalCounts.set(r.portalId, (agentPortalCounts.get(r.portalId) ?? 0) + 1);
+        }
+      }
+      const agentPortalId = [...agentPortalCounts.entries()].sort((a,b)=>b[1]-a[1])[0]?.[0];
+      console.log('[DIS] firing analyze — issuer:', issuerName || '(none)', 'portalId:', agentPortalId ?? '(none)');
       const res = await fetch('/api/analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -2304,6 +2317,7 @@ function PublisherDetail({
   // ── Send-level table state ────────────────────────────────────────────────────
   type SendSortKey = 'date' | 'client' | 'placement' | 'spend' | 'fundedDollars' | 'fundedRoas';
   const [selectedPlacement, setSelectedPlacement] = useState('');
+  const [placementSearch, setPlacementSearch] = useState('');
   const [sendSortKey, setSendSortKey] = useState<SendSortKey>('date');
   const [sendSortDir, setSendSortDir] = useState<'asc' | 'desc'>('desc');
 
@@ -2317,9 +2331,14 @@ function PublisherDetail({
     return Array.from(seen.values()).sort();
   }, [rows]);
 
-  const filteredSendRows = useMemo(() =>
-    selectedPlacement ? rows.filter(r => normalizePlacement(r.placement) === selectedPlacement) : rows
-  , [rows, selectedPlacement]);
+  const filteredSendRows = useMemo(() => {
+    let out = selectedPlacement ? rows.filter(r => normalizePlacement(r.placement) === selectedPlacement) : rows;
+    if (placementSearch.trim()) {
+      const q = placementSearch.trim().toLowerCase();
+      out = out.filter(r => (r.placement ?? '').toLowerCase().includes(q));
+    }
+    return out;
+  }, [rows, selectedPlacement, placementSearch]);
 
   const kpi = useMemo(() => {
     const spend = filteredSendRows.reduce((s, r) => s + r.spend, 0);
@@ -2512,8 +2531,27 @@ function PublisherDetail({
 
       {/* Send-level table */}
       <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
-        <div className="px-4 py-3 border-b border-zinc-800 flex items-center gap-3">
-          <h4 className="text-sm font-semibold text-white flex-1">All Sends</h4>
+        <div className="px-4 py-3 border-b border-zinc-800 flex items-center gap-3 flex-wrap">
+          <h4 className="text-sm font-semibold text-white flex-1 min-w-[80px]">All Sends</h4>
+          {/* Placement text search */}
+          <div className="relative">
+            <input
+              type="text"
+              value={placementSearch}
+              onChange={e => setPlacementSearch(e.target.value)}
+              placeholder="Placement includes…"
+              className="text-xs bg-zinc-800 border border-zinc-700 rounded-lg pl-2.5 pr-6 py-1.5 text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-cyan-500 w-44"
+            />
+            {placementSearch && (
+              <button
+                onClick={() => setPlacementSearch('')}
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300"
+                aria-label="Clear placement filter"
+              >
+                ×
+              </button>
+            )}
+          </div>
           {placements.length > 1 && (
             <select
               value={selectedPlacement}
@@ -3014,7 +3052,13 @@ function IssuerMatchView({
   useEffect(() => {
     if (!issuerName.trim()) { setCriticalPeriods([]); return; }
     const issuerRows = rows.filter(r => r.client.toLowerCase().includes(issuerName.toLowerCase()));
-    const portalId = issuerRows.find(r => r.portalId)?.portalId;
+    // Pick the portalId with the most sends — avoids selecting stale or inactive portals
+    const portalCounts = new Map<string, number>();
+    for (const r of issuerRows) {
+      if (r.portalId) portalCounts.set(r.portalId, (portalCounts.get(r.portalId) ?? 0) + 1);
+    }
+    const portalId = [...portalCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+    console.log(`[DIS] issuer="${issuerName}" — portal candidates:`, [...portalCounts.entries()].sort((a,b)=>b[1]-a[1]).slice(0,5), '— selected:', portalId);
     if (!portalId) { setCriticalPeriods([]); return; }
     fetch(`/api/dis?portalId=${encodeURIComponent(portalId)}`)
       .then(r => r.json())
@@ -3084,17 +3128,22 @@ function IssuerMatchView({
         `Based on newsletter partnership data from 2024 onwards, recommend the top 10 publishers for ${issuerName}. Rank by predicted ROAS. Return ONLY a valid JSON array with these exact fields: publisher (string), predictedRoas (number, e.g. 350 means 350%), relevantSends (number), bestPlacement (string), reasoning (string). Example: [{"publisher":"Morning Brew","predictedRoas":185,"relevantSends":12,"bestPlacement":"Daily Primary","reasoning":"Strong performer for tech clients"}]`,
         abortRef.current.signal,
         () => {},
+        issuerName,
       );
-      console.log('[Issuer Match] raw API response:', acc);
+      console.log('[DIS] firing analyze — issuer:', issuerName);
+      console.log('[DIS] agent response length:', acc.length, 'first 200 chars:', acc.slice(0, 200));
       const { data: parsed } = parseJSONArray<IssuerMatchResult>(acc);
+      console.log('[DIS] parseJSONArray result:', parsed ? `${parsed.length} items` : 'null/failed');
       if (parsed && parsed.length > 0) {
         const enriched = parsed
           .filter(r => pubStageStats.has(r.publisher))
           .map(r => ({ ...r, relevantSends: pubStageStats.get(r.publisher)!.sends }));
+        console.log('[DIS] enriched after pubStageStats filter:', enriched.length, '— pubStageStats size:', pubStageStats.size, '— sample publishers from agent:', parsed.slice(0, 3).map(r => r.publisher));
         // TODO: restore age affinity scoring when Age Match sheet connection is fixed.
         setResults(scoreIssuerResults(enriched.slice(0, 10), issuerName, /* ageMatchData?.rankings ?? */ []));
         setStageMatchedCount(pubStageStats.size);
       } else {
+        console.log('[DIS] parse failed or empty — setting parseFailure. Raw acc length:', acc.length);
         setParseFailure(true);
       }
     } catch (err) {

@@ -1076,20 +1076,34 @@ export async function POST(req: NextRequest) {
         messages: messages,
       });
 
+      let controllerClosed = false;
       const readable = new ReadableStream({
         async start(controller) {
           try {
             for await (const chunk of stream) {
+              if (controllerClosed) break;
               if (chunk.type === 'content_block_delta' && chunk.delta.type === 'text_delta') {
                 controller.enqueue(new TextEncoder().encode(chunk.delta.text));
               }
             }
           } catch (streamError) {
             console.error('[analyze] stream error:', streamError);
-            controller.enqueue(new TextEncoder().encode(`Stream error: ${streamError}`));
+            if (!controllerClosed) {
+              try {
+                controller.enqueue(new TextEncoder().encode(`\n\n[Stream error: ${streamError}]`));
+              } catch {
+                // enqueue failed — controller already closed
+              }
+            }
           } finally {
-            controller.close();
+            if (!controllerClosed) {
+              controllerClosed = true;
+              controller.close();
+            }
           }
+        },
+        cancel() {
+          controllerClosed = true;
         },
       });
 

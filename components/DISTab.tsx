@@ -1965,6 +1965,207 @@ function CreativeIntelligenceView({ rows, disRows }: { rows: ContentAnalysisRow[
   );
 }
 
+function PortfolioTrendChart({ rows }: { rows: DisRow[] }) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
+
+  const { buckets, useWeeks } = useMemo(() => {
+    if (rows.length === 0) return { buckets: [], useWeeks: false };
+
+    const withDates = rows
+      .map(r => { const d = parseDisDate(r.date); return { r, ms: d ? d.getTime() : 0 }; })
+      .filter(x => x.ms > 0)
+      .sort((a, b) => a.ms - b.ms);
+
+    if (withDates.length === 0) return { buckets: [], useWeeks: false };
+
+    const spanDays = (withDates[withDates.length - 1].ms - withDates[0].ms) / 86400000;
+    const useWeeks = spanDays <= 90;
+
+    const map = new Map<string, { spend: number; fundedDollars: number; funded: number; count: number; label: string }>();
+
+    for (const { r, ms } of withDates) {
+      const d = new Date(ms);
+      let key: string;
+      let label: string;
+
+      if (useWeeks) {
+        const day = d.getDay();
+        const diff = day === 0 ? -6 : 1 - day;
+        const monday = new Date(ms);
+        monday.setDate(d.getDate() + diff);
+        key = monday.toISOString().slice(0, 10);
+        label = monday.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      } else {
+        key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+        label = new Date(d.getFullYear(), d.getMonth(), 2).toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
+      }
+
+      if (!map.has(key)) map.set(key, { spend: 0, fundedDollars: 0, funded: 0, count: 0, label });
+      const b = map.get(key)!;
+      b.spend += r.spend;
+      b.fundedDollars += r.fundedDollars;
+      b.funded += r.funded;
+      b.count++;
+    }
+
+    const buckets = [...map.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([, d]) => ({
+        label: d.label,
+        spend: d.spend,
+        fundedDollars: d.fundedDollars,
+        funded: d.funded,
+        count: d.count,
+        roas: d.spend > 0 ? (d.fundedDollars / d.spend) * 100 : 0,
+      }));
+
+    return { buckets, useWeeks };
+  }, [rows]);
+
+  if (!mounted || buckets.length < 2) return null;
+
+  const axisColor = '#52525b';
+  const gridColor = '#ffffff0d';
+  const pt = buckets.length > 24 ? 2 : 3;
+
+  const fmtDollar = (v: unknown) => {
+    const n = Number(v);
+    if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(1)}M`;
+    if (n >= 1_000) return `$${(n / 1_000).toFixed(0)}K`;
+    return `$${n}`;
+  };
+
+  const chartData = {
+    labels: buckets.map(b => b.label),
+    datasets: [
+      {
+        label: 'Funded ROAS %',
+        data: buckets.map(b => parseFloat(b.roas.toFixed(1))),
+        borderColor: '#00897B',
+        backgroundColor: '#00897B',
+        pointBackgroundColor: '#00897B',
+        pointRadius: pt,
+        tension: 0.3,
+        fill: false,
+        yAxisID: 'yRoas',
+        order: 1,
+      },
+      {
+        label: '100% Breakeven',
+        data: buckets.map(() => 100),
+        borderColor: '#3f3f46',
+        borderWidth: 1,
+        borderDash: [4, 4],
+        pointRadius: 0,
+        fill: false,
+        yAxisID: 'yRoas',
+        order: 3,
+      },
+      {
+        label: 'Total Spend',
+        data: buckets.map(b => Math.round(b.spend)),
+        borderColor: '#D97706',
+        backgroundColor: '#D97706',
+        pointBackgroundColor: '#D97706',
+        pointRadius: pt,
+        tension: 0.3,
+        fill: false,
+        yAxisID: 'yDollar',
+        order: 2,
+      },
+      {
+        label: 'Total Funded $',
+        data: buckets.map(b => Math.round(b.fundedDollars)),
+        borderColor: '#7C3AED',
+        backgroundColor: '#7C3AED',
+        pointBackgroundColor: '#7C3AED',
+        pointRadius: pt,
+        tension: 0.3,
+        fill: false,
+        yAxisID: 'yDollar',
+        order: 2,
+      },
+    ],
+  };
+
+  const chartOptions = {
+    responsive: true,
+    maintainAspectRatio: false,
+    interaction: { mode: 'index' as const, intersect: false },
+    plugins: {
+      legend: {
+        display: true,
+        position: 'top' as const,
+        labels: {
+          color: '#71717a',
+          boxWidth: 10,
+          boxHeight: 2,
+          font: { size: 10 },
+          filter: (item: { text: string }) => item.text !== '100% Breakeven',
+        },
+      },
+      tooltip: {
+        callbacks: {
+          title: (items: { dataIndex: number }[]) => {
+            const b = buckets[items[0]?.dataIndex ?? 0];
+            return b ? `${b.label}  (${b.count} send${b.count !== 1 ? 's' : ''})` : '';
+          },
+          label: (item: { datasetIndex: number; dataIndex: number }) => {
+            if (item.datasetIndex === 1) return ''; // skip breakeven
+            const b = buckets[item.dataIndex];
+            if (!b) return '';
+            if (item.datasetIndex === 0) return `  ROAS: ${Math.round(b.roas)}%`;
+            if (item.datasetIndex === 2) return `  Spend: $${Math.round(b.spend).toLocaleString('en-US')}`;
+            return `  Funded $: $${Math.round(b.fundedDollars).toLocaleString('en-US')}`;
+          },
+        },
+        backgroundColor: '#18181b',
+        borderColor: '#3f3f46',
+        borderWidth: 1,
+        titleColor: '#e4e4e7',
+        bodyColor: '#a1a1aa',
+        padding: 10,
+      },
+    },
+    scales: {
+      x: {
+        ticks: { color: axisColor, font: { size: 10 }, maxTicksLimit: 14 },
+        grid: { color: gridColor },
+        border: { color: gridColor },
+      },
+      yRoas: {
+        type: 'linear' as const,
+        position: 'left' as const,
+        ticks: { color: '#00897B', font: { size: 10 }, callback: (v: unknown) => `${v}%` },
+        grid: { color: gridColor },
+        border: { color: gridColor },
+      },
+      yDollar: {
+        type: 'linear' as const,
+        position: 'right' as const,
+        ticks: { color: '#D97706', font: { size: 10 }, callback: fmtDollar },
+        grid: { drawOnChartArea: false },
+        border: { color: gridColor },
+      },
+    },
+  };
+
+  return (
+    <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-4">
+      <div className="mb-1">
+        <h4 className="text-sm font-semibold text-white">Portfolio Trend</h4>
+        <p className="text-[11px] text-zinc-500 mt-0.5">
+          Blended {useWeeks ? 'weekly' : 'monthly'} · {rows.length.toLocaleString('en-US')} sends
+        </p>
+      </div>
+      <div style={{ height: '200px' }}>
+        <Line data={chartData} options={chartOptions} />
+      </div>
+    </div>
+  );
+}
+
 function PerformanceTrendChart({ rows }: { rows: DisRow[] }) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
@@ -3784,9 +3985,9 @@ export default function DISTab({
       {/* Library view */}
       {view === 'library' && (
         <>
-          {/* Filters — sticky below nav */}
-          <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-5 py-4 sticky top-14 z-20 shadow-[0_4px_16px_rgba(0,0,0,0.5)]">
-            <div className="flex gap-3 flex-wrap items-center mb-3">
+          {/* Date range — sticky below nav */}
+          <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-5 py-3 sticky top-14 z-20 shadow-[0_4px_16px_rgba(0,0,0,0.5)]">
+            <div className="flex gap-3 flex-wrap items-center">
               {(['all', '2024', '2025', '2026', 'custom'] as const).map(f => (
                 <button
                   key={f}
@@ -3818,6 +4019,13 @@ export default function DISTab({
                 </>
               )}
             </div>
+          </div>
+
+          {/* Portfolio trend chart */}
+          {!selectedPublisher && <PortfolioTrendChart rows={dateFilteredRows} />}
+
+          {/* Publisher / client filters */}
+          <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-5 py-3">
             <div className="flex gap-3 flex-wrap">
               <SearchableSelect
                 options={data?.publishers ?? []}

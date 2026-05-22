@@ -942,18 +942,57 @@ export async function POST(req: NextRequest) {
     let contentAnalysisContext = '';
     if (!reportMode) {
       if (isAgentCall && disResult) {
-        // Planning Agent: full dataset organized by issuer with DisRow performance enrichment
+        // Planning Agent: filtered content repository organized by issuer
+        let allCaRows: CaRow[] = [];
         try {
-          const allCaRows = await fetchAllContentAnalysisRows();
-          if (allCaRows.length > 0) {
-            contentAnalysisContext = buildAgentContentContext(allCaRows, disResult);
-            const byIssuer = new Map<string, number>();
-            for (const r of allCaRows) byIssuer.set(r.issuer, (byIssuer.get(r.issuer) ?? 0) + 1);
-            const issuerLog = [...byIssuer.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}: ${v}`).join(', ');
-            console.log(`[analyze] content context: ${allCaRows.length} total rows — ${issuerLog}`);
-          }
+          allCaRows = await fetchAllContentAnalysisRows();
         } catch (err) {
           console.error('[analyze] fetchAllContentAnalysisRows failed:', err);
+        }
+        if (allCaRows.length > 0) {
+          let filtered: CaRow[];
+          try {
+            const CA_ROW_CAP = 150;
+            const issuerFilter = (accountName ?? '').trim().toLowerCase();
+            const pubFilter    = (publisher    ?? '').trim().toLowerCase();
+            filtered = allCaRows;
+            if (issuerFilter) {
+              filtered = filtered.filter(r => {
+                const ri = r.issuer.toLowerCase();
+                return ri.includes(issuerFilter) || issuerFilter.includes(ri);
+              });
+            }
+            if (pubFilter) {
+              filtered = filtered.filter(r => {
+                const rp = r.publisher.toLowerCase();
+                return rp.includes(pubFilter) || pubFilter.includes(rp);
+              });
+            }
+            // If no filters applied, take top rows by ROAS
+            if (!issuerFilter && !pubFilter) {
+              filtered = [...filtered].sort((a, b) => b.roas - a.roas).slice(0, 100);
+            }
+            // Hard cap
+            if (filtered.length > CA_ROW_CAP) filtered = [...filtered].slice(0, CA_ROW_CAP);
+            // Fallback: if filtering produced nothing, use top 50 by ROAS
+            if (filtered.length === 0) {
+              filtered = [...allCaRows].sort((a, b) => b.roas - a.roas).slice(0, 50);
+            }
+          } catch (filterErr) {
+            console.error('[analyze] content filtering failed — using top-50 fallback:', filterErr);
+            filtered = [...allCaRows].sort((a, b) => b.roas - a.roas).slice(0, 50);
+          }
+          try {
+            contentAnalysisContext = buildAgentContentContext(filtered, disResult);
+            const byIssuer = new Map<string, number>();
+            for (const r of filtered) byIssuer.set(r.issuer, (byIssuer.get(r.issuer) ?? 0) + 1);
+            const issuerLog = [...byIssuer.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}: ${v}`).join(', ');
+            const issuerFilter = (accountName ?? '').trim().toLowerCase();
+            const pubFilter    = (publisher    ?? '').trim().toLowerCase();
+            console.log(`[analyze] content context: ${filtered.length}/${allCaRows.length} rows (issuer="${issuerFilter||'any'}" pub="${pubFilter||'any'}") — ${issuerLog}`);
+          } catch (buildErr) {
+            console.error('[analyze] buildAgentContentContext failed:', buildErr);
+          }
         }
       } else if (contentAnalysisRows.length > 0) {
         const matchLabel = [accountName, publisher].filter(Boolean).join(' / ') || 'this account';

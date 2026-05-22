@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { Bot, BookOpen, ChevronDown } from 'lucide-react';
 import { AppData, ThresholdSettings, DEFAULT_THRESHOLDS } from '@/lib/types';
@@ -292,7 +291,6 @@ function KeyDateCountdown({ accountId }: { accountId: string }) {
 }
 
 export default function Home() {
-  const router = useRouter();
   const [navMode, setNavMode] = useState<NavMode>('morpheus');
   const [disView, setDisView] = useState<DISView>(() => { if (typeof window === 'undefined') return 'library'; const t = new URLSearchParams(window.location.search).get('tab'); if (t === 'dis') return 'matchmaker'; if (t === 'content-repo') return 'content-repo'; if (t === 'dis-agents') return 'agents'; return 'library'; });
   const [disLibraryResetKey, setDisLibraryResetKey] = useState(0);
@@ -434,11 +432,13 @@ export default function Home() {
 
     const query = params.toString();
     const newPath = query ? `/?${query}` : '/';
-    // Skip the replace if the target URL already matches — prevents a feedback loop
-    // when router.replace causes a remount (observed in next 16.2.x on the Ad Network toggle).
     const currentPath = window.location.pathname + window.location.search;
     if (newPath === currentPath) return;
-    router.replace(newPath, { scroll: false });
+    // Use history.replaceState instead of router.replace: under next 16.2.x,
+    // router.replace for a search-only change soft-navs in a way that remounts the page
+    // without updating the URL, which resets state to URL-derived defaults and bounces the
+    // user back to Newsletter Library. The History API write is a pure URL update.
+    window.history.replaceState(null, '', newPath);
   }, [urlInitialized, navMode, activeTab, disView, selectedAccountId, dateRange, customStart, customEnd, urlSyncTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
 

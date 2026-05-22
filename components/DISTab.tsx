@@ -2449,86 +2449,6 @@ function PublisherDetail({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Client breakdown */}
-        <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
-          <div className="px-4 py-3 border-b border-zinc-800">
-            <h4 className="text-sm font-semibold text-white">Performance by Client</h4>
-          </div>
-          <div className="overflow-auto max-h-64">
-            <table className="w-full text-xs">
-              <thead className="bg-zinc-900 sticky top-0 border-b border-zinc-800">
-                <tr>
-                  <th className="px-3 py-2 text-left font-medium text-zinc-400">Client</th>
-                  <th className="px-3 py-2 text-right font-medium text-zinc-400">Sends</th>
-                  <th className="px-3 py-2 text-right font-medium text-zinc-400">Avg ROAS</th>
-                  <th className="px-3 py-2 text-right font-medium text-zinc-400">CPA</th>
-                  <th className="px-3 py-2 text-right font-medium text-zinc-400">Funded $</th>
-                </tr>
-              </thead>
-              <tbody>
-                {clientStats.map((c, i) => (
-                  <tr key={c.client} className={`border-b border-zinc-800/50 ${i === 0 ? 'bg-cyan-950/20' : ''}`}>
-                    <td className="px-3 py-2 text-zinc-200">{c.client}</td>
-                    <td className="px-3 py-2 text-right text-zinc-400">{c.sends}</td>
-                    <td className={`px-3 py-2 text-right font-medium ${roasColor(c.avgRoas)}`}>{fmtRoas(c.avgRoas)}</td>
-                    <td className="px-3 py-2 text-right text-zinc-400">{c.cpa > 0 ? fmtCurrency(c.cpa) : '—'}</td>
-                    <td className="px-3 py-2 text-right text-zinc-300">{fmtCurrency(c.totalFundedDollars)}</td>
-                  </tr>
-                ))}
-                {clientStats.length === 0 && <tr><td colSpan={5} className="px-3 py-4 text-center text-zinc-600">No data</td></tr>}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        {/* Day of week + Stage analysis */}
-        <div className="space-y-4">
-          <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-4">
-            <h4 className="text-sm font-semibold text-white mb-3">Day of Week Performance</h4>
-            <div className="grid grid-cols-7 gap-1.5">
-              {DOW_ORDER.map(day => {
-                const dayRows = rows.filter(r => r.dayOfWeek === day && r.spend > 0);
-                const spend = dayRows.reduce((s, r) => s + r.spend, 0);
-                const funded = dayRows.reduce((s, r) => s + r.fundedDollars, 0);
-                const roas = spend > 0 ? (funded / spend) * 100 : 0;
-                const roasColor = roas >= 150 ? '#2ec99a' : roas >= 100 ? '#f59e0b' : '#ef4444';
-                return (
-                  <div key={day} className="rounded-lg p-2.5 bg-zinc-800/60 text-center">
-                    <p className="text-[10px] text-zinc-500 mb-1">{day.slice(0, 3)}</p>
-                    {dayRows.length > 0 ? (
-                      <>
-                        <p className="text-sm font-semibold" style={{ color: roasColor }}>{Math.round(roas)}%</p>
-                        <p className="text-[10px] text-zinc-600 mt-0.5">{dayRows.length} sends</p>
-                      </>
-                    ) : (
-                      <p className="text-sm font-semibold text-zinc-700">—</p>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-          <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-4">
-            <div className="flex items-center justify-between mb-3">
-              <h4 className="text-sm font-semibold text-white">Campaign Stage Analysis</h4>
-              {bestUrgencyLift !== null && (
-                <span className={`text-xs font-medium ${liftFmt.cls}`}>Best urgency lift: {liftFmt.text}</span>
-              )}
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              {stageStats.map(s => (
-                <div key={s.stage} className={`rounded-lg p-2.5 ${s.sends > 0 ? 'bg-zinc-800/60' : 'bg-zinc-900/60 opacity-40'}`}>
-                  <p className="text-[10px] text-zinc-500 mb-0.5">{s.stage}</p>
-                  <p className={`text-sm font-semibold ${s.sends > 0 ? roasColor(s.roas) : 'text-zinc-600'}`}>{s.sends > 0 ? fmtRoas(s.roas) : '—'}</p>
-                  <p className="text-[10px] text-zinc-600 mt-0.5">{s.sends} sends</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-
       {/* Send-level table */}
       <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
         <div className="px-4 py-3 border-b border-zinc-800 flex items-center gap-3 flex-wrap">
@@ -2617,6 +2537,86 @@ function PublisherDetail({
           </table>
         </div>
       </div>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* Client breakdown */}
+        <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
+          <div className="px-4 py-3 border-b border-zinc-800">
+            <h4 className="text-sm font-semibold text-white">Performance by Client</h4>
+          </div>
+          <div className="overflow-auto max-h-64">
+            <table className="w-full text-xs">
+              <thead className="bg-zinc-900 sticky top-0 border-b border-zinc-800">
+                <tr>
+                  <th className="px-3 py-2 text-left font-medium text-zinc-400">Client</th>
+                  <th className="px-3 py-2 text-right font-medium text-zinc-400">Sends</th>
+                  <th className="px-3 py-2 text-right font-medium text-zinc-400">Avg ROAS</th>
+                  <th className="px-3 py-2 text-right font-medium text-zinc-400">CPA</th>
+                  <th className="px-3 py-2 text-right font-medium text-zinc-400">Funded $</th>
+                </tr>
+              </thead>
+              <tbody>
+                {clientStats.map((c, i) => (
+                  <tr key={c.client} className={`border-b border-zinc-800/50 ${i === 0 ? 'bg-cyan-950/20' : ''}`}>
+                    <td className="px-3 py-2 text-zinc-200">{c.client}</td>
+                    <td className="px-3 py-2 text-right text-zinc-400">{c.sends}</td>
+                    <td className={`px-3 py-2 text-right font-medium ${roasColor(c.avgRoas)}`}>{fmtRoas(c.avgRoas)}</td>
+                    <td className="px-3 py-2 text-right text-zinc-400">{c.cpa > 0 ? fmtCurrency(c.cpa) : '—'}</td>
+                    <td className="px-3 py-2 text-right text-zinc-300">{fmtCurrency(c.totalFundedDollars)}</td>
+                  </tr>
+                ))}
+                {clientStats.length === 0 && <tr><td colSpan={5} className="px-3 py-4 text-center text-zinc-600">No data</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Day of week + Stage analysis */}
+        <div className="space-y-4">
+          <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-4">
+            <h4 className="text-sm font-semibold text-white mb-3">Day of Week Performance</h4>
+            <div className="grid grid-cols-7 gap-1.5">
+              {DOW_ORDER.map(day => {
+                const dayRows = rows.filter(r => r.dayOfWeek === day && r.spend > 0);
+                const spend = dayRows.reduce((s, r) => s + r.spend, 0);
+                const funded = dayRows.reduce((s, r) => s + r.fundedDollars, 0);
+                const roas = spend > 0 ? (funded / spend) * 100 : 0;
+                const roasColor = roas >= 150 ? '#2ec99a' : roas >= 100 ? '#f59e0b' : '#ef4444';
+                return (
+                  <div key={day} className="rounded-lg p-2.5 bg-zinc-800/60 text-center">
+                    <p className="text-[10px] text-zinc-500 mb-1">{day.slice(0, 3)}</p>
+                    {dayRows.length > 0 ? (
+                      <>
+                        <p className="text-sm font-semibold" style={{ color: roasColor }}>{Math.round(roas)}%</p>
+                        <p className="text-[10px] text-zinc-600 mt-0.5">{dayRows.length} sends</p>
+                      </>
+                    ) : (
+                      <p className="text-sm font-semibold text-zinc-700">—</p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+          <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-4">
+            <div className="flex items-center justify-between mb-3">
+              <h4 className="text-sm font-semibold text-white">Campaign Stage Analysis</h4>
+              {bestUrgencyLift !== null && (
+                <span className={`text-xs font-medium ${liftFmt.cls}`}>Best urgency lift: {liftFmt.text}</span>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {stageStats.map(s => (
+                <div key={s.stage} className={`rounded-lg p-2.5 ${s.sends > 0 ? 'bg-zinc-800/60' : 'bg-zinc-900/60 opacity-40'}`}>
+                  <p className="text-[10px] text-zinc-500 mb-0.5">{s.stage}</p>
+                  <p className={`text-sm font-semibold ${s.sends > 0 ? roasColor(s.roas) : 'text-zinc-600'}`}>{s.sends > 0 ? fmtRoas(s.roas) : '—'}</p>
+                  <p className="text-[10px] text-zinc-600 mt-0.5">{s.sends} sends</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* Performance Trends */}
       <PerformanceTrendChart rows={rows} />
 

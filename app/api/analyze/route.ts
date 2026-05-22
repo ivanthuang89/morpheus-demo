@@ -436,7 +436,9 @@ function detectTimeWindow(messages: { role: string; content: string }[]): {
   const MONTH_ABBR  = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
 
   const yearMatch = q.match(/\b(202[0-9])\b/);
-  const year = yearMatch ? parseInt(yearMatch[1]) : null;
+  // Don't treat year as a time-period filter when it's a dataset qualifier like "from 2024 onwards"
+  const yearInDatasetCtx = yearMatch ? /\bfrom\s+202[0-9]\s+on(?:wards?)?\b|\bsince\s+202[0-9]\b|\b202[0-9]\s+on(?:wards?)?\b/.test(q) : false;
+  const year = (yearMatch && !yearInDatasetCtx) ? parseInt(yearMatch[1]) : null;
 
   let monthIdx = -1;
   for (let i = 0; i < 12; i++) {
@@ -1077,28 +1079,38 @@ export async function POST(req: NextRequest) {
       });
 
       let controllerClosed = false;
+      const enc = new TextEncoder();
+      const safeEnqueue = (controller: ReadableStreamDefaultController, text: string) => {
+        if (controllerClosed) return;
+        try {
+          controller.enqueue(enc.encode(text));
+        } catch (e) {
+          const msg = (e as Error)?.message ?? '';
+          if (msg.includes('Invalid state') || msg.includes('ERR_INVALID_STATE') || msg.includes('Controller is already closed')) {
+            controllerClosed = true; // swallow — client disconnected
+          } else {
+            throw e;
+          }
+        }
+      };
       const readable = new ReadableStream({
         async start(controller) {
           try {
             for await (const chunk of stream) {
               if (controllerClosed) break;
               if (chunk.type === 'content_block_delta' && chunk.delta.type === 'text_delta') {
-                controller.enqueue(new TextEncoder().encode(chunk.delta.text));
+                safeEnqueue(controller, chunk.delta.text);
               }
             }
           } catch (streamError) {
-            console.error('[analyze] stream error:', streamError);
-            if (!controllerClosed) {
-              try {
-                controller.enqueue(new TextEncoder().encode(`\n\n[Stream error: ${streamError}]`));
-              } catch {
-                // enqueue failed — controller already closed
-              }
+            const msg = (streamError as Error)?.message ?? '';
+            if (!msg.includes('Invalid state') && !msg.includes('ERR_INVALID_STATE')) {
+              console.error('[analyze] stream error:', streamError);
             }
           } finally {
             if (!controllerClosed) {
               controllerClosed = true;
-              controller.close();
+              try { controller.close(); } catch { /* already closed */ }
             }
           }
         },

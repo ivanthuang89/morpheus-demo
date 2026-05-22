@@ -749,9 +749,9 @@ export async function fetchCriticalPeriods(portalId: string): Promise<CriticalPe
 }
 
 export function getCampaignStage(sendDate: string, periods: CriticalPeriod[]): string {
+  // Classify by date-range overlap only — isCriticalPeriod is unreliable in Looker
   const match = periods.find(p => p.startDate && p.endDate && p.startDate <= sendDate && sendDate <= p.endDate);
-  if (!match) return 'unknown';
+  if (!match) return 'standard'; // outside all period ranges = Evergreen
   if (match.urgencyPeriodType.toLowerCase().includes('clos')) return 'closing';
-  if (match.isCriticalPeriod) return 'key_period';
-  return 'standard';
+  return 'key_period'; // within any period range = Key Period
 }

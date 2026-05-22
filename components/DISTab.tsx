@@ -81,11 +81,11 @@ interface CriticalPeriod {
 }
 
 function computeStage(isoDate: string, periods: CriticalPeriod[]): string {
+  // Classify by date-range overlap only — isCriticalPeriod is unreliable
   const match = periods.find(p => p.startDate && p.endDate && p.startDate <= isoDate && isoDate <= p.endDate);
-  if (!match) return 'unknown';
+  if (!match) return 'standard'; // outside all periods = Evergreen
   if (match.urgencyPeriodType.toLowerCase().includes('clos')) return 'closing';
-  if (match.isCriticalPeriod) return 'key_period';
-  return 'standard';
+  return 'key_period'; // within any period range = Key Period
 }
 
 interface ChatMessage {
@@ -3216,11 +3216,12 @@ function IssuerMatchView({
               return (
                 <select
                   value={campaignStage}
-                  onChange={e => { if (stagesWithData.has(e.target.value) || !issuerName) setCampaignStage(e.target.value); }}
+                  onChange={e => setCampaignStage(e.target.value)}
                   className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-cyan-500 cursor-pointer"
                 >
                   {opts.map(([val, label]) => {
-                    const hasData = !issuerName || stagesWithData.has(val);
+                    // Evergreen always available; Key Period / Closing only when sends exist
+                    const hasData = val === 'Evergreen' || !issuerName || stagesWithData.has(val);
                     return (
                       <option key={val} value={val} disabled={!hasData} style={{ color: hasData ? '' : '#71717a', fontStyle: hasData ? 'normal' : 'italic' }}>
                         {hasData ? label : `${label} (no data)`}

@@ -85,4 +85,28 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
+  {
+    id: 'portal_4244',
+    name: 'TOKYOPOP',
+    portalId: '4244', // also 4264, 4300
+    sheetId: '',
+    partnershipsSheetId: '',
+    keyDates: { period1: '', period2: '', period3: '', endDate: '' },
+  },
+  {
+    id: 'portal_4267',
+    name: 'AutoCamp',
+    portalId: '4267',
+    sheetId: '',
+    partnershipsSheetId: '',
+    keyDates: { period1: '', period2: '', period3: '', endDate: '' },
+  },
+  {
+    id: 'portal_4303',
+    name: 'Kinexx',
+    portalId: '4303', // Reg CF, not yet launched
+    sheetId: '',
+    partnershipsSheetId: '',
+    keyDates: { period1: '', period2: '', period3: '', endDate: '' },
+  },
 ];

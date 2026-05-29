@@ -592,20 +592,38 @@ export default function Home() {
                     );
                   })
                 ) : (
-                  DIS_TABS.map(tab => (
-                    <button
-                      key={tab.id}
-                      onClick={() => { setDisView(tab.id); if (tab.id === 'library') setDisLibraryResetKey(k => k + 1); }}
-                      onMouseDown={e => e.preventDefault()}
-                      className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
-                        disView === tab.id
-                          ? 'text-white bg-zinc-800'
-                          : 'text-zinc-500 hover:text-zinc-300'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))
+                  DIS_TABS.map(tab => {
+                    const isDisabled = tab.id === 'matchmaker';
+                    return isDisabled ? (
+                      <div key={tab.id} className="relative group">
+                        <button
+                          key={tab.id}
+                          onMouseDown={e => e.preventDefault()}
+                          className="px-4 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap text-zinc-600 cursor-not-allowed"
+                        >
+                          {tab.label}
+                        </button>
+                        <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
+                          <span className="flex items-center gap-1 bg-zinc-800 border border-zinc-700 text-zinc-400 text-[10px] font-semibold rounded px-2 py-1 whitespace-nowrap shadow-lg">
+                            🚫 Under Construction
+                          </span>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        key={tab.id}
+                        onClick={() => { setDisView(tab.id); if (tab.id === 'library') setDisLibraryResetKey(k => k + 1); }}
+                        onMouseDown={e => e.preventDefault()}
+                        className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+                          disView === tab.id
+                            ? 'text-white bg-zinc-800'
+                            : 'text-zinc-500 hover:text-zinc-300'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    );
+                  })
                 )}
               </div>
             </nav>

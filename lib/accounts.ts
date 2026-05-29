@@ -109,4 +109,12 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
+  {
+    id: 'act_1612641049067837',
+    name: 'Doroni',
+    portalId: '4220',
+    sheetId: '',
+    partnershipsSheetId: '',
+    keyDates: { period1: '', period2: '', period3: '', endDate: '' },
+  },
 ];

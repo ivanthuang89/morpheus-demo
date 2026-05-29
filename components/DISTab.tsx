@@ -1499,6 +1499,53 @@ function matchCaRow(send: DisRow, contentRows: ContentAnalysisRow[]): ContentAna
   return null;
 }
 
+// ── Article preview for publisher sends ──────────────────────────────────────
+function DisArticlePreview({ caRow }: { caRow: ContentAnalysisRow }) {
+  const [expanded, setExpanded] = React.useState(false);
+  const text = caRow.placementText ?? '';
+  const truncated = text.length > 200 ? text.slice(0, 200) + '…' : text;
+  const roasClr = caRow.roas >= 200 ? 'text-emerald-400' : caRow.roas >= 100 ? 'text-amber-400' : 'text-red-400';
+  return (
+    <div className="flex items-start gap-4" onClick={e => { e.stopPropagation(); setExpanded(x => !x); }}>
+      <div className="flex-1 min-w-0 cursor-pointer">
+        <p className="text-[11px] text-zinc-500 mb-0.5">
+          <span className="text-zinc-300 font-medium">{caRow.publisher}</span>
+          {caRow.issuer && <><span className="mx-1.5 text-zinc-700">·</span><span>{caRow.issuer}</span></>}
+          {caRow.placement && <><span className="mx-1.5 text-zinc-700">·</span><span>{caRow.placement}</span></>}
+          {caRow.date && <><span className="mx-1.5 text-zinc-700">·</span><span>{caRow.date}</span></>}
+        </p>
+        <p className="text-sm font-semibold text-zinc-100 leading-snug">{caRow.angle || '—'}</p>
+        {text && (
+          <div className="mt-1.5">
+            <p className="text-xs font-normal text-zinc-400 leading-relaxed">{expanded ? text : truncated}</p>
+            {expanded && caRow.pdfUrl && (
+              <a
+                href={caRow.pdfUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={e => e.stopPropagation()}
+                className="inline-flex items-center gap-1 mt-2"
+                style={{ fontSize: 11, fontWeight: 700, color: 'white', background: '#00897B', borderRadius: 4, padding: '4px 8px', textDecoration: 'none', transition: 'background 150ms' }}
+                onMouseEnter={e => (e.currentTarget.style.background = '#00695C')}
+                onMouseLeave={e => (e.currentTarget.style.background = '#00897B')}
+              >
+                ↗ View PDF
+              </a>
+            )}
+          </div>
+        )}
+      </div>
+      {caRow.roas > 0 ? (
+        <span className={`text-sm font-semibold tabular-nums shrink-0 ${roasClr}`}>{Math.round(caRow.roas)}%</span>
+      ) : caRow.roasConfirmed ? (
+        <span className="text-sm font-semibold tabular-nums shrink-0 text-red-400" title="0% ROAS">0%</span>
+      ) : (
+        <span className="text-sm font-semibold tabular-nums shrink-0 text-zinc-600">—</span>
+      )}
+    </div>
+  );
+}
+
 // ── Creative Intelligence View ────────────────────────────────────────────────
 
 function CreativeIntelligenceView({ rows, disRows }: { rows: ContentAnalysisRow[]; disRows: DisRow[] }) {
@@ -2299,13 +2346,14 @@ function PerformanceTrendChart({ rows }: { rows: DisRow[] }) {
 }
 
 function PublisherDetail({
-  rows, publisher, dateRangeLabel, onAskMorpheus, onClose, onBackToIssuerMatch, ageMatchData,
+  rows, publisher, dateRangeLabel, onAskMorpheus, onClose, onBackToIssuerMatch, ageMatchData, contentRows,
 }: {
   rows: DisRow[]; publisher: string; dateRangeLabel: string;
   onAskMorpheus: (query: string) => void;
   onClose: () => void;
   onBackToIssuerMatch?: () => void;
   ageMatchData: AgeMatchData | null;
+  contentRows: ContentAnalysisRow[];
 }) {
   const agg = useMemo(() => aggregatePublisher(rows), [rows]);
   const stageStats = useMemo(() => computeStageRoas(rows), [rows]);
@@ -2335,6 +2383,45 @@ function PublisherDetail({
   const [placementSearch, setPlacementSearch] = useState('');
   const [sendSortKey, setSendSortKey] = useState<SendSortKey>('date');
   const [sendSortDir, setSendSortDir] = useState<'asc' | 'desc'>('desc');
+  // ── AI synopsis state ────────────────────────────────────────────────────────
+  const [synopsis, setSynopsis] = useState('');
+  const [synopsisLoading, setSynopsisLoading] = useState(false);
+  const synopsisAbortRef = useRef<AbortController | null>(null);
+
+  const generateSynopsis = async () => {
+    if (synopsisLoading) return;
+    setSynopsisLoading(true);
+    setSynopsis('');
+    synopsisAbortRef.current = new AbortController();
+    const topRows = [...rows].sort((a, b) => b.fundedRoas - a.fundedRoas).slice(0, 20);
+    const dataLines = topRows.map(r =>
+      `[${r.date}] ${r.client} | ${r.placement} | Spend: $${Math.round(r.spend)} | Funded ROAS: ${Math.round(r.fundedRoas)}%`
+    ).join('\n');
+    const prompt = `Publisher: ${publisher}\nDate range: ${dateRangeLabel}\nTop sends:\n${dataLines}\n\nIn 2-3 short sentences, summarize this publisher's performance: what's working, what's not, and one concrete recommendation for future sends.`;
+    try {
+      const res = await fetch('/api/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: synopsisAbortRef.current.signal,
+        body: JSON.stringify({ adSets: [], thresholds: {}, systemPrompt: DIS_AGENT_SYSTEM_PROMPT, messages: [{ role: 'user', content: prompt }] }),
+      });
+      if (!res.ok) throw new Error('Request failed');
+      const reader = res.body?.getReader();
+      if (!reader) throw new Error('No body');
+      const decoder = new TextDecoder();
+      let acc = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        acc += decoder.decode(value, { stream: true });
+        setSynopsis(acc);
+      }
+    } catch (err) {
+      if ((err as Error).name !== 'AbortError') setSynopsis('Synopsis failed. Please try again.');
+    } finally {
+      setSynopsisLoading(false);
+    }
+  };
 
   const placements = useMemo(() => {
     const seen = new Map<string, string>();
@@ -2430,16 +2517,31 @@ function PublisherDetail({
             <h3 className="text-lg font-semibold text-white">{publisher}</h3>
             <p className="text-xs text-zinc-500 mt-0.5">{agg.totalSends} total sends · {agg.sendsWithConversions} with funded investors</p>
           </div>
-          <button
-            onClick={() => {
-              const rangeLabel = dateRangeLabel === 'all-time' ? 'all time' : dateRangeLabel;
-              onAskMorpheus(`How is ${publisher} performing in ${rangeLabel}? Which placements are working, which issuers convert best, and who should we pitch next?`);
-            }}
-            className="text-sm border border-cyan-700 text-cyan-400 hover:bg-cyan-900/30 transition-colors rounded-lg px-4 py-2 shrink-0"
-          >
-            Ask morpheus about {publisher}
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={generateSynopsis}
+              disabled={synopsisLoading}
+              className="text-sm border border-zinc-700 text-zinc-400 hover:bg-zinc-800 transition-colors rounded-lg px-4 py-2 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {synopsisLoading ? 'Generating…' : synopsis ? 'Regenerate synopsis' : 'Generate synopsis'}
+            </button>
+            <button
+              onClick={() => {
+                const rangeLabel = dateRangeLabel === 'all-time' ? 'all time' : dateRangeLabel;
+                onAskMorpheus(`How is ${publisher} performing in ${rangeLabel}? Which placements are working, which issuers convert best, and who should we pitch next?`);
+              }}
+              className="text-sm border border-cyan-700 text-cyan-400 hover:bg-cyan-900/30 transition-colors rounded-lg px-4 py-2 shrink-0"
+            >
+              Ask morpheus about {publisher}
+            </button>
+          </div>
         </div>
+        {synopsis && (
+          <div className="bg-zinc-800/40 border border-zinc-700/50 rounded-xl px-4 py-3">
+            <p className="text-[10px] font-semibold text-zinc-500 uppercase tracking-widest mb-1.5">AI Synopsis</p>
+            <p className="text-sm text-zinc-300 leading-relaxed">{synopsis}{synopsisLoading && <span className="inline-block w-1 h-3.5 bg-zinc-400 ml-0.5 animate-pulse rounded-sm" />}</p>
+          </div>
+        )}
       </div>
 
       {/* 4 KPI cards */}
@@ -4146,6 +4248,7 @@ export default function DISTab({
                   onViewChange('matchmaker');
                 } : undefined}
                 ageMatchData={ageMatchData}
+                contentRows={contentRows}
               />
             </div>
           ) : (

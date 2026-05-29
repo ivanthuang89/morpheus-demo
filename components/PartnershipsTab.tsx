@@ -126,10 +126,11 @@ function roasRepoColor(roas: number) {
   return 'text-red-400';
 }
 
-function ArticlePreview({ caRow }: { caRow: ContentAnalysisRow }) {
+function ArticlePreview({ caRow, headline }: { caRow: ContentAnalysisRow; headline?: string }) {
   const [expanded, setExpanded] = useState(false);
   const text = caRow.placementText ?? '';
   const truncated = text.length > 200 ? text.slice(0, 200) + '…' : text;
+  const displayHeadline = headline || caRow.angle || '—';
 
   return (
     <div className="flex items-start gap-4" onClick={e => { e.stopPropagation(); setExpanded(x => !x); }}>
@@ -140,10 +141,10 @@ function ArticlePreview({ caRow }: { caRow: ContentAnalysisRow }) {
           {caRow.placement && <><span className="mx-1.5 text-zinc-700">·</span><span>{caRow.placement}</span></>}
           {caRow.date && <><span className="mx-1.5 text-zinc-700">·</span><span>{caRow.date}</span></>}
         </p>
-        <p className="text-sm font-medium text-zinc-100 leading-snug">{caRow.angle || '—'}</p>
+        <p className="text-sm font-semibold text-zinc-100 leading-snug">{displayHeadline}</p>
         {text && (
           <div className="mt-1.5">
-            <p className="text-xs text-zinc-400 leading-relaxed">{expanded ? text : truncated}</p>
+            <p className="text-xs font-normal text-zinc-400 leading-relaxed">{expanded ? text : truncated}</p>
             {expanded && caRow.pdfUrl && (
               <a
                 href={caRow.pdfUrl}
@@ -609,7 +610,7 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
 
       {/* Header */}
       <div>
-        <h2 className="text-lg font-semibold text-white">Partnerships</h2>
+        <h2 className="text-lg font-semibold text-white">Newsletters</h2>
         <p className="text-xs text-zinc-500 mt-0.5">Newsletter send performance and trends</p>
       </div>
 
@@ -881,7 +882,7 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
                               <td colSpan={12} className="p-0">
                                 <div className="px-5 py-4" style={{ backgroundColor: '#0f1a24' }}>
                                   {caRow ? (
-                                    <ArticlePreview caRow={caRow} />
+                                    <ArticlePreview caRow={caRow} headline={row.headline} />
                                   ) : (
                                     <p className="text-sm text-zinc-500 italic">Article Not Available</p>
                                   )}

@@ -24,7 +24,7 @@ type PacingSubView = 'cross-channel' | 'meta-ads-tracker' | 'snapshot';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'overview',     label: 'Overview' },
   { id: 'pacing',       label: 'Pacing' },
-  { id: 'partnerships', label: 'Partnerships' },
+  { id: 'partnerships', label: 'Newsletters' },
   { id: 'ivanbot',      label: 'Agents' },
 ];
 

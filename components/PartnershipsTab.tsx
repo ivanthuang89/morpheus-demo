@@ -20,6 +20,7 @@ interface PartnershipsTabProps {
   customStart?: string;
   customEnd?: string;
   accountId?: string;
+  accountName?: string;
   onOpenPublisherInDIS?: (publisher: string) => void;
 }
 
@@ -119,6 +120,60 @@ function ptGetMondayKey(d: Date): string {
   return mon.toISOString().slice(0, 10);
 }
 
+function roasRepoColor(roas: number) {
+  if (roas >= 200) return 'text-emerald-400';
+  if (roas >= 100) return 'text-amber-400';
+  return 'text-red-400';
+}
+
+function ArticlePreview({ caRow }: { caRow: ContentAnalysisRow }) {
+  const [expanded, setExpanded] = useState(false);
+  const text = caRow.placementText ?? '';
+  const truncated = text.length > 200 ? text.slice(0, 200) + '…' : text;
+
+  return (
+    <div className="flex items-start gap-4" onClick={e => { e.stopPropagation(); setExpanded(x => !x); }}>
+      <div className="flex-1 min-w-0 cursor-pointer">
+        <p className="text-[11px] text-zinc-500 mb-0.5">
+          <span className="text-zinc-300 font-medium">{caRow.publisher}</span>
+          {caRow.issuer && <><span className="mx-1.5 text-zinc-700">·</span><span>{caRow.issuer}</span></>}
+          {caRow.placement && <><span className="mx-1.5 text-zinc-700">·</span><span>{caRow.placement}</span></>}
+          {caRow.date && <><span className="mx-1.5 text-zinc-700">·</span><span>{caRow.date}</span></>}
+        </p>
+        <p className="text-sm font-medium text-zinc-100 leading-snug">{caRow.angle || '—'}</p>
+        {text && (
+          <div className="mt-1.5">
+            <p className="text-xs text-zinc-400 leading-relaxed">{expanded ? text : truncated}</p>
+            {expanded && caRow.pdfUrl && (
+              <a
+                href={caRow.pdfUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={e => e.stopPropagation()}
+                className="inline-flex items-center gap-1 mt-2"
+                style={{ fontSize: 11, fontWeight: 700, color: 'white', background: '#00897B', borderRadius: 4, padding: '4px 8px', textDecoration: 'none', transition: 'background 150ms' }}
+                onMouseEnter={e => (e.currentTarget.style.background = '#00695C')}
+                onMouseLeave={e => (e.currentTarget.style.background = '#00897B')}
+              >
+                ↗ View PDF
+              </a>
+            )}
+          </div>
+        )}
+      </div>
+      {caRow.roas > 0 ? (
+        <span className={`text-sm font-semibold tabular-nums shrink-0 ${roasRepoColor(caRow.roas)}`}>
+          {Math.round(caRow.roas)}%
+        </span>
+      ) : caRow.roasConfirmed ? (
+        <span className="text-sm font-semibold tabular-nums shrink-0 text-red-400" title="Ran but no funded investors — 0% ROAS.">0%</span>
+      ) : (
+        <span className="text-sm font-semibold tabular-nums shrink-0 text-zinc-600" title="No ROAS data available for this send.">—</span>
+      )}
+    </div>
+  );
+}
+
 function PartnershipsTrendChart({ rows, dateRange, customStart, customEnd, rangeLabel }: {
   rows: PartnershipRow[];
   dateRange: string;
@@ -187,7 +242,7 @@ function PartnershipsTrendChart({ rows, dateRange, customStart, customEnd, range
   );
 }
 
-export default function PartnershipsTab({ dateRange = 'last_30d', customStart = '', customEnd = '', accountId = '', onOpenPublisherInDIS }: PartnershipsTabProps) {
+export default function PartnershipsTab({ dateRange = 'last_30d', customStart = '', customEnd = '', accountId = '', accountName = '', onOpenPublisherInDIS }: PartnershipsTabProps) {
   const [allRows, setAllRows]   = useState<PartnershipRow[]>([]);
   const [loading, setLoading]   = useState(true);
   const [error, setError]       = useState('');
@@ -271,15 +326,46 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
       .catch(() => {/* non-critical, fail silently */});
   }, []);
 
-  // Build lookup map: "date|publisher" → ContentAnalysisRow (exact, for search)
+  // Parse any date string to ISO YYYY-MM-DD for cross-format matching
+  const toIsoDate = (s: string): string => {
+    if (!s) return '';
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+    const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+    if (m) {
+      const yr = m[3].length === 2 ? 2000 + parseInt(m[3]) : parseInt(m[3]);
+      return `${yr}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`;
+    }
+    const d = new Date(s);
+    return isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
+  };
+
+  // Build lookup map: "isoDate|publisher_lower|placement_lower|issuer_lower" → ContentAnalysisRow
+  // Issuer is included to prevent cross-issuer bleed when multiple issuers share the same
+  // publisher/placement on the same date.
+  const issuerLower = accountName.trim().toLowerCase();
   const contentMap = useMemo(() => {
     const map = new Map<string, ContentAnalysisRow>();
     for (const r of contentRows) {
-      const key = `${r.date}|${r.publisher}`;
-      if (!map.has(key)) map.set(key, r); // first row wins (earliest processed)
+      const key = `${toIsoDate(r.date)}|${r.publisher.toLowerCase()}|${r.placement.toLowerCase()}|${r.issuer.toLowerCase()}`;
+      if (!map.has(key)) map.set(key, r);
     }
     return map;
-  }, [contentRows]);
+  }, [contentRows]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Helper: look up a PartnershipRow in the content map, matching on issuer via fuzzy substring
+  const lookupCaRow = (row: PartnershipRow): ContentAnalysisRow | null => {
+    if (!issuerLower) return null;
+    // Try exact issuer match first, then substring both ways
+    const base = `${toIsoDate(row.date)}|${row.publisher.toLowerCase()}|${row.placement.toLowerCase()}`;
+    for (const [key, val] of contentMap) {
+      if (!key.startsWith(base + '|')) continue;
+      const caIssuer = val.issuer.toLowerCase();
+      if (caIssuer === issuerLower || caIssuer.includes(issuerLower) || issuerLower.includes(caIssuer)) {
+        return val;
+      }
+    }
+    return null;
+  };
 
 
   // Reset publisher filter + search when date range changes
@@ -335,7 +421,7 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
     const q = logSearch.trim().toLowerCase();
     if (!q) return sorted;
     return sorted.filter(row => {
-      const ca = contentMap.get(`${row.date}|${row.publisher}`);
+      const ca = lookupCaRow(row);
       return (
         row.publisher.toLowerCase().includes(q) ||
         (row.placement ?? '').toLowerCase().includes(q) ||
@@ -344,7 +430,7 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
         (ca?.placementText ?? '').toLowerCase().includes(q)
       );
     });
-  }, [sorted, logSearch, contentMap]);
+  }, [sorted, logSearch, contentMap, issuerLower]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // KPI totals from filtered rows
   const totalSpend      = filtered.reduce((s, r) => s + r.spend, 0);
@@ -760,18 +846,8 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
                       const roas = row.spend > 0 ? Math.round((row.fundedDollars / row.spend) * 100) : 0;
                       const roasClr = roas >= 150 ? '#22C55E' : roas >= 100 ? '#F59E0B' : '#EF4444';
 
-                      // Performance context
-                      const normPlacement = row.placement?.replace(/^\((.+)\)$/, '$1').trim() ?? '';
-                      const placementRows = allRows.filter(r => (r.placement?.replace(/^\((.+)\)$/, '$1').trim() ?? '') === normPlacement && r.publisher === row.publisher && r.spend > 0);
-                      const placementSpend = placementRows.reduce((s, r) => s + r.spend, 0);
-                      const placementFundedD = placementRows.reduce((s, r) => s + r.fundedDollars, 0);
-                      const placementAvgRoas = placementSpend > 0 ? Math.round((placementFundedD / placementSpend) * 100) : 0;
-                      const issuerSpend = allRows.reduce((s, r) => s + r.spend, 0);
-                      const issuerFunded = allRows.reduce((s, r) => s + r.fundedDollars, 0);
-                      const issuerAvgRoas = issuerSpend > 0 ? Math.round((issuerFunded / issuerSpend) * 100) : 0;
-                      const volumeCount = placementRows.length;
-                      const confidenceTier = volumeCount >= 11 ? 'Proven' : volumeCount >= 6 ? 'Reliable' : volumeCount >= 3 ? 'Promising' : null;
-                      const confidenceStyle = confidenceTier === 'Proven' ? 'border-emerald-600 text-emerald-400' : confidenceTier === 'Reliable' ? 'border-cyan-700 text-cyan-400' : 'border-amber-700 text-amber-400';
+                      // Match content repo article (issuer-scoped to prevent cross-issuer bleed)
+                      const caRow = lookupCaRow(row);
 
                       return (
                         <React.Fragment key={rowKey}>
@@ -803,41 +879,12 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
                           {isOpen && (
                             <tr className="border-b border-zinc-800">
                               <td colSpan={12} className="p-0">
-                                <div className="px-5 py-4 space-y-3" style={{ backgroundColor: '#0f1a24' }}>
-                                  <p className="text-[10px] font-semibold text-zinc-500 uppercase tracking-widest">Performance Context</p>
-                                  <div className="flex flex-wrap gap-x-10 gap-y-2">
-                                    <div className="flex items-center justify-between gap-6 min-w-[220px]">
-                                      <span className="text-xs text-zinc-500">This send</span>
-                                      <span className="text-sm font-semibold tabular-nums" style={{ color: roasClr }}>{fmtP(roas)}</span>
-                                    </div>
-                                    <div className="flex items-center justify-between gap-6 min-w-[280px]">
-                                      <span className="text-xs text-zinc-500 truncate">{row.publisher} avg · {normPlacement || row.placement}</span>
-                                      <span className={`text-sm font-semibold tabular-nums ${placementAvgRoas >= 150 ? 'text-emerald-400' : placementAvgRoas >= 100 ? 'text-amber-400' : placementAvgRoas > 0 ? 'text-red-400' : 'text-zinc-600'}`}>
-                                        {placementAvgRoas > 0 ? `${placementAvgRoas}%` : '—'}
-                                      </span>
-                                    </div>
-                                    <div className="flex items-center justify-between gap-6 min-w-[220px]">
-                                      <span className="text-xs text-zinc-500">Issuer avg · all publishers</span>
-                                      <span className={`text-sm font-semibold tabular-nums ${issuerAvgRoas >= 150 ? 'text-emerald-400' : issuerAvgRoas >= 100 ? 'text-amber-400' : issuerAvgRoas > 0 ? 'text-red-400' : 'text-zinc-600'}`}>
-                                        {issuerAvgRoas > 0 ? `${issuerAvgRoas}%` : '—'}
-                                      </span>
-                                    </div>
-                                    {roas > 0 && placementAvgRoas > 0 && (
-                                      <div className="flex items-center">
-                                        {roas >= placementAvgRoas
-                                          ? <span className="text-xs text-emerald-400">+{roas - placementAvgRoas}% above placement avg</span>
-                                          : <span className="text-xs text-red-400">{roas - placementAvgRoas}% below placement avg</span>
-                                        }
-                                      </div>
-                                    )}
-                                    {confidenceTier && (
-                                      <div className="flex items-center gap-2">
-                                        <span className="text-xs text-zinc-500">Volume confidence</span>
-                                        <span className={`text-[10px] font-semibold border rounded px-1.5 py-0.5 ${confidenceStyle}`}>{confidenceTier}</span>
-                                        <span className="text-xs text-zinc-600">({volumeCount} sends)</span>
-                                      </div>
-                                    )}
-                                  </div>
+                                <div className="px-5 py-4" style={{ backgroundColor: '#0f1a24' }}>
+                                  {caRow ? (
+                                    <ArticlePreview caRow={caRow} />
+                                  ) : (
+                                    <p className="text-sm text-zinc-500 italic">Article Not Available</p>
+                                  )}
                                 </div>
                               </td>
                             </tr>

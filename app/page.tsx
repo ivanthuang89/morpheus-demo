@@ -791,6 +791,7 @@ export default function Home() {
             customStart={customStart}
             customEnd={customEnd}
             accountId={selectedAccountId}
+            accountName={appData.accountName ?? AD_ACCOUNTS.find(a => a.id === selectedAccountId)?.name ?? ''}
             onOpenPublisherInDIS={(pub) => {
               setDisInitialPublisher(pub);
               setDisView('library');

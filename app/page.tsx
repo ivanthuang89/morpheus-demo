@@ -24,7 +24,7 @@ type PacingSubView = 'cross-channel' | 'meta-ads-tracker' | 'snapshot';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'overview',     label: 'Overview' },
   { id: 'pacing',       label: 'Pacing' },
-  { id: 'partnerships', label: 'Newsletters' },
+  { id: 'partnerships', label: 'Ad Network' },
   { id: 'ivanbot',      label: 'Agents' },
 ];
 
@@ -557,7 +557,7 @@ export default function Home() {
                       : 'bg-zinc-800 text-zinc-500 hover:text-zinc-300'
                   }`}
                 >
-                  Ad Network
+                  Publisher Hub
                 </button>
               </div>
               <div className="w-px bg-zinc-800 self-stretch mx-3" />

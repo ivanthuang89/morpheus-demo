@@ -176,7 +176,7 @@ function getChannelRec(ch: ChannelEntry): {
     return { label: '', color: 'border-zinc-800', badge: '', dot: '', usingTagFallback: false };
   // Partnerships: fixed label, not ROAS-classified
   if (ch.name === 'Partnerships')
-    return { label: 'Partnerships', color: 'border-zinc-700', badge: 'bg-zinc-800 text-zinc-400', dot: 'bg-zinc-500', usingTagFallback: false };
+    return { label: 'Ad Network', color: 'border-zinc-700', badge: 'bg-zinc-800 text-zinc-400', dot: 'bg-zinc-500', usingTagFallback: false };
   // No spend data yet
   if (ch.spend === 0)
     return { label: 'No Data', color: 'border-zinc-700', badge: 'bg-zinc-800 text-zinc-500', dot: 'bg-zinc-600', usingTagFallback: false };
@@ -726,7 +726,7 @@ function ChannelSubPage({ channel, daily, dateRange, customStart, customEnd, ran
           onMouseLeave={e => (e.currentTarget.style.background = 'rgba(45,143,165,0.1)')}
         >‹ Back to Pacing</button>
         <h2 className="text-lg font-semibold text-white mt-3 flex items-center gap-2">
-          {channel.name}
+          {channel.name === 'Partnerships' ? 'Ad Network' : channel.name}
           {rec.label && (
             <span className="flex items-center gap-1">
               <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1 ${rec.badge}`}>
@@ -1244,7 +1244,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                 const fmtN = (n: number) => n > 0 ? n.toLocaleString('en-US') : '—';
                 return (
                   <tr key={ch.name} onClick={() => ch.name === 'Partnerships' && onNavigateToPartnerships ? onNavigateToPartnerships() : setSelectedChannel(ch)} className="cursor-pointer hover:bg-cyan-900/10 transition-colors" style={{ background: rowBg }}>
-                    <td style={tdS}><span className="font-medium text-white">{ch.name}</span></td>
+                    <td style={tdS}><span className="font-medium text-white">{ch.name === 'Partnerships' ? 'Ad Network' : ch.name}</span></td>
                     <td style={tdC}>{ch.spend > 0 ? fmtD(ch.spend) : dash}</td>
                     <td style={tdC}>{fmtN(ch.traffic)}</td>
                     <td style={tdC}>{nf ? dash : fmtRate(ch.traffic > 0 ? ch.starts / ch.traffic : null)}</td>
@@ -1261,7 +1261,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
 
               return (
                 <tr key={ch.name} onClick={() => ch.name === 'Partnerships' && onNavigateToPartnerships ? onNavigateToPartnerships() : setSelectedChannel(ch)} className="cursor-pointer hover:bg-cyan-900/10 transition-colors" style={{ background: rowBg }}>
-                  <td style={tdS}><span className="font-medium text-white">{ch.name}</span></td>
+                  <td style={tdS}><span className="font-medium text-white">{ch.name === 'Partnerships' ? 'Ad Network' : ch.name}</span></td>
                   {statusCell}
                   <td style={tdC}>{ch.spend > 0 ? fmtD(ch.spend) : dash}</td>
                   <td style={tdC}>{ch.starts > 0 ? ch.starts.toLocaleString('en-US') : dash}</td>

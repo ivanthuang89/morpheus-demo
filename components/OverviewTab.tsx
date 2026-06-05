@@ -2,10 +2,11 @@
 
 import { useEffect, useState, useMemo } from 'react';
 import type { AccountConfig, SheetRow } from '@/lib/sheets';
+import IssuerReportModal from './IssuerReportModal';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-interface AccountCardState {
+export interface AccountCardState {
   account: AccountConfig;
   status: 'loading' | 'loaded' | 'error';
   errorMessage?: string;
@@ -122,6 +123,8 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
   );
   const [sortCol, setSortCol] = useState<SortCol>('roas');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
+  const [reportCard, setReportCard] = useState<AccountCardState | null>(null);
+  const [energyxDailyRows, setEnergyxDailyRows] = useState<SheetRow[]>([]);
   useEffect(() => {
     setCards(accounts.map(a => ({ account: a, status: 'loading', actualSpend: 0, targetSpend: 0, actualFunded: 0, targetFunded: 0, actualRoas: 0, actualFundedCount: 0 })));
 
@@ -132,10 +135,15 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
           if (!r.ok) { const msg = [json?.error, json?.details].filter(Boolean).join(' — '); throw new Error(msg || `HTTP ${r.status}`); }
           return json;
         })
-        .then((data: { daily: SheetRow[]; forecast: SheetRow[] }) => ({
-          id: account.id, status: 'loaded' as const,
-          ...computeCardMetrics(data, dateRange, customStart, customEnd),
-        }))
+        .then((data: { daily: SheetRow[]; forecast: SheetRow[] }) => {
+          if (account.name.toLowerCase().includes('energyx')) {
+            setEnergyxDailyRows(data.daily ?? []);
+          }
+          return {
+            id: account.id, status: 'loaded' as const,
+            ...computeCardMetrics(data, dateRange, customStart, customEnd),
+          };
+        })
         .catch((err: unknown) => ({ id: account.id, status: 'error' as const, errorMessage: err instanceof Error ? err.message : String(err) }))
     )).then(results => {
       setCards(prev => prev.map(c => {
@@ -243,6 +251,18 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
         ))}
       </div>
 
+      {reportCard && (
+        <IssuerReportModal
+          card={reportCard}
+          dateLabel={dateLabel}
+          dailyRows={energyxDailyRows}
+          dateRange={dateRange}
+          customStart={customStart}
+          customEnd={customEnd}
+          onClose={() => setReportCard(null)}
+        />
+      )}
+
       {/* SECTION 3 — Accounts Table */}
       <div className="bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden">
         <table className="w-full">
@@ -256,6 +276,7 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
               <th style={thCStyle} onClick={() => handleSort('targetFunded')}>Target Funded $ <SortArrow col="targetFunded" sortCol={sortCol} sortDir={sortDir} /></th>
               <th style={thCStyle} onClick={() => handleSort('vsFunded')}>vs Target <SortArrow col="vsFunded" sortCol={sortCol} sortDir={sortDir} /></th>
               <th style={thCStyle} onClick={() => handleSort('roas')}>Funded ROAS <SortArrow col="roas" sortCol={sortCol} sortDir={sortDir} /></th>
+              <th style={thCStyle}>Report</th>
             </tr>
           </thead>
           <tbody>
@@ -284,6 +305,22 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
                   <td style={tdCStyle}>{status === 'loaded' && targetFunded > 0 ? <DeltaPill actual={actualFunded} target={targetFunded} /> : dash}</td>
                   <td style={{ ...tdCStyle, color: status === 'loaded' ? roasColor(actualRoas, actualSpend) : '#8899aa', fontWeight: 600 }}>
                     {status === 'loaded' && actualSpend > 0 ? fmtP(actualRoas) : dash}
+                  </td>
+                  <td style={{ ...tdCStyle }} onClick={e => e.stopPropagation()}>
+                    {account.name.toLowerCase().includes('energyx')
+                      ? (
+                        <button
+                          onClick={() => setReportCard(card)}
+                          className="text-xs px-2.5 py-1 rounded font-semibold text-white transition-colors"
+                          style={{ background: '#0891b2', whiteSpace: 'nowrap' }}
+                          onMouseOver={e => (e.currentTarget.style.background = '#0e7490')}
+                          onMouseOut={e => (e.currentTarget.style.background = '#0891b2')}
+                        >
+                          Generate (Pilot)
+                        </button>
+                      )
+                      : dash
+                    }
                   </td>
                 </tr>
               );

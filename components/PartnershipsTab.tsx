@@ -235,7 +235,7 @@ function PartnershipsTrendChart({ rows, dateRange, customStart, customEnd, range
   return (
     <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-4">
       <div className="mb-3">
-        <h4 className="text-sm font-semibold text-white">Partnership Performance</h4>
+        <h4 className="text-sm font-semibold text-white">Ad Network Performance</h4>
         <p className="text-xs text-zinc-500">{rangeLabel}</p>
       </div>
       <div style={{ height: '220px' }}><Line data={chartData} options={options} /></div>
@@ -610,8 +610,8 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
 
       {/* Header */}
       <div>
-        <h2 className="text-lg font-semibold text-white">Newsletters</h2>
-        <p className="text-xs text-zinc-500 mt-0.5">Newsletter send performance and trends</p>
+        <h2 className="text-lg font-semibold text-white">Ad Network</h2>
+        <p className="text-xs text-zinc-500 mt-0.5">Ad Network send performance and trends</p>
       </div>
 
       {/* Partnership Performance chart */}

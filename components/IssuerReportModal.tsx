@@ -251,6 +251,13 @@ const TEMPLATE_CSS = `
   .ai-editable{font-size:13px;line-height:1.7;outline:none;border-radius:4px;cursor:text;min-height:20px;}
   .ai-editable:focus{outline:2px solid rgba(56,189,248,0.35);outline-offset:6px;}
   @media print{.ai-editable:focus{outline:none;}}
+  .field-editable{outline:none;cursor:text;border-radius:3px;}
+  .field-editable:hover{outline:1px dashed rgba(0,0,0,0.18);background:rgba(0,0,0,0.02);}
+  .field-editable:focus{outline:2px solid rgba(56,189,248,0.45);outline-offset:2px;}
+  .field-editable-dark{outline:none;cursor:text;border-radius:3px;}
+  .field-editable-dark:hover{outline:1px dashed rgba(255,255,255,0.2);}
+  .field-editable-dark:focus{outline:2px solid rgba(56,189,248,0.5);}
+  @media print{.field-editable,.field-editable-dark{cursor:default;}.field-editable:hover,.field-editable:focus,.field-editable-dark:hover,.field-editable-dark:focus{outline:none!important;background:none!important;}}
   .footer{background-color:#f4f5f7;border-radius:0 0 12px 12px;padding:18px 36px;text-align:center;}
   .footer p{margin:0 0 4px;font-size:11px;color:#8a94a6;line-height:1.6;}
   .footer a{color:#2563eb;text-decoration:none;}
@@ -284,12 +291,12 @@ function Dash() {
 }
 
 function numCell(n: number, fmt: (n: number) => string) {
-  return n > 0 ? <td className="num">{fmt(n)}</td> : <Dash />;
+  return n > 0 ? <td className="num field-editable" contentEditable suppressContentEditableWarning>{fmt(n)}</td> : <Dash />;
 }
 
 function roasCell(roas: number) {
   if (roas <= 0) return <Dash />;
-  return <td className="num" style={{ color: roasColor(roas), fontWeight: 600 }}>{fmtP(roas)}</td>;
+  return <td className="num field-editable" style={{ color: roasColor(roas), fontWeight: 600 }} contentEditable suppressContentEditableWarning>{fmtP(roas)}</td>;
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -714,32 +721,32 @@ Example rewrites for Next Steps:
           {/* STATUS BAR */}
           <div className="status-bar">
             <div className="status-item">
-              <div className="label">Total Spend</div>
-              <div className="value">{fmtC(card.actualSpend)}</div>
+              <div className="label field-editable-dark" contentEditable suppressContentEditableWarning>Total Spend</div>
+              <div className="value field-editable-dark" contentEditable suppressContentEditableWarning>{fmtC(card.actualSpend)}</div>
               {card.targetSpend > 0 && (
-                <div className="goal" style={{ color: pacingColor(spendPct) }}>
+                <div className="goal field-editable-dark" style={{ color: pacingColor(spendPct) }} contentEditable suppressContentEditableWarning>
                   {spendPct.toFixed(0)}% of {fmtC(card.targetSpend)} goal
                 </div>
               )}
             </div>
             <div className="status-item">
-              <div className="label">Funded $</div>
-              <div className="value">{fmtC(card.actualFunded)}</div>
+              <div className="label field-editable-dark" contentEditable suppressContentEditableWarning>Funded $</div>
+              <div className="value field-editable-dark" contentEditable suppressContentEditableWarning>{fmtC(card.actualFunded)}</div>
               {card.targetFunded > 0 && (
-                <div className="goal" style={{ color: pacingColor(fundedPct) }}>
+                <div className="goal field-editable-dark" style={{ color: pacingColor(fundedPct) }} contentEditable suppressContentEditableWarning>
                   {fundedPct.toFixed(0)}% of {fmtC(card.targetFunded)} goal
                 </div>
               )}
             </div>
             <div className="status-item">
-              <div className="label">Funded ROAS</div>
-              <div className="value" style={{ color: card.actualSpend > 0 ? roasColor(card.actualRoas) : '#fff' }}>
+              <div className="label field-editable-dark" contentEditable suppressContentEditableWarning>Funded ROAS</div>
+              <div className="value field-editable-dark" style={{ color: card.actualSpend > 0 ? roasColor(card.actualRoas) : '#fff' }} contentEditable suppressContentEditableWarning>
                 {card.actualSpend > 0 ? fmtP(card.actualRoas) : '—'}
               </div>
             </div>
             <div className="status-item">
-              <div className="label">Funded ROAS (Pixel)</div>
-              <div className="value" style={{ color: pixelRoas > 0 ? roasColor(pixelRoas) : '#fff' }}>
+              <div className="label field-editable-dark" contentEditable suppressContentEditableWarning>Funded ROAS (Pixel)</div>
+              <div className="value field-editable-dark" style={{ color: pixelRoas > 0 ? roasColor(pixelRoas) : '#fff' }} contentEditable suppressContentEditableWarning>
                 {pixelRoas > 0 ? fmtP(pixelRoas) : '—'}
               </div>
             </div>
@@ -804,7 +811,7 @@ Example rewrites for Next Steps:
                       const startsP = chTotals.starts > 0 ? (c.starts / chTotals.starts) * 100 : 0;
                       return (
                         <tr key={c.name}>
-                          <td><span className="channel-badge" style={{ background: channelColor(c.name) }} />{c.name}</td>
+                          <td className="field-editable" contentEditable suppressContentEditableWarning><span className="channel-badge" style={{ background: channelColor(c.name) }} />{c.name}</td>
                           {numCell(c.spend, fmtC)}
                           {numCell(startsP, fmtP)}
                           {numCell(c.fundedDollars, fmtC)}
@@ -822,7 +829,7 @@ Example rewrites for Next Steps:
                     )}
                     {partnershipAgg && (
                       <tr>
-                        <td><span className="channel-badge" style={{ background: '#0891b2' }} />Ad Network</td>
+                        <td className="field-editable" contentEditable suppressContentEditableWarning><span className="channel-badge" style={{ background: '#0891b2' }} />Ad Network</td>
                         {numCell(partnershipAgg.spend, fmtC)}
                         <Dash />
                         {numCell(partnershipAgg.fundedDollars, fmtC)}
@@ -832,12 +839,12 @@ Example rewrites for Next Steps:
                       </tr>
                     )}
                     <tr style={{ backgroundColor: '#f4f5f7', fontWeight: 700 }}>
-                      <td style={{ fontWeight: 700 }}>Total</td>
-                      <td className="num">{fmtC(card.actualSpend)}</td>
-                      <td className="num">100%</td>
-                      <td className="num">{fmtC(card.actualFunded)}</td>
+                      <td className="field-editable" style={{ fontWeight: 700 }} contentEditable suppressContentEditableWarning>Total</td>
+                      <td className="num field-editable" contentEditable suppressContentEditableWarning>{fmtC(card.actualSpend)}</td>
+                      <td className="num field-editable" contentEditable suppressContentEditableWarning>100%</td>
+                      <td className="num field-editable" contentEditable suppressContentEditableWarning>{fmtC(card.actualFunded)}</td>
                       {numCell(pixelFundedDollars, fmtC)}
-                      <td className="num" style={{ color: roasColor(card.actualRoas), fontWeight: 700 }}>{fmtP(card.actualRoas)}</td>
+                      <td className="num field-editable" style={{ color: roasColor(card.actualRoas), fontWeight: 700 }} contentEditable suppressContentEditableWarning>{fmtP(card.actualRoas)}</td>
                       {numCell(pixelRoas, fmtP)}
                     </tr>
                   </tbody>
@@ -881,15 +888,15 @@ Example rewrites for Next Steps:
                           const pdfUrl = caRow?.pdfUrl || p.previewUrl || '';
                           return (
                             <tr key={i}>
-                              <td style={{ whiteSpace: 'nowrap', color: '#6b7280', fontSize: 11 }}>{p.date}</td>
-                              <td style={{ fontSize: 12 }}>
+                              <td className="field-editable" style={{ whiteSpace: 'nowrap', color: '#6b7280', fontSize: 11 }} contentEditable suppressContentEditableWarning>{p.date}</td>
+                              <td className="field-editable" style={{ fontSize: 12 }} contentEditable suppressContentEditableWarning>
                                 <span style={{ fontWeight: 600 }}>{p.publisher || '—'}</span>
                                 {p.placement ? <span style={{ color: '#6b7280' }}> · {p.placement}</span> : null}
                               </td>
                               {numCell(p.spend, fmtC)}
                               {numCell(p.fundedDollars, fmtC)}
                               {p.roas > 0 && !p.roasDataIncomplete
-                                ? <td className="num" style={{ color: roasColor(p.roas), fontWeight: 600 }}>{fmtP(p.roas)}</td>
+                                ? <td className="num field-editable" style={{ color: roasColor(p.roas), fontWeight: 600 }} contentEditable suppressContentEditableWarning>{fmtP(p.roas)}</td>
                                 : <Dash />
                               }
                               <td style={{ textAlign: 'right', paddingLeft: 4 }}>
@@ -942,13 +949,13 @@ Example rewrites for Next Steps:
                     <tbody>
                       {assets.map((a, i) => (
                         <tr key={i}>
-                          <td>
+                          <td className="field-editable" contentEditable suppressContentEditableWarning>
                             {isUrl(a.item)
                               ? <a href={a.item} target="_blank" rel="noreferrer" className="review-link">Review Link</a>
                               : a.item || '—'}
                           </td>
-                          <td style={{ color: '#6b7280', fontSize: 12 }}>{a.category || '—'}</td>
-                          <td style={{ whiteSpace: 'nowrap', fontSize: 12 }}>{a.dueDate || '—'}</td>
+                          <td className="field-editable" style={{ color: '#6b7280', fontSize: 12 }} contentEditable suppressContentEditableWarning>{a.category || '—'}</td>
+                          <td className="field-editable" style={{ whiteSpace: 'nowrap', fontSize: 12 }} contentEditable suppressContentEditableWarning>{a.dueDate || '—'}</td>
                         </tr>
                       ))}
                     </tbody>

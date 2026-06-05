@@ -2044,15 +2044,24 @@ function PortfolioTrendChart({ rows }: { rows: DisRow[] }) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
 
-  const { buckets, useWeeks } = useMemo(() => {
-    if (rows.length === 0) return { buckets: [], useWeeks: false };
+  const { buckets, useWeeks, filteredCount } = useMemo(() => {
+    if (rows.length === 0) return { buckets: [], useWeeks: false, filteredCount: 0 };
 
-    const withDates = rows
+    const today = new Date(); today.setHours(23, 59, 59, 999);
+
+    const allWithDates = rows
       .map(r => { const d = parseDisDate(r.date); return { r, ms: d ? d.getTime() : 0 }; })
       .filter(x => x.ms > 0)
       .sort((a, b) => a.ms - b.ms);
 
-    if (withDates.length === 0) return { buckets: [], useWeeks: false };
+    const withDates = allWithDates.filter(x => x.ms <= today.getTime());
+
+    console.log(
+      `[PortfolioTrendChart] date filter: ${allWithDates.length} total rows → ${withDates.length} on-or-before today` +
+      ` (${allWithDates.length - withDates.length} future rows excluded)`
+    );
+
+    if (withDates.length === 0) return { buckets: [], useWeeks: false, filteredCount: 0 };
 
     const spanDays = (withDates[withDates.length - 1].ms - withDates[0].ms) / 86400000;
     const useWeeks = spanDays <= 90;
@@ -2095,7 +2104,7 @@ function PortfolioTrendChart({ rows }: { rows: DisRow[] }) {
         roas: d.spend > 0 ? (d.fundedDollars / d.spend) * 100 : 0,
       }));
 
-    return { buckets, useWeeks };
+    return { buckets, useWeeks, filteredCount: withDates.length };
   }, [rows]);
 
   if (!mounted || buckets.length < 2) return null;
@@ -2231,7 +2240,7 @@ function PortfolioTrendChart({ rows }: { rows: DisRow[] }) {
       <div className="mb-1">
         <h4 className="text-sm font-semibold text-white">Portfolio Trend</h4>
         <p className="text-[11px] text-zinc-500 mt-0.5">
-          Blended {useWeeks ? 'weekly' : 'monthly'} · {rows.length.toLocaleString('en-US')} sends
+          Blended {useWeeks ? 'weekly' : 'monthly'} · {filteredCount.toLocaleString('en-US')} sends
         </p>
       </div>
       <div style={{ height: '200px' }}>
@@ -2246,12 +2255,16 @@ function PerformanceTrendChart({ rows }: { rows: DisRow[] }) {
   useEffect(() => { setMounted(true); }, []);
 
   const monthly = useMemo(() => {
+    const today = new Date(); today.setHours(23, 59, 59, 999);
     const map = new Map<string, { spend: number; fundedDollars: number }>();
     for (const r of rows) {
       const parts = r.date.split('/');
       if (parts.length < 3) continue;
       const month = parseInt(parts[0]);
+      const day = parseInt(parts[1]);
       const year = 2000 + parseInt(parts[2]);
+      const sendDate = new Date(year, month - 1, day);
+      if (sendDate > today) continue;
       const key = `${year}-${String(month).padStart(2, '0')}`;
       if (!map.has(key)) map.set(key, { spend: 0, fundedDollars: 0 });
       const m = map.get(key)!;

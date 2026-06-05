@@ -258,6 +258,10 @@ const TEMPLATE_CSS = `
   .field-editable-dark:hover{outline:1px dashed rgba(255,255,255,0.2);}
   .field-editable-dark:focus{outline:2px solid rgba(56,189,248,0.5);}
   @media print{.field-editable,.field-editable-dark{cursor:default;}.field-editable:hover,.field-editable:focus,.field-editable-dark:hover,.field-editable-dark:focus{outline:none!important;background:none!important;}}
+  .row-delete-btn{opacity:0;width:20px;height:20px;border-radius:4px;border:none;background:#fee2e2;color:#ef4444;font-size:13px;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0;transition:opacity 0.12s;}
+  .deletable-row:hover .row-delete-btn{opacity:1;}
+  .row-delete-cell{width:28px;padding:0 4px!important;vertical-align:middle;text-align:center;}
+  @media print{.row-delete-cell{display:none!important;}}
   .footer{background-color:#f4f5f7;border-radius:0 0 12px 12px;padding:18px 36px;text-align:center;}
   .footer p{margin:0 0 4px;font-size:11px;color:#8a94a6;line-height:1.6;}
   .footer a{color:#2563eb;text-decoration:none;}
@@ -331,6 +335,9 @@ export default function IssuerReportModal({
 
   const [assets, setAssets]               = useState<AssetItem[]>([]);
   const [assetsLoading, setAssetsLoading] = useState(true);
+
+  const [deletedChannels, setDeletedChannels]       = useState<Set<string>>(new Set());
+  const [deletedAdNetworkIdxs, setDeletedAdNetworkIdxs] = useState<Set<number>>(new Set());
 
   const reportRef       = useRef<HTMLDivElement>(null);
   const aiAbortRef      = useRef<AbortController | null>(null);
@@ -802,15 +809,16 @@ Example rewrites for Next Steps:
                       <th className="num">Funded $ (Pixel)</th>
                       <th className="num">ROAS</th>
                       <th className="num">ROAS (Pixel)</th>
+                      <th className="row-delete-cell" />
                     </tr>
                   </thead>
                   <tbody>
-                    {channels.length > 0 ? channels.map(c => {
+                    {channels.length > 0 ? channels.filter(c => !deletedChannels.has(c.name)).map(c => {
                       const roas    = c.spend > 0 ? (c.fundedDollars / c.spend) * 100 : 0;
                       const pixRoas = c.spend > 0 ? (c.pixelFundedDollars / c.spend) * 100 : 0;
                       const startsP = chTotals.starts > 0 ? (c.starts / chTotals.starts) * 100 : 0;
                       return (
-                        <tr key={c.name}>
+                        <tr key={c.name} className="deletable-row">
                           <td className="field-editable" contentEditable suppressContentEditableWarning><span className="channel-badge" style={{ background: channelColor(c.name) }} />{c.name}</td>
                           {numCell(c.spend, fmtC)}
                           {numCell(startsP, fmtP)}
@@ -818,6 +826,9 @@ Example rewrites for Next Steps:
                           {numCell(c.pixelFundedDollars, fmtC)}
                           {roasCell(roas)}
                           {roasCell(pixRoas)}
+                          <td className="row-delete-cell">
+                            <button className="row-delete-btn" title="Remove row" onClick={() => setDeletedChannels(prev => new Set([...prev, c.name]))}>×</button>
+                          </td>
                         </tr>
                       );
                     }) : (
@@ -827,8 +838,8 @@ Example rewrites for Next Steps:
                         </td>
                       </tr>
                     )}
-                    {partnershipAgg && (
-                      <tr>
+                    {partnershipAgg && !deletedChannels.has('__adnetwork__') && (
+                      <tr className="deletable-row">
                         <td className="field-editable" contentEditable suppressContentEditableWarning><span className="channel-badge" style={{ background: '#0891b2' }} />Ad Network</td>
                         {numCell(partnershipAgg.spend, fmtC)}
                         <Dash />
@@ -836,6 +847,9 @@ Example rewrites for Next Steps:
                         <Dash />
                         {roasCell(partnershipAgg.roas)}
                         <Dash />
+                        <td className="row-delete-cell">
+                          <button className="row-delete-btn" title="Remove row" onClick={() => setDeletedChannels(prev => new Set([...prev, '__adnetwork__']))}>×</button>
+                        </td>
                       </tr>
                     )}
                     <tr style={{ backgroundColor: '#f4f5f7', fontWeight: 700 }}>
@@ -846,6 +860,7 @@ Example rewrites for Next Steps:
                       {numCell(pixelFundedDollars, fmtC)}
                       <td className="num field-editable" style={{ color: roasColor(card.actualRoas), fontWeight: 700 }} contentEditable suppressContentEditableWarning>{fmtP(card.actualRoas)}</td>
                       {numCell(pixelRoas, fmtP)}
+                      <td className="row-delete-cell" />
                     </tr>
                   </tbody>
                 </table>
@@ -880,14 +895,16 @@ Example rewrites for Next Steps:
                           <th className="num">Funded $</th>
                           <th className="num">ROAS</th>
                           <th></th>
+                          <th className="row-delete-cell" />
                         </tr>
                       </thead>
                       <tbody>
-                        {filteredPartnerships.slice(0, 20).map((p, i) => {
+                        {filteredPartnerships.slice(0, 20).filter((_, i) => !deletedAdNetworkIdxs.has(i)).map((p, i) => {
                           const caRow = lookupCaRow(p);
                           const pdfUrl = caRow?.pdfUrl || p.previewUrl || '';
+                          const origIdx = filteredPartnerships.indexOf(p);
                           return (
-                            <tr key={i}>
+                            <tr key={i} className="deletable-row">
                               <td className="field-editable" style={{ whiteSpace: 'nowrap', color: '#6b7280', fontSize: 11 }} contentEditable suppressContentEditableWarning>{p.date}</td>
                               <td className="field-editable" style={{ fontSize: 12 }} contentEditable suppressContentEditableWarning>
                                 <span style={{ fontWeight: 600 }}>{p.publisher || '—'}</span>
@@ -903,6 +920,9 @@ Example rewrites for Next Steps:
                                 {pdfUrl
                                   ? <a href={pdfUrl} target="_blank" rel="noreferrer" className="pdf-btn">View PDF</a>
                                   : null}
+                              </td>
+                              <td className="row-delete-cell">
+                                <button className="row-delete-btn" title="Remove row" onClick={() => setDeletedAdNetworkIdxs(prev => new Set([...prev, origIdx]))}>×</button>
                               </td>
                             </tr>
                           );
@@ -951,7 +971,15 @@ Example rewrites for Next Steps:
                         <tr key={i}>
                           <td className="field-editable" contentEditable suppressContentEditableWarning>
                             {isUrl(a.item)
-                              ? <a href={a.item} target="_blank" rel="noreferrer" className="review-link">Review Link</a>
+                              ? <>
+                                  <a href={a.item} target="_blank" rel="noreferrer" className="review-link">Review Link</a>
+                                  <button
+                                    contentEditable={false}
+                                    onMouseDown={e => { e.preventDefault(); window.open(a.item, '_blank', 'noreferrer'); }}
+                                    title="Open link"
+                                    style={{ marginLeft: 6, fontSize: 10, padding: '1px 5px', borderRadius: 3, border: '1px solid #2563eb', background: 'transparent', color: '#2563eb', cursor: 'pointer', verticalAlign: 'middle' }}
+                                  >↗</button>
+                                </>
                               : a.item || '—'}
                           </td>
                           <td className="field-editable" style={{ color: '#6b7280', fontSize: 12 }} contentEditable suppressContentEditableWarning>{a.category || '—'}</td>

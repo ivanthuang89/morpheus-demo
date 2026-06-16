@@ -305,7 +305,7 @@ export default function Home() {
   // ── Dynamic accounts — start with hardcoded, replace when sheet loads ────────
   const [accounts, setAccounts] = useState<AccountConfig[]>(AD_ACCOUNTS);
   useEffect(() => {
-    fetch('/api/accounts')
+    fetch('/api/accounts', { cache: 'no-store' })
       .then(r => r.ok ? r.json() : null)
       .then((data: AccountConfig[] | null) => { if (data && data.length > 0) setAccounts(data); })
       .catch(() => {}); // silent fallback — hardcoded accounts remain

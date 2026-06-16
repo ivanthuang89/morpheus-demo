@@ -31,6 +31,8 @@ export const AD_ACCOUNTS: {
     portalId: '4007',
     sheetId: '',
     partnershipsSheetId: '',
+    metaAid: '756036956560992',
+    assetTrackerSheetId: '1zoURfFTI5R3ZVG-a5sw4Xb3OlXXiQdzQw2gVoPkYjsI',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {

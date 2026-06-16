@@ -464,7 +464,8 @@ export default function IssuerReportModal({
 
   useEffect(() => {
     setAssetsLoading(true);
-    fetch('/api/asset-tracker')
+    const assetSheetId = card.account.assetTrackerSheetId ?? '';
+    fetch(`/api/asset-tracker${assetSheetId ? `?sheetId=${encodeURIComponent(assetSheetId)}` : ''}`)
       .then(r => r.json())
       .then(d => setAssets(d.items ?? []))
       .catch(() => setAssets([]))
@@ -686,6 +687,18 @@ Example rewrites for Next Steps:
       {/* Top bar — title + close */}
       <div className="flex-shrink-0 flex items-center justify-between px-5 py-3 bg-zinc-900 border-b border-zinc-700">
         <div className="flex items-center gap-3 min-w-0">
+          <button
+            onClick={onClose}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white transition-colors flex-shrink-0"
+            style={{ background: '#0891b2' }}
+            onMouseOver={e => (e.currentTarget.style.background = '#0e7490')}
+            onMouseOut={e => (e.currentTarget.style.background = '#0891b2')}
+          >
+            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M15 19l-7-7 7-7" />
+            </svg>
+            Back
+          </button>
           <span className="text-white font-semibold text-sm truncate">{card.account.name} — Weekly Report</span>
           <span className="text-zinc-500 text-xs whitespace-nowrap hidden sm:inline">{dateStr} · {dateLabel}</span>
           {aiLoading && (

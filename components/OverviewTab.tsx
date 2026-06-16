@@ -124,7 +124,7 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
   const [sortCol, setSortCol] = useState<SortCol>('roas');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
   const [reportCard, setReportCard] = useState<AccountCardState | null>(null);
-  const [energyxDailyRows, setEnergyxDailyRows] = useState<SheetRow[]>([]);
+  const [dailyRowsMap, setDailyRowsMap] = useState<Record<string, SheetRow[]>>({});
   useEffect(() => {
     setCards(accounts.map(a => ({ account: a, status: 'loading', actualSpend: 0, targetSpend: 0, actualFunded: 0, targetFunded: 0, actualRoas: 0, actualFundedCount: 0 })));
 
@@ -136,9 +136,7 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
           return json;
         })
         .then((data: { daily: SheetRow[]; forecast: SheetRow[] }) => {
-          if (account.name.toLowerCase().includes('energyx')) {
-            setEnergyxDailyRows(data.daily ?? []);
-          }
+          setDailyRowsMap(prev => ({ ...prev, [account.id]: data.daily ?? [] }));
           return {
             id: account.id, status: 'loaded' as const,
             ...computeCardMetrics(data, dateRange, customStart, customEnd),
@@ -255,7 +253,7 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
         <IssuerReportModal
           card={reportCard}
           dateLabel={dateLabel}
-          dailyRows={energyxDailyRows}
+          dailyRows={dailyRowsMap[reportCard.account.id] ?? []}
           dateRange={dateRange}
           customStart={customStart}
           customEnd={customEnd}
@@ -307,7 +305,7 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
                     {status === 'loaded' && actualSpend > 0 ? fmtP(actualRoas) : dash}
                   </td>
                   <td style={{ ...tdCStyle }} onClick={e => e.stopPropagation()}>
-                    {account.name.toLowerCase().includes('energyx')
+                    {account.assetTrackerSheetId
                       ? (
                         <button
                           onClick={() => setReportCard(card)}

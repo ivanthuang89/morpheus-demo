@@ -609,8 +609,11 @@ ${dailyLines.join('\n')}${channelSection}`;
 export interface AccountConfig {
   id: string;
   name: string;
+  portalId?: string;
   sheetId?: string;
   partnershipsSheetId?: string;
+  metaAid?: string;
+  assetTrackerSheetId?: string;
   keyDates: { endDate: string; period1: string; period2: string; period3: string };
 }
 

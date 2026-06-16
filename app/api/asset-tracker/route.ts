@@ -1,10 +1,10 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { google } from 'googleapis';
 import { getGoogleAuth } from '@/lib/google-auth';
 
 export const runtime = 'nodejs';
 
-const SHEET_ID = '1zoURfFTI5R3ZVG-a5sw4Xb3OlXXiQdzQw2gVoPkYjsI';
+const FALLBACK_SHEET_ID = '1zoURfFTI5R3ZVG-a5sw4Xb3OlXXiQdzQw2gVoPkYjsI';
 const SCOPES = ['https://www.googleapis.com/auth/spreadsheets.readonly'];
 
 export interface AssetItem {
@@ -13,13 +13,14 @@ export interface AssetItem {
   dueDate: string;  // col E
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const sheetId = req.nextUrl.searchParams.get('sheetId') || FALLBACK_SHEET_ID;
   try {
     const auth = getGoogleAuth(SCOPES);
     const sheets = google.sheets({ version: 'v4', auth });
 
     const res = await sheets.spreadsheets.values.get({
-      spreadsheetId: SHEET_ID,
+      spreadsheetId: sheetId,
       range: 'A:E',
     });
 

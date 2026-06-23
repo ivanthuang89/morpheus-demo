@@ -104,7 +104,7 @@ function DeltaPill({ actual, target }: { actual: number; target: number }) {
   const border = pct >= 0 ? 'rgba(34,197,94,0.35)' : 'rgba(239,68,68,0.35)';
   const color = pct >= 0 ? '#22C55E' : '#EF4444';
   return (
-    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full" style={{ backgroundColor: bg, border: `1px solid ${border}`, color }}>
+    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md" style={{ backgroundColor: bg, border: `1px solid ${border}`, color }}>
       {pct >= 0 ? '+' : ''}{pct.toFixed(1)}%
     </span>
   );
@@ -214,9 +214,9 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
     return roas >= 150 ? '#22C55E' : roas >= 100 ? '#F59E0B' : '#EF4444';
   };
 
-  const thStyle: React.CSSProperties = { fontSize: 11, color: '#8899aa', fontWeight: 500, padding: '8px 16px', textAlign: 'left', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' };
+  const thStyle: React.CSSProperties = { fontSize: 10, color: '#8899aa', fontWeight: 500, padding: '8px 16px', textAlign: 'left', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap', textTransform: 'uppercase', letterSpacing: '0.07em' };
   const thCStyle: React.CSSProperties = { ...thStyle, textAlign: 'center' };
-  const tdStyle: React.CSSProperties = { fontSize: 12, color: '#cbd5e1', padding: '10px 16px', borderBottom: '1px solid #1a2d3d' };
+  const tdStyle: React.CSSProperties = { fontSize: 12, color: '#cbd5e1', padding: '8px 16px', borderBottom: '1px solid rgba(255,255,255,0.05)' };
   const tdCStyle: React.CSSProperties = { ...tdStyle, textAlign: 'center', fontFamily: 'ui-monospace, monospace' };
 
   return (
@@ -242,9 +242,9 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
             { label: 'Cost per Funded $', value: costPerFunded !== null ? `$${costPerFunded.toFixed(2)}` : '—', color: '#e2e8f0' },
           ];
         })().map(({ label, value, color }) => (
-          <div key={label} className="border rounded-xl px-4 py-4 text-center" style={{ backgroundColor: '#1a2d3d', borderColor: 'rgba(0,180,216,0.15)' }}>
-            <p className="text-[10px] uppercase tracking-wide mb-2" style={{ color: '#8899aa' }}>{label}</p>
-            <p className="font-bold" style={{ color, fontSize: 38 }}>{value}</p>
+          <div key={label} className="border rounded-xl px-4 py-4 text-center" style={{ backgroundColor: '#0b1e2d', borderColor: 'rgba(255,255,255,0.05)' }}>
+            <p className="text-[10px] uppercase tracking-wider mb-2" style={{ color: '#8899aa' }}>{label}</p>
+            <p className="font-bold font-mono" style={{ color, fontSize: 38 }}>{value}</p>
           </div>
         ))}
       </div>

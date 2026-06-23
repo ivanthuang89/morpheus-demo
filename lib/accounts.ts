@@ -155,4 +155,22 @@ export const AD_ACCOUNTS: {
     assetTrackerSheetId: '15Xl7SZ0-RcYH_dOlcBFUGe6tL90HOmjtYptIWuAHUUY',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
+  {
+    id: 'act_1609225439981813',
+    name: 'AirCar',
+    portalId: '4293',
+    sheetId: '',
+    partnershipsSheetId: '',
+    metaAid: '1609225439981813',
+    keyDates: { period1: '', period2: '', period3: '', endDate: '' },
+  },
+  {
+    id: 'act_167806837946805',
+    name: 'Cytonics Corporation',
+    portalId: '4242',
+    sheetId: '',
+    partnershipsSheetId: '',
+    metaAid: '167806837946805',
+    keyDates: { period1: '', period2: '', period3: '', endDate: '' },
+  },
 ];

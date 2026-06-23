@@ -88,7 +88,7 @@ export default function KPICards({ current, previous, priorLabel }: KPICardsProp
           >
             <div className="flex items-center gap-2 min-w-0">
               <span className="text-sm shrink-0">{card.icon}</span>
-              <span className="text-xs text-zinc-400 truncate">{card.label}</span>
+              <span className="text-xs text-zinc-400 truncate uppercase tracking-wider">{card.label}</span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
               {previous && card.prev !== undefined && (
@@ -98,7 +98,7 @@ export default function KPICards({ current, previous, priorLabel }: KPICardsProp
                   neutral={card.neutral}
                 />
               )}
-              <span className="text-sm font-semibold text-white tabular-nums">{card.value}</span>
+              <span className="text-sm font-bold font-mono text-white">{card.value}</span>
             </div>
           </div>
         ))}

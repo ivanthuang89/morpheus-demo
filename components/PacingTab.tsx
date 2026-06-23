@@ -44,9 +44,9 @@ function fmtPct(n: number): string {
 }
 
 function deltaBg(pct: number): string {
-  if (pct >= 5) return 'bg-emerald-950 border border-emerald-700';
-  if (pct <= -5) return 'bg-red-950 border border-red-800';
-  return 'bg-amber-950 border border-amber-700';
+  if (pct >= 5) return 'bg-emerald-500/15 border border-emerald-500/20';
+  if (pct <= -5) return 'bg-red-500/15 border border-red-500/20';
+  return 'bg-amber-500/15 border border-amber-500/20';
 }
 
 function deltaColor(pct: number): string {
@@ -176,10 +176,10 @@ function getChannelRec(ch: ChannelEntry): {
     return { label: '', color: 'border-zinc-800', badge: '', dot: '', usingTagFallback: false };
   // Partnerships: fixed label, not ROAS-classified
   if (ch.name === 'Partnerships')
-    return { label: 'Ad Network', color: 'border-zinc-700', badge: 'bg-zinc-800 text-zinc-400', dot: 'bg-zinc-500', usingTagFallback: false };
+    return { label: 'Ad Network', color: 'border-zinc-700', badge: 'bg-teal-500/15 text-teal-400 border border-teal-500/20', dot: 'bg-teal-400', usingTagFallback: false };
   // No spend data yet
   if (ch.spend === 0)
-    return { label: 'No Data', color: 'border-zinc-700', badge: 'bg-zinc-800 text-zinc-500', dot: 'bg-zinc-600', usingTagFallback: false };
+    return { label: 'No Data', color: 'border-zinc-700', badge: 'bg-zinc-500/15 text-zinc-400 border border-zinc-500/20', dot: 'bg-zinc-600', usingTagFallback: false };
 
   // Primary signal: pixel ROAS. Fall back to tag ROAS when pixel data is absent.
   const usingTagFallback = ch.pixelFundedDollars === 0;
@@ -191,10 +191,10 @@ function getChannelRec(ch: ChannelEntry): {
   const cutBelow = isRetargeting ? 100 :  70;
 
   if (effectiveRoas >= scaleAt)
-    return { label: 'Scale',   color: 'border-emerald-800', badge: 'bg-emerald-950 text-emerald-400', dot: 'bg-emerald-400', usingTagFallback };
+    return { label: 'Scale',   color: 'border-emerald-800', badge: 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/20', dot: 'bg-emerald-400', usingTagFallback };
   if (effectiveRoas < cutBelow)
-    return { label: 'Cut',     color: 'border-red-900',     badge: 'bg-red-950 text-red-400',         dot: 'bg-red-500',    usingTagFallback };
-  return   { label: 'Monitor', color: 'border-amber-900/60',badge: 'bg-amber-950 text-amber-400',     dot: 'bg-amber-400',  usingTagFallback };
+    return { label: 'Cut',     color: 'border-red-900',     badge: 'bg-red-500/15 text-red-400 border border-red-500/20',             dot: 'bg-red-500',    usingTagFallback };
+  return   { label: 'Monitor', color: 'border-amber-900/60',badge: 'bg-amber-500/15 text-amber-400 border border-amber-500/20',       dot: 'bg-amber-400',  usingTagFallback };
 }
 
 // Module-level cache so tab switches don't re-fetch (per account)
@@ -308,7 +308,7 @@ function CampaignPerformanceChart({ daily, dateRange, customStart, customEnd, ra
     labels: points.map(p => p.label),
     datasets: [
       { label: 'Actual Spend', data: points.map(p => Math.round(p.spend)), borderColor: '#f59e0b', backgroundColor: '#f59e0b', pointBackgroundColor: '#f59e0b', tension: 0.3, yAxisID: 'ySpend' },
-      { label: 'Actual Funded $', data: points.map(p => Math.round(p.fundedDollars)), borderColor: '#2d8fa5', backgroundColor: '#2d8fa5', pointBackgroundColor: '#2d8fa5', tension: 0.3, yAxisID: 'yFunded' },
+      { label: 'Actual Funded $', data: points.map(p => Math.round(p.fundedDollars)), borderColor: '#818cf8', backgroundColor: '#818cf8', pointBackgroundColor: '#818cf8', tension: 0.3, yAxisID: 'yFunded' },
       { label: 'Target Funded $', data: points.map(p => Math.round(p.snapshotFunded)), borderColor: 'rgba(255,255,255,0.4)', backgroundColor: 'rgba(255,255,255,0.4)', pointBackgroundColor: 'rgba(255,255,255,0.4)', borderDash: [5, 5], tension: 0.3, yAxisID: 'yFunded' },
     ],
   };
@@ -320,7 +320,7 @@ function CampaignPerformanceChart({ daily, dateRange, customStart, customEnd, ra
     },
     scales: {
       x: { ticks: { color: axisColor, font: { size: 10 } }, grid: { color: gridColor }, border: { color: gridColor } },
-      yFunded: { type: 'linear' as const, position: 'left' as const, ticks: { color: '#2d8fa5', font: { size: 10 }, callback: (v: unknown) => `$${Number(v).toLocaleString('en-US', { notation: 'compact' })}` }, grid: { color: gridColor }, border: { color: gridColor } },
+      yFunded: { type: 'linear' as const, position: 'left' as const, ticks: { color: '#818cf8', font: { size: 10 }, callback: (v: unknown) => `$${Number(v).toLocaleString('en-US', { notation: 'compact' })}` }, grid: { color: gridColor }, border: { color: gridColor } },
       ySpend: { type: 'linear' as const, position: 'right' as const, ticks: { color: '#f59e0b', font: { size: 10 }, callback: (v: unknown) => `$${Number(v).toLocaleString('en-US', { notation: 'compact' })}` }, grid: { drawOnChartArea: false }, border: { color: gridColor } },
     },
   };
@@ -373,7 +373,7 @@ function ChannelTrendChart({ channelName, daily, dateRange, customStart, customE
   const chartData = {
     labels: points.map(p => p.label),
     datasets: [
-      { label: 'Funded ROAS %', data: points.map(p => parseFloat(p.roas.toFixed(1))), borderColor: '#2d8fa5', backgroundColor: '#2d8fa5', pointBackgroundColor: '#2d8fa5', tension: 0.3, yAxisID: 'yRoas' },
+      { label: 'Funded ROAS %', data: points.map(p => parseFloat(p.roas.toFixed(1))), borderColor: '#818cf8', backgroundColor: '#818cf8', pointBackgroundColor: '#818cf8', tension: 0.3, yAxisID: 'yRoas' },
       { label: 'Spend $', data: points.map(p => Math.round(p.spend)), borderColor: '#f59e0b', backgroundColor: '#f59e0b', pointBackgroundColor: '#f59e0b', tension: 0.3, yAxisID: 'ySpend' },
     ],
   };
@@ -385,7 +385,7 @@ function ChannelTrendChart({ channelName, daily, dateRange, customStart, customE
     },
     scales: {
       x: { ticks: { color: axisColor, font: { size: 10 } }, grid: { color: gridColor }, border: { color: gridColor } },
-      yRoas: { type: 'linear' as const, position: 'left' as const, ticks: { color: '#2d8fa5', font: { size: 10 }, callback: (v: unknown) => `${v}%` }, grid: { color: gridColor }, border: { color: gridColor } },
+      yRoas: { type: 'linear' as const, position: 'left' as const, ticks: { color: '#818cf8', font: { size: 10 }, callback: (v: unknown) => `${v}%` }, grid: { color: gridColor }, border: { color: gridColor } },
       ySpend: { type: 'linear' as const, position: 'right' as const, ticks: { color: '#f59e0b', font: { size: 10 }, callback: (v: unknown) => `$${Number(v).toLocaleString('en-US', { notation: 'compact' })}` }, grid: { drawOnChartArea: false }, border: { color: gridColor } },
     },
   };
@@ -510,7 +510,7 @@ function ChannelDailyTable({ channelName, daily, dateRange, customStart, customE
   const fmtR = (n: number) => n.toFixed(0) + '%';
   const roasColor = (n: number) => n >= 150 ? '#2ec99a' : n >= 100 ? '#f59e0b' : '#ef4444';
 
-  const thStyle: React.CSSProperties = { fontSize: 10, fontWeight: 500, color: '#8899aa', padding: '6px 8px', textAlign: 'center', cursor: 'pointer', whiteSpace: 'nowrap', userSelect: 'none' };
+  const thStyle: React.CSSProperties = { fontSize: 10, fontWeight: 500, color: '#8899aa', padding: '6px 8px', textAlign: 'center', cursor: 'pointer', whiteSpace: 'nowrap', userSelect: 'none', textTransform: 'uppercase', letterSpacing: '0.07em' };
   const thLeft: React.CSSProperties = { ...thStyle, textAlign: 'left' };
   const tdStyle: React.CSSProperties = { fontSize: 11, color: '#cbd5e1', padding: '8px 8px', textAlign: 'center', whiteSpace: 'nowrap', verticalAlign: 'middle', fontFamily: 'ui-monospace, monospace' };
   const tdLeft: React.CSSProperties = { ...tdStyle, textAlign: 'left', fontFamily: 'inherit' };
@@ -548,7 +548,7 @@ function ChannelDailyTable({ channelName, daily, dateRange, customStart, customE
 
   return (
     <div style={{ background: '#0f1a24', border: '1px solid #1a2d3d', borderRadius: '10px', overflow: 'hidden' }}>
-      <div style={{ padding: '14px 16px 10px', borderBottom: '1px solid #1a2d3d', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+      <div style={{ padding: '14px 16px 10px', borderBottom: '1px solid rgba(255,255,255,0.05)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <h4 className="text-sm font-semibold text-white">Daily Breakdown</h4>
         <div style={{ display: 'flex', gap: 4 }}>
           {(['performance', 'funnel'] as const).map(v => (
@@ -571,7 +571,7 @@ function ChannelDailyTable({ channelName, daily, dateRange, customStart, customE
       <div style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
-            <tr style={{ borderBottom: '1px solid #1a2d3d' }}>
+            <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
               {cols.map((col, i) => (
                 <th
                   key={col.key}
@@ -590,7 +590,7 @@ function ChannelDailyTable({ channelName, daily, dateRange, customStart, customE
               const bg = idx % 2 === 1 ? '#111f2d' : 'transparent';
               if (view === 'funnel') {
                 return (
-                  <tr key={row.date + idx} style={{ borderBottom: '1px solid #1a2d3d', background: bg }}>
+                  <tr key={row.date + idx} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)', background: bg }}>
                     <td style={tdLeft}>{row.date}</td>
                     <td style={tdStyle}>{fmtD(row.spend)}</td>
                     <td style={tdStyle}>{row.traffic > 0 ? fmtN(row.traffic) : '—'}</td>
@@ -606,7 +606,7 @@ function ChannelDailyTable({ channelName, daily, dateRange, customStart, customE
                 );
               }
               return (
-                <tr key={row.date + idx} style={{ borderBottom: '1px solid #1a2d3d', background: bg }}>
+                <tr key={row.date + idx} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)', background: bg }}>
                   <td style={tdLeft}>{row.date}</td>
                   <td style={tdStyle}>{fmtD(row.spend)}</td>
                   <td style={tdStyle}>{row.starts > 0 ? fmtN(row.starts) : '—'}</td>
@@ -630,7 +630,7 @@ function ChannelDailyTable({ channelName, daily, dateRange, customStart, customE
               const tCpFunded = t.funded > 0  ? t.spend / t.funded  : null;
               const tRoas     = t.spend > 0   ? (t.fundedDollars / t.spend) * 100 : null;
               const tPixelRoas = (t.spend > 0 && t.pixelFundedDollars > 0) ? (t.pixelFundedDollars / t.spend) * 100 : null;
-              const totalBg: React.CSSProperties = { background: 'rgba(8,145,178,0.08)', borderTop: '2px solid #1a4a5a' };
+              const totalBg: React.CSSProperties = { background: 'rgba(255,255,255,0.03)', borderTop: '2px solid rgba(255,255,255,0.1)' };
               const tdT: React.CSSProperties = { ...tdStyle, fontWeight: 700, color: '#e2e8f0' };
               const tdTL: React.CSSProperties = { ...tdLeft, fontWeight: 700, color: '#e2e8f0' };
               if (view === 'funnel') {
@@ -729,7 +729,7 @@ function ChannelSubPage({ channel, daily, dateRange, customStart, customEnd, ran
           {channel.name === 'Partnerships' ? 'Ad Network' : channel.name}
           {rec.label && (
             <span className="flex items-center gap-1">
-              <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1 ${rec.badge}`}>
+              <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md flex items-center gap-1 ${rec.badge}`}>
                 <span className={`w-1.5 h-1.5 rounded-full ${rec.dot}`} />
                 {rec.label}
               </span>
@@ -744,7 +744,7 @@ function ChannelSubPage({ channel, daily, dateRange, customStart, customEnd, ran
         {metrics.map(m => (
           <div key={m.label} className="bg-zinc-800 border border-zinc-700 rounded-xl p-4 text-center flex flex-col items-center justify-center">
             <p style={{ fontSize: 11, color: '#8EACC8', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 8 }}>{m.label}</p>
-            <p style={{ fontSize: valFS(m.value), fontWeight: 700, color: m.color ?? 'white', lineHeight: 1.1 }}>{m.value}</p>
+            <p style={{ fontSize: valFS(m.value), fontWeight: 700, color: m.color ?? 'white', lineHeight: 1.1, fontFamily: 'ui-monospace, monospace' }}>{m.value}</p>
           </div>
         ))}
       </div>
@@ -1011,37 +1011,37 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
               {(() => { const v = fmt2(actualSpend); return (
                 <div className={card}>
                   <p style={lbl}>Total Spend</p>
-                  <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1 }}>{v}</p>
+                  <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1, fontFamily: 'ui-monospace, monospace' }}>{v}</p>
                   <p style={tgt}>Target: {fmt2(targetSpend)}</p>
-                  <span className={`inline-block mt-1.5 text-xs font-semibold px-2 py-0.5 rounded-full ${deltaBg(spendPct)}`} style={{ color: deltaColor(spendPct) }}>{deltaLabel(spendPct)}</span>
+                  <span className={`inline-block mt-1.5 text-xs font-semibold px-2 py-0.5 rounded-md ${deltaBg(spendPct)}`} style={{ color: deltaColor(spendPct) }}>{deltaLabel(spendPct)}</span>
                 </div>
               ); })()}
               {/* Total Starts */}
               {(() => { const v = actualStarts > 0 ? actualStarts.toLocaleString('en-US') : '—'; return (
                 <div className={card}>
                   <p style={lbl}>Total Starts</p>
-                  <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1 }}>{v}</p>
+                  <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1, fontFamily: 'ui-monospace, monospace' }}>{v}</p>
                 </div>
               ); })()}
               {/* Cost per Start */}
               {(() => { const v = cpStart > 0 ? fmt2(cpStart) : '—'; return (
                 <div className={card}>
                   <p style={lbl}>Cost per Start</p>
-                  <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1 }}>{v}</p>
+                  <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1, fontFamily: 'ui-monospace, monospace' }}>{v}</p>
                 </div>
               ); })()}
               {/* Total TOFU */}
               {(() => { const v = actualTofu > 0 ? actualTofu.toLocaleString('en-US') : '—'; return (
                 <div className={card}>
                   <p style={lbl}>Total TOFU</p>
-                  <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1 }}>{v}</p>
+                  <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1, fontFamily: 'ui-monospace, monospace' }}>{v}</p>
                 </div>
               ); })()}
               {/* Cost per TOFU */}
               {(() => { const v = cpTofu > 0 ? fmt2(cpTofu) : '—'; return (
                 <div className={card}>
                   <p style={lbl}>Cost per TOFU</p>
-                  <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1 }}>{v}</p>
+                  <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1, fontFamily: 'ui-monospace, monospace' }}>{v}</p>
                 </div>
               ); })()}
             </div>
@@ -1051,39 +1051,39 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
               {(() => { const v = fmt2(actualFunded); return (
                 <div className={card}>
                   <p style={lbl}>Funded $</p>
-                  <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1 }}>{v}</p>
+                  <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1, fontFamily: 'ui-monospace, monospace' }}>{v}</p>
                   <p style={tgt}>Target: {fmt2(targetFunded)}</p>
-                  <span className={`inline-block mt-1.5 text-xs font-semibold px-2 py-0.5 rounded-full ${deltaBg(funded$Pct)}`} style={{ color: deltaColor(funded$Pct) }}>{deltaLabel(funded$Pct)}</span>
+                  <span className={`inline-block mt-1.5 text-xs font-semibold px-2 py-0.5 rounded-md ${deltaBg(funded$Pct)}`} style={{ color: deltaColor(funded$Pct) }}>{deltaLabel(funded$Pct)}</span>
                 </div>
               ); })()}
               {/* Funded $ (Pixel) */}
               {(() => { const v = actualPixelFunded > 0 ? fmt2(actualPixelFunded) : '—'; return (
                 <div className={card}>
                   <p style={lbl}>Funded $ (Pixel)</p>
-                  <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1 }}>{v}</p>
+                  <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1, fontFamily: 'ui-monospace, monospace' }}>{v}</p>
                 </div>
               ); })()}
               {/* Cost per Funded */}
               {(() => { const v = actualFundedCount > 0 ? fmt2(actualSpend / actualFundedCount) : '—'; return (
                 <div className={card}>
                   <p style={lbl}>Cost per Funded</p>
-                  <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1 }}>{v}</p>
+                  <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1, fontFamily: 'ui-monospace, monospace' }}>{v}</p>
                 </div>
               ); })()}
               {/* Funded ROAS */}
               {(() => { const v = fmtPct(actualRoas); return (
                 <div className={card}>
                   <p style={lbl}>Funded ROAS</p>
-                  <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1 }}>{v}</p>
+                  <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1, fontFamily: 'ui-monospace, monospace' }}>{v}</p>
                   <p style={tgt}>Target: {fmtPct(targetRoas)}</p>
-                  <span className={`inline-block mt-1.5 text-xs font-semibold px-2 py-0.5 rounded-full ${deltaBg(roasPct)}`} style={{ color: deltaColor(roasPct) }}>{deltaLabel(roasPct)}</span>
+                  <span className={`inline-block mt-1.5 text-xs font-semibold px-2 py-0.5 rounded-md ${deltaBg(roasPct)}`} style={{ color: deltaColor(roasPct) }}>{deltaLabel(roasPct)}</span>
                 </div>
               ); })()}
               {/* Funded ROAS (Pixel) */}
               {(() => { const v = actualPixelRoas > 0 ? fmtPct(actualPixelRoas) : '—'; return (
                 <div className={card}>
                   <p style={lbl}>Funded ROAS (Pixel)</p>
-                  <p style={{ fontSize: valFS(v), fontWeight: 700, color: actualPixelRoas > 0 ? roasColor(actualPixelRoas) : '#e2e8f0', lineHeight: 1.1 }}>{v}</p>
+                  <p style={{ fontSize: valFS(v), fontWeight: 700, color: actualPixelRoas > 0 ? roasColor(actualPixelRoas) : '#e2e8f0', lineHeight: 1.1, fontFamily: 'ui-monospace, monospace' }}>{v}</p>
                 </div>
               ); })()}
             </div>
@@ -1213,9 +1213,9 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
 
             const fmtD = (n: number) => '$' + Math.round(n).toLocaleString('en-US');
 
-            const thS: React.CSSProperties = { fontSize: 10, color: '#8899aa', fontWeight: 500, padding: '6px 8px', textAlign: 'left', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' };
+            const thS: React.CSSProperties = { fontSize: 10, color: '#8899aa', fontWeight: 500, padding: '6px 8px', textAlign: 'left', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap', textTransform: 'uppercase', letterSpacing: '0.07em' };
             const thC: React.CSSProperties = { ...thS, textAlign: 'center' };
-            const tdS: React.CSSProperties = { fontSize: 11, color: '#cbd5e1', padding: '8px 8px', borderBottom: '1px solid #1a2d3d' };
+            const tdS: React.CSSProperties = { fontSize: 11, color: '#cbd5e1', padding: '8px 8px', borderBottom: '1px solid rgba(255,255,255,0.05)' };
             const tdC: React.CSSProperties = { ...tdS, textAlign: 'center', fontFamily: 'ui-monospace, monospace' };
 
             const renderRow = (ch: ChannelEntry, i: number, isAttribution: boolean) => {
@@ -1228,7 +1228,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
               const statusCell = (
                 <td style={{ ...tdC }}>
                   {rec.label ? (
-                    <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full inline-flex items-center gap-1 ${rec.badge}`}>
+                    <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md inline-flex items-center gap-1 ${rec.badge}`}>
                       <span className={`w-1.5 h-1.5 rounded-full ${rec.dot}`} />
                       {rec.label}
                       {rec.usingTagFallback && (
@@ -1301,7 +1301,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                       : Array.from({ length: perfCols - 2 }).map((_, i) => <col key={i} style={{ width: `${78 / (perfCols - 2)}%` }} />)
                     }
                   </colgroup>
-                  <thead style={{ borderBottom: '1px solid #1a2d3d', background: 'rgba(0,0,0,0.2)' }}>
+                  <thead style={{ borderBottom: '1px solid rgba(255,255,255,0.05)', background: 'rgba(0,0,0,0.2)' }}>
                     <tr>
                       <th style={thS} onClick={() => handleChSort('name')}>Channel{arrow('name')}</th>
                       {chView !== 'funnel' && <th style={{ ...thC, cursor: 'default' }}>Status</th>}
@@ -1338,7 +1338,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                     {optimizableRows.map((ch, i) => renderRow(ch, i, false))}
                     {showDivider && (
                       <tr>
-                        <td colSpan={colSpan} style={{ padding: '5px 16px', background: '#0a131c', borderTop: '1px solid #1a2d3d', borderBottom: '1px solid #1a2d3d' }}>
+                        <td colSpan={colSpan} style={{ padding: '5px 16px', background: '#0a131c', borderTop: '1px solid #1a2d3d', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                           <span style={{ fontSize: 10, color: '#3d5a6a', fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase' }}>Attribution only</span>
                         </td>
                       </tr>

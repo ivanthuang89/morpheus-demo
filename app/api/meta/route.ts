@@ -117,12 +117,12 @@ function computePriorRange(incoming: URLSearchParams): { since: string; until: s
       datePreset === 'last_30d' ? 30 : null;
     if (!days) return null;
 
-    // current period: [today - (days-1), today]
-    // prior period:   [today - (days*2-1), today - days]
+    // current period: [today - days, today - 1] (N full days, excluding today)
+    // prior period:   [today - days*2, today - days - 1]
     const priorUntil = new Date(today);
-    priorUntil.setDate(today.getDate() - days);
+    priorUntil.setDate(today.getDate() - days - 1);
     const priorSince = new Date(today);
-    priorSince.setDate(today.getDate() - days * 2 + 1);
+    priorSince.setDate(today.getDate() - days * 2);
 
     return { since: formatDate(priorSince), until: formatDate(priorUntil) };
   }
@@ -173,7 +173,19 @@ export async function GET(req: NextRequest) {
       limit: '500',
     });
 
-    if (incoming.get('date_preset')) params.set('date_preset', incoming.get('date_preset')!);
+    const incomingPreset = incoming.get('date_preset');
+    if (incomingPreset && ['last_7d', 'last_14d', 'last_30d'].includes(incomingPreset)) {
+      const days = incomingPreset === 'last_7d' ? 7 : incomingPreset === 'last_14d' ? 14 : 30;
+      const t = new Date();
+      t.setHours(0, 0, 0, 0);
+      const until = new Date(t);
+      until.setDate(t.getDate() - 1);
+      const since = new Date(t);
+      since.setDate(t.getDate() - days);
+      params.set('time_range', JSON.stringify({ since: formatDate(since), until: formatDate(until) }));
+    } else if (incomingPreset) {
+      params.set('date_preset', incomingPreset);
+    }
     if (incoming.get('since') && incoming.get('until')) {
       params.set('time_range', JSON.stringify({
         since: incoming.get('since'),

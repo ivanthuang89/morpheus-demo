@@ -25,7 +25,7 @@ const SEARCHES: { label: string; filter: string }[] = [
 
 export async function GET() {
   try {
-    const results = await Promise.all(
+const results = await Promise.all(
       SEARCHES.map(async ({ label, filter }) => {
         const rows = await queryLookerExplore(
           'marketing_performance',

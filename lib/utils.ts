@@ -165,10 +165,10 @@ export function cpaColor(cpa: number, funnel: 'PRO' | 'RTG' | 'Unknown', t: Thre
 
 export function outcomeColor(outcome: OutcomeType): string {
   switch (outcome) {
-    case 'PRO Winner': return 'bg-green-900 text-green-300 border border-green-700';
-    case 'RTG Winner': return 'bg-emerald-900 text-emerald-300 border border-emerald-700';
-    case 'Loser - High CPA': return 'bg-red-900 text-red-300 border border-red-700';
-    case 'Testing - Low Spend': return 'bg-blue-900 text-blue-300 border border-blue-700';
-    default: return 'bg-zinc-800 text-zinc-300 border border-zinc-600';
+    case 'PRO Winner': return 'bg-green-500/15 text-green-400 border border-green-500/20';
+    case 'RTG Winner': return 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/20';
+    case 'Loser - High CPA': return 'bg-red-500/15 text-red-400 border border-red-500/20';
+    case 'Testing - Low Spend': return 'bg-blue-500/15 text-blue-400 border border-blue-500/20';
+    default: return 'bg-zinc-500/15 text-zinc-400 border border-zinc-500/20';
   }
 }

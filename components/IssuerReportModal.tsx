@@ -104,8 +104,10 @@ function filterRows(rows: SheetRow[], range: string, start: string, end: string)
     return rows.filter(r => { const d = parseD(r.date); return d && d >= first && d <= today; });
   }
   const days = range === 'last_7d' ? 7 : range === 'last_14d' ? 14 : 30;
+  const yesterday = new Date(today); yesterday.setDate(today.getDate() - 1); yesterday.setHours(23, 59, 59, 999);
   const cutoff = new Date(today); cutoff.setDate(today.getDate() - days);
-  return rows.filter(r => { const d = parseD(r.date); return d && d >= cutoff && d <= today; });
+  console.log(`[report] filterRows preset=${range} cutoff=${cutoff.toISOString().slice(0,10)} end=${yesterday.toISOString().slice(0,10)}`);
+  return rows.filter(r => { const d = parseD(r.date); return d && d >= cutoff && d <= yesterday; });
 }
 
 function parseRowDate(s: string): Date | null {
@@ -124,8 +126,11 @@ function resolveRange(range: string, cs: string, ce: string): { start: string; e
   if (range === 'mtd') return { start: iso(new Date(today.getFullYear(), today.getMonth(), 1)), end: iso(today) };
   if (range === 'ytd') return { start: iso(new Date(today.getFullYear(), 0, 1)), end: iso(today) };
   const days = range === 'last_7d' ? 7 : range === 'last_14d' ? 14 : 30;
+  const yesterday = new Date(today); yesterday.setDate(today.getDate() - 1);
   const cutoff = new Date(today); cutoff.setDate(today.getDate() - days);
-  return { start: iso(cutoff), end: iso(today) };
+  const result = { start: iso(cutoff), end: iso(yesterday) };
+  console.log(`[report] resolveRange preset=${range} → since=${result.start} until=${result.end}`);
+  return result;
 }
 
 function filterPartnershipsByRange(rows: PartnershipRow[], range: string, cs: string, ce: string): PartnershipRow[] {

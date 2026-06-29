@@ -202,10 +202,10 @@ function WinnerCard({ row }: { row: AdSetRow }) {
           <p className="text-white text-xs font-semibold leading-snug line-clamp-2" title={primaryLabel}>{primaryLabel}</p>
           {secondaryLabel && <p className="text-zinc-500 text-xs truncate mt-0.5" title={secondaryLabel}>{secondaryLabel}</p>}
         </div>
-        <span className="text-base font-bold text-green-400 leading-none shrink-0">{formatROAS(row.roas)}</span>
+        <span className="text-base font-bold text-emerald-400 leading-none shrink-0">{formatROAS(row.roas)}</span>
       </div>
       <div className="flex items-center gap-1.5 flex-wrap mt-1">
-        <span className={`text-xs font-medium px-1.5 py-0.5 rounded-full ${outcomeColor(row.outcome)}`}>{row.outcome}</span>
+        <span className={`text-xs font-medium ${outcomeColor(row.outcome)}`}>● {row.outcome}</span>
         <span className="text-xs text-zinc-500">
           {row.purchases > 0 ? `${row.purchases} purchases · ` : ''}{formatCurrency(row.spend)} spent{row.revenue > 0 ? ` · ${formatCurrency(row.revenue)} revenue` : ''}
         </span>
@@ -227,7 +227,7 @@ function LoserCard({ row }: { row: AdSetRow }) {
         <span className="text-base font-bold text-red-400 leading-none shrink-0">{formatROAS(row.roas)}</span>
       </div>
       <div className="flex items-center gap-1.5 flex-wrap mt-1">
-        <span className={`text-xs font-medium px-1.5 py-0.5 rounded-full ${outcomeColor(row.outcome)}`}>{row.outcome}</span>
+        <span className={`text-xs font-medium ${outcomeColor(row.outcome)}`}>● {row.outcome}</span>
         <span className="text-xs text-zinc-500">
           {formatCurrency(row.spend)} spent{row.revenue > 0 ? ` · ${formatCurrency(row.revenue)} revenue` : ''}{row.cpa > 0 ? ` · ${formatCurrency(row.cpa)} CPA` : ''}
         </span>

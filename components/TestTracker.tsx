@@ -585,8 +585,8 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
     <>
       {/* Toast */}
       <div className={`fixed top-6 left-1/2 -translate-x-1/2 z-[9999] transition-all duration-300 ${toastVisible ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-2 pointer-events-none'}`}>
-        <div className="flex items-center gap-2 bg-zinc-800 border border-green-600 text-green-300 text-sm font-medium px-4 py-2.5 rounded-xl shadow-xl">
-          <svg className="w-4 h-4 text-green-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <div className="flex items-center gap-2 bg-zinc-800 border border-green-600 text-emerald-400 text-sm font-medium px-4 py-2.5 rounded-xl shadow-xl">
+          <svg className="w-4 h-4 text-emerald-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
           </svg>
           {toastMsg}
@@ -639,7 +639,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                 onClick={() => exportData('xlsx')}
                 className="w-full text-left px-4 py-2.5 text-sm text-zinc-200 hover:bg-zinc-700 flex items-center gap-2 transition-colors border-t border-zinc-700"
               >
-                <svg className="w-4 h-4 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg className="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h18M3 14h18m-9-4v8m-7 0h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
                 </svg>
                 Export as Excel (.xlsx)
@@ -853,7 +853,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                     return (
                       <React.Fragment key={g.conceptName}>
                         <tr
-                          className="hover:bg-zinc-800/40 transition-colors cursor-pointer"
+                          className="even:bg-white/[0.02] hover:bg-white/[0.04] transition-colors cursor-pointer"
                           onClick={() => setExpandedConcepts(prev => {
                             const next = new Set(prev);
                             if (next.has(g.conceptName)) next.delete(g.conceptName);
@@ -870,13 +870,13 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                           <td className="px-3 py-2 text-center text-zinc-400 text-xs">{g.adSetCount}</td>
                           <td className="px-3 py-2 text-right font-mono text-zinc-200 text-xs">{formatCurrency(g.spend)}</td>
                           <td className="px-3 py-2 text-right font-mono text-zinc-200 text-xs">{formatCurrency(g.revenue)}</td>
-                          <td className={`px-3 py-2 text-right font-mono font-semibold text-xs ${g.roas >= 1.5 ? 'text-green-400' : g.roas >= 1.0 ? 'text-yellow-400' : g.roas > 0 ? 'text-orange-400' : 'text-zinc-500'}`}>{formatROAS(g.roas)}</td>
+                          <td className={`px-3 py-2 text-right font-mono font-semibold text-xs ${g.roas >= 1.5 ? 'text-emerald-400' : g.roas > 0 ? 'text-amber-400' : 'text-zinc-500'}`}>{formatROAS(g.roas)}</td>
                           <td className="px-3 py-2 text-right text-zinc-300 text-xs">{g.purchases > 0 ? g.purchases : '—'}</td>
                           <td className="px-3 py-2 text-right font-mono text-zinc-200 text-xs">{g.cpa > 0 ? formatCurrency(g.cpa) : '—'}</td>
                           <td className="px-3 py-2 text-right text-zinc-300 text-xs">{formatPercent(g.ctr)}</td>
                         </tr>
                         {isExpanded && g.rows.map(row => (
-                          <tr key={row.id} className="bg-zinc-800/20 hover:bg-zinc-800/30 transition-colors">
+                          <tr key={row.id} className="bg-zinc-800/20 hover:bg-white/[0.04] transition-colors">
                             <td className="px-3 py-2 pl-9 overflow-hidden">
                               <div className="text-zinc-300 text-xs truncate">{parseAdSetName(row.adSetName)}</div>
                               <div className="text-zinc-600 text-[11px] truncate mt-0.5">{row.campaignName}</div>
@@ -946,7 +946,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                 </thead>
                 <tbody className="divide-y divide-white/5">
                   {filteredAdRows.map((row, i) => (
-                    <tr key={i} className="hover:bg-zinc-800/40 transition-colors">
+                    <tr key={i} className="even:bg-white/[0.02] hover:bg-white/[0.04] transition-colors">
                       <td className="px-3 py-2 overflow-hidden">
                         <div className="text-white font-medium text-xs leading-tight truncate" title={row.adName ?? ''}>{parseAdName(row.adName ?? '')}</div>
                         <div className="text-zinc-500 text-[11px] leading-tight truncate mt-0.5">
@@ -963,7 +963,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                       <td className="px-3 py-2 text-center text-zinc-300">{row.impressions.toLocaleString()}</td>
                       <td className="px-3 py-2 text-center text-zinc-300">{row.clicks.toLocaleString()}</td>
                       <td className="px-3 py-2 text-center font-mono text-zinc-200">{formatCurrency(row.revenue)}</td>
-                      <td className={`px-3 py-2 text-center font-mono font-semibold ${row.roas >= 1.5 ? 'text-green-400' : row.roas > 0 ? 'text-yellow-400' : 'text-zinc-500'}`}>{formatROAS(row.roas)}</td>
+                      <td className={`px-3 py-2 text-center font-mono font-semibold ${row.roas >= 1.5 ? 'text-emerald-400' : row.roas > 0 ? 'text-amber-400' : 'text-zinc-500'}`}>{formatROAS(row.roas)}</td>
                       <td className="px-3 py-2 text-center text-zinc-300">{formatPercent(row.ctr)}</td>
                     </tr>
                   ))}
@@ -1001,7 +1001,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
               </thead>
               <tbody className="divide-y divide-white/5">
                 {filteredRows.map(row => (
-                  <tr key={row.id} className="hover:bg-zinc-800/40 transition-colors">
+                  <tr key={row.id} className="even:bg-white/[0.02] hover:bg-white/[0.04] transition-colors">
                     <td className="px-3 py-2 overflow-hidden">
                       <div className="text-white font-medium text-xs leading-tight truncate" title={row.adSetName}>{parseAdSetName(row.adSetName)}</div>
                       <div className="text-zinc-500 text-[11px] leading-tight truncate mt-0.5">{parseConceptName(row.adSetName)}{row.format !== 'Unknown' ? ` · ${row.format}` : ''}</div>
@@ -1012,7 +1012,7 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                       </span>
                     </td>
                     <td className="px-3 py-2 text-center">
-                      <span className={`text-xs font-semibold px-2 py-0.5 rounded-md ${row.format === 'Video' ? 'bg-orange-500/15 text-orange-400 border border-orange-500/20' : row.format === 'Static' ? 'bg-violet-500/15 text-violet-400 border border-violet-500/20' : row.format === 'Mixed' ? 'bg-amber-500/15 text-amber-400 border border-amber-500/20' : 'bg-zinc-500/15 text-zinc-400 border border-zinc-500/20'}`}>
+                      <span className={`text-xs font-semibold px-2 py-0.5 rounded-md ${row.format === 'Video' ? 'bg-amber-500/15 text-amber-400 border border-amber-500/20' : row.format === 'Static' ? 'bg-violet-500/15 text-violet-400 border border-violet-500/20' : row.format === 'Mixed' ? 'bg-amber-500/15 text-amber-400 border border-amber-500/20' : 'bg-zinc-500/15 text-zinc-400 border border-zinc-500/20'}`}>
                         {row.format}
                       </span>
                     </td>
@@ -1024,8 +1024,8 @@ export default function TestTracker({ data, thresholds, onThresholdsChange, onDa
                     <td className={`px-3 py-2 text-center font-mono ${cpaColor(row.cpa, row.funnel, thresholds)}`}>{row.cpa > 0 ? formatCurrency(row.cpa) : '—'}</td>
                     <td className="px-3 py-2 text-center text-zinc-300">{formatPercent(row.ctr)}</td>
                     <td className="px-3 py-2 overflow-hidden">
-                      <span className={`text-xs font-medium px-2 py-1 rounded-md whitespace-nowrap ${outcomeColor(row.outcome)}`}>
-                        {row.outcome}
+                      <span className={`text-xs font-medium whitespace-nowrap ${outcomeColor(row.outcome)}`}>
+                        ● {row.outcome}
                       </span>
                       {row.nextStep && <div className="text-zinc-500 text-[11px] leading-tight truncate mt-1" title={row.nextStep}>{row.nextStep}</div>}
                     </td>
@@ -1050,7 +1050,7 @@ function ConceptWinnerCard({ g }: { g: ConceptGroup }) {
           <p className="text-white text-xs font-semibold leading-snug line-clamp-2">{g.conceptName}</p>
           <p className="text-zinc-500 text-[11px] truncate mt-0.5">{g.adSetCount} ad set{g.adSetCount !== 1 ? 's' : ''}</p>
         </div>
-        <span className="text-base font-bold text-green-400 leading-none shrink-0">{formatROAS(g.roas)}</span>
+        <span className="text-base font-bold text-emerald-400 leading-none shrink-0">{formatROAS(g.roas)}</span>
       </div>
       <div className="flex items-center gap-1.5 flex-wrap mt-1">
         <span className="text-xs text-zinc-500">
@@ -1100,13 +1100,13 @@ function WinnersLosersPanel({ rows }: { rows: AdSetRow[] }) {
     return (
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wide mb-3 flex items-center gap-2">
+          <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-3 flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-green-400 inline-block" />Top Concepts
           </h3>
           <div className="space-y-2">{winners.map(g => <ConceptWinnerCard key={g.conceptName} g={g} />)}</div>
         </div>
         <div>
-          <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wide mb-3 flex items-center gap-2">
+          <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-3 flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-red-400 inline-block" />Underperforming Concepts
           </h3>
           <div className="space-y-2">{losers.map(g => <ConceptLoserCard key={g.conceptName} g={g} />)}</div>
@@ -1121,7 +1121,7 @@ function WinnersLosersPanel({ rows }: { rows: AdSetRow[] }) {
   const title = soloWinners ? 'Top Concepts' : 'Underperforming Concepts';
   return (
     <div>
-      <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wide mb-3 flex items-center gap-2">
+      <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-3 flex items-center gap-2">
         <span className={`w-2 h-2 rounded-full ${dot} inline-block`} />{title}
       </h3>
       <div className="grid grid-cols-2 gap-2">

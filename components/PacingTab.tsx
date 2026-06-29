@@ -43,16 +43,10 @@ function fmtPct(n: number): string {
   return n.toFixed(0) + '%';
 }
 
-function deltaBg(pct: number): string {
-  if (pct >= 5) return 'bg-emerald-500/15 border border-emerald-500/20';
-  if (pct <= -5) return 'bg-red-500/15 border border-red-500/20';
-  return 'bg-amber-500/15 border border-amber-500/20';
-}
-
-function deltaColor(pct: number): string {
-  if (pct >= 5) return '#22C55E';
-  if (pct <= -5) return '#EF4444';
-  return '#F59E0B';
+function deltaTextClass(pct: number): string {
+  if (pct >= 5) return 'text-emerald-400';
+  if (pct <= -5) return 'text-red-400';
+  return 'text-amber-400';
 }
 
 function deltaLabel(pct: number): string {
@@ -169,17 +163,17 @@ function getFunnelType(name: string): 'retargeting' | 'prospecting' {
 }
 
 function getChannelRec(ch: ChannelEntry): {
-  label: string; color: string; badge: string; dot: string; usingTagFallback: boolean;
+  label: string; textClass: string; pillClass: string; usingTagFallback: boolean;
 } {
   // Non-optimizable: no badge ever
   if (isNonOptimizable(ch.name))
-    return { label: '', color: 'border-zinc-800', badge: '', dot: '', usingTagFallback: false };
-  // Partnerships: fixed label, not ROAS-classified
+    return { label: '', textClass: '', pillClass: '', usingTagFallback: false };
+  // Partnerships: keep teal pill (Ad Network category tag)
   if (ch.name === 'Partnerships')
-    return { label: 'Ad Network', color: 'border-zinc-700', badge: 'bg-teal-500/15 text-teal-400 border border-teal-500/20', dot: 'bg-teal-400', usingTagFallback: false };
+    return { label: 'Ad Network', textClass: '', pillClass: 'bg-teal-500/15 text-teal-400 border border-teal-500/20', usingTagFallback: false };
   // No spend data yet
   if (ch.spend === 0)
-    return { label: 'No Data', color: 'border-zinc-700', badge: 'bg-zinc-500/15 text-zinc-400 border border-zinc-500/20', dot: 'bg-zinc-600', usingTagFallback: false };
+    return { label: 'No Data', textClass: 'text-zinc-500', pillClass: '', usingTagFallback: false };
 
   // Primary signal: pixel ROAS. Fall back to tag ROAS when pixel data is absent.
   const usingTagFallback = ch.pixelFundedDollars === 0;
@@ -191,10 +185,10 @@ function getChannelRec(ch: ChannelEntry): {
   const cutBelow = isRetargeting ? 100 :  70;
 
   if (effectiveRoas >= scaleAt)
-    return { label: 'Scale',   color: 'border-emerald-800', badge: 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/20', dot: 'bg-emerald-400', usingTagFallback };
+    return { label: 'Scale',   textClass: 'text-emerald-400', pillClass: '', usingTagFallback };
   if (effectiveRoas < cutBelow)
-    return { label: 'Cut',     color: 'border-red-900',     badge: 'bg-red-500/15 text-red-400 border border-red-500/20',             dot: 'bg-red-500',    usingTagFallback };
-  return   { label: 'Monitor', color: 'border-amber-900/60',badge: 'bg-amber-500/15 text-amber-400 border border-amber-500/20',       dot: 'bg-amber-400',  usingTagFallback };
+    return { label: 'Cut',     textClass: 'text-red-400',     pillClass: '', usingTagFallback };
+  return   { label: 'Monitor', textClass: 'text-amber-400',   pillClass: '', usingTagFallback };
 }
 
 // Module-level cache so tab switches don't re-fetch (per account)
@@ -239,14 +233,14 @@ function getChannelMetrics(ch: ChannelEntry): KpiMetric[] {
     { label: 'Cost per Start', value: ch.cpStart > 0 ? fmt2(ch.cpStart) : '—' },
     { label: 'TOFU', value: ch.tofu > 0 ? fmtInt(ch.tofu) : '—' },
     { label: 'Cost per TOFU', value: ch.cpTofu > 0 ? fmt2(ch.cpTofu) : '—' },
-    { label: 'Funded ROAS', value: fmtPct(ch.roas), color: ch.roas >= 150 ? '#22C55E' : ch.roas < 50 ? '#EF4444' : '#F59E0B' },
+    { label: 'Funded ROAS', value: fmtPct(ch.roas), color: ch.roas >= 150 ? '#34d399' : ch.roas < 50 ? '#f87171' : '#fbbf24' },
     { label: 'Funded $', value: fmt2(ch.fundedDollars) },
     { label: 'Cost per Funded', value: ch.cpFunded > 0 ? fmt2(ch.cpFunded) : '—' },
   ];
   if (ch.pixelFundedDollars > 0) {
     metrics.push(
       { label: 'Funded $ (Pixel)', value: fmt2(ch.pixelFundedDollars) },
-      { label: 'ROAS (Pixel)', value: fmtPct(ch.pixelRoas), color: ch.pixelRoas > 200 ? '#22C55E' : ch.pixelRoas < 50 ? '#EF4444' : '#F59E0B' },
+      { label: 'ROAS (Pixel)', value: fmtPct(ch.pixelRoas), color: ch.pixelRoas > 200 ? '#34d399' : ch.pixelRoas < 50 ? '#f87171' : '#fbbf24' },
     );
   }
   return metrics;
@@ -302,7 +296,7 @@ function CampaignPerformanceChart({ daily, dateRange, customStart, customEnd, ra
 
   if (!mounted || points.length < 2) return null;
 
-  const axisColor = '#8899aa';
+  const axisColor = '#a1a1aa';
   const gridColor = '#ffffff15';
   const chartData = {
     labels: points.map(p => p.label),
@@ -368,7 +362,7 @@ function ChannelTrendChart({ channelName, daily, dateRange, customStart, customE
 
   if (!mounted || points.length < 2) return null;
 
-  const axisColor = '#8899aa';
+  const axisColor = '#a1a1aa';
   const gridColor = '#ffffff15';
   const chartData = {
     labels: points.map(p => p.label),
@@ -508,11 +502,11 @@ function ChannelDailyTable({ channelName, daily, dateRange, customStart, customE
   const fmtD = (n: number) => '$' + Math.round(n).toLocaleString('en-US');
   const fmtN = (n: number) => Math.round(n).toLocaleString('en-US');
   const fmtR = (n: number) => n.toFixed(0) + '%';
-  const roasColor = (n: number) => n >= 150 ? '#2ec99a' : n >= 100 ? '#f59e0b' : '#ef4444';
+  const roasColor = (n: number) => n >= 150 ? '#34d399' : n >= 100 ? '#fbbf24' : '#f87171';
 
-  const thStyle: React.CSSProperties = { fontSize: 10, fontWeight: 500, color: '#8899aa', padding: '6px 8px', textAlign: 'center', cursor: 'pointer', whiteSpace: 'nowrap', userSelect: 'none', textTransform: 'uppercase', letterSpacing: '0.07em' };
+  const thStyle: React.CSSProperties = { fontSize: 10, fontWeight: 500, color: '#a1a1aa', padding: '6px 8px', textAlign: 'center', cursor: 'pointer', whiteSpace: 'nowrap', userSelect: 'none', textTransform: 'uppercase', letterSpacing: '0.07em' };
   const thLeft: React.CSSProperties = { ...thStyle, textAlign: 'left' };
-  const tdStyle: React.CSSProperties = { fontSize: 11, color: '#cbd5e1', padding: '8px 8px', textAlign: 'center', whiteSpace: 'nowrap', verticalAlign: 'middle', fontFamily: 'ui-monospace, monospace' };
+  const tdStyle: React.CSSProperties = { fontSize: 11, color: '#e4e4e7', padding: '8px 8px', textAlign: 'center', whiteSpace: 'nowrap', verticalAlign: 'middle', fontFamily: 'ui-monospace, monospace' };
   const tdLeft: React.CSSProperties = { ...tdStyle, textAlign: 'left', fontFamily: 'inherit' };
 
   const perfCols: { key: SortCol; label: string }[] = [
@@ -578,7 +572,7 @@ function ChannelDailyTable({ channelName, daily, dateRange, customStart, customE
                   style={i === 0 ? thLeft : thStyle}
                   onClick={() => handleSort(col.key)}
                   onMouseEnter={e => (e.currentTarget.style.color = '#b0c4d8')}
-                  onMouseLeave={e => (e.currentTarget.style.color = '#8899aa')}
+                  onMouseLeave={e => (e.currentTarget.style.color = '#a1a1aa')}
                 >
                   {col.label}{arrow(col.key)}
                 </th>
@@ -587,7 +581,7 @@ function ChannelDailyTable({ channelName, daily, dateRange, customStart, customE
           </thead>
           <tbody>
             {sorted.map((row, idx) => {
-              const bg = idx % 2 === 1 ? '#111f2d' : 'transparent';
+              const bg = idx % 2 === 1 ? 'rgba(255,255,255,0.02)' : 'transparent';
               if (view === 'funnel') {
                 return (
                   <tr key={row.date + idx} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)', background: bg }}>
@@ -617,8 +611,8 @@ function ChannelDailyTable({ channelName, daily, dateRange, customStart, customE
                   <td style={tdStyle}>{fmtD(row.fundedDollars)}</td>
                   {hasPixel && <td style={tdStyle}>{row.pixelFundedDollars > 0 ? fmtD(row.pixelFundedDollars) : '—'}</td>}
                   <td style={tdStyle}>{row.cpFunded > 0 ? fmtD(row.cpFunded) : '—'}</td>
-                  <td style={{ ...tdStyle, fontWeight: 600, color: row.spend > 0 ? roasColor(row.roas) : '#8899aa' }}>{row.spend > 0 ? fmtR(row.roas) : '—'}</td>
-                  {hasPixel && <td style={{ ...tdStyle, fontWeight: 600, color: row.pixelRoas > 0 ? roasColor(row.pixelRoas) : '#8899aa' }}>{row.pixelRoas > 0 ? fmtR(row.pixelRoas) : '—'}</td>}
+                  <td style={{ ...tdStyle, fontWeight: 600, color: row.spend > 0 ? roasColor(row.roas) : '#a1a1aa' }}>{row.spend > 0 ? fmtR(row.roas) : '—'}</td>
+                  {hasPixel && <td style={{ ...tdStyle, fontWeight: 600, color: row.pixelRoas > 0 ? roasColor(row.pixelRoas) : '#a1a1aa' }}>{row.pixelRoas > 0 ? fmtR(row.pixelRoas) : '—'}</td>}
                 </tr>
               );
             })}
@@ -631,8 +625,8 @@ function ChannelDailyTable({ channelName, daily, dateRange, customStart, customE
               const tRoas     = t.spend > 0   ? (t.fundedDollars / t.spend) * 100 : null;
               const tPixelRoas = (t.spend > 0 && t.pixelFundedDollars > 0) ? (t.pixelFundedDollars / t.spend) * 100 : null;
               const totalBg: React.CSSProperties = { background: 'rgba(255,255,255,0.03)', borderTop: '2px solid rgba(255,255,255,0.1)' };
-              const tdT: React.CSSProperties = { ...tdStyle, fontWeight: 700, color: '#e2e8f0' };
-              const tdTL: React.CSSProperties = { ...tdLeft, fontWeight: 700, color: '#e2e8f0' };
+              const tdT: React.CSSProperties = { ...tdStyle, fontWeight: 700, color: '#f4f4f5' };
+              const tdTL: React.CSSProperties = { ...tdLeft, fontWeight: 700, color: '#f4f4f5' };
               if (view === 'funnel') {
                 return (
                   <tr style={totalBg}>
@@ -662,8 +656,8 @@ function ChannelDailyTable({ channelName, daily, dateRange, customStart, customE
                   <td style={tdT}>{fmtD(t.fundedDollars)}</td>
                   {hasPixel && <td style={tdT}>{t.pixelFundedDollars > 0 ? fmtD(t.pixelFundedDollars) : '—'}</td>}
                   <td style={tdT}>{tCpFunded !== null ? fmtD(tCpFunded) : '—'}</td>
-                  <td style={{ ...tdT, color: tRoas !== null ? roasColor(tRoas) : '#8899aa' }}>{tRoas !== null ? fmtR(tRoas) : '—'}</td>
-                  {hasPixel && <td style={{ ...tdT, color: tPixelRoas !== null ? roasColor(tPixelRoas) : '#8899aa' }}>{tPixelRoas !== null ? fmtR(tPixelRoas) : '—'}</td>}
+                  <td style={{ ...tdT, color: tRoas !== null ? roasColor(tRoas) : '#a1a1aa' }}>{tRoas !== null ? fmtR(tRoas) : '—'}</td>
+                  {hasPixel && <td style={{ ...tdT, color: tPixelRoas !== null ? roasColor(tPixelRoas) : '#a1a1aa' }}>{tPixelRoas !== null ? fmtR(tPixelRoas) : '—'}</td>}
                 </tr>
               );
             })()}
@@ -729,10 +723,15 @@ function ChannelSubPage({ channel, daily, dateRange, customStart, customEnd, ran
           {channel.name === 'Partnerships' ? 'Ad Network' : channel.name}
           {rec.label && (
             <span className="flex items-center gap-1">
-              <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md flex items-center gap-1 ${rec.badge}`}>
-                <span className={`w-1.5 h-1.5 rounded-full ${rec.dot}`} />
-                {rec.label}
-              </span>
+              {rec.pillClass ? (
+                <span className={`text-xs font-semibold px-2 py-0.5 rounded-md ${rec.pillClass}`}>
+                  {rec.label}
+                </span>
+              ) : (
+                <span className={`font-semibold ${rec.textClass}`}>
+                  {'● '}{rec.label}
+                </span>
+              )}
               {rec.usingTagFallback && (
                 <span style={{ fontSize: 9, color: '#4a5568', fontFamily: 'ui-monospace, monospace', letterSpacing: '0.04em' }} title="Using tag ROAS (no pixel data)">T</span>
               )}
@@ -743,7 +742,7 @@ function ChannelSubPage({ channel, daily, dateRange, customStart, customEnd, ran
       <div className={`grid gap-2 ${colClass}`}>
         {metrics.map(m => (
           <div key={m.label} className="bg-zinc-800 border border-zinc-700 rounded-xl p-4 text-center flex flex-col items-center justify-center">
-            <p style={{ fontSize: 11, color: '#8EACC8', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 8 }}>{m.label}</p>
+            <p style={{ fontSize: 11, color: '#a1a1aa', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 8 }}>{m.label}</p>
             <p style={{ fontSize: valFS(m.value), fontWeight: 700, color: m.color ?? 'white', lineHeight: 1.1, fontFamily: 'ui-monospace, monospace' }}>{m.value}</p>
           </div>
         ))}
@@ -997,11 +996,11 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
       {/* Summary cards */}
       {(() => {
         const roasColor = (roas: number) =>
-          roas >= 150 ? '#22C55E' : roas >= 100 ? '#F59E0B' : '#EF4444';
+          roas >= 150 ? '#34d399' : roas >= 100 ? '#fbbf24' : '#f87171';
         // Dynamic font size: shrink for long formatted strings
         const valFS = (s: string): number => s.length > 10 ? 22 : s.length > 7 ? 26 : 30;
-        const lbl: React.CSSProperties = { fontSize: 11, color: '#8EACC8', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 8 };
-        const tgt: React.CSSProperties = { fontSize: 11, color: '#8EACC8', marginTop: 6 };
+        const lbl: React.CSSProperties = { fontSize: 11, color: '#a1a1aa', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 8 };
+        const tgt: React.CSSProperties = { fontSize: 11, color: '#a1a1aa', marginTop: 6 };
         const card = 'bg-zinc-800 border border-zinc-700 rounded-xl p-4 text-center flex flex-col items-center justify-center';
         return (
           <div className="space-y-2">
@@ -1013,7 +1012,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                   <p style={lbl}>Total Spend</p>
                   <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1, fontFamily: 'ui-monospace, monospace' }}>{v}</p>
                   <p style={tgt}>Target: {fmt2(targetSpend)}</p>
-                  <span className={`inline-block mt-1.5 text-xs font-semibold px-2 py-0.5 rounded-md ${deltaBg(spendPct)}`} style={{ color: deltaColor(spendPct) }}>{deltaLabel(spendPct)}</span>
+                  <span className={`mt-1.5 text-xs font-mono font-semibold ${deltaTextClass(spendPct)}`}>{deltaLabel(spendPct)}</span>
                 </div>
               ); })()}
               {/* Total Starts */}
@@ -1053,7 +1052,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                   <p style={lbl}>Funded $</p>
                   <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1, fontFamily: 'ui-monospace, monospace' }}>{v}</p>
                   <p style={tgt}>Target: {fmt2(targetFunded)}</p>
-                  <span className={`inline-block mt-1.5 text-xs font-semibold px-2 py-0.5 rounded-md ${deltaBg(funded$Pct)}`} style={{ color: deltaColor(funded$Pct) }}>{deltaLabel(funded$Pct)}</span>
+                  <span className={`mt-1.5 text-xs font-mono font-semibold ${deltaTextClass(funded$Pct)}`}>{deltaLabel(funded$Pct)}</span>
                 </div>
               ); })()}
               {/* Funded $ (Pixel) */}
@@ -1076,14 +1075,14 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                   <p style={lbl}>Funded ROAS</p>
                   <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1, fontFamily: 'ui-monospace, monospace' }}>{v}</p>
                   <p style={tgt}>Target: {fmtPct(targetRoas)}</p>
-                  <span className={`inline-block mt-1.5 text-xs font-semibold px-2 py-0.5 rounded-md ${deltaBg(roasPct)}`} style={{ color: deltaColor(roasPct) }}>{deltaLabel(roasPct)}</span>
+                  <span className={`mt-1.5 text-xs font-mono font-semibold ${deltaTextClass(roasPct)}`}>{deltaLabel(roasPct)}</span>
                 </div>
               ); })()}
               {/* Funded ROAS (Pixel) */}
               {(() => { const v = actualPixelRoas > 0 ? fmtPct(actualPixelRoas) : '—'; return (
                 <div className={card}>
                   <p style={lbl}>Funded ROAS (Pixel)</p>
-                  <p style={{ fontSize: valFS(v), fontWeight: 700, color: actualPixelRoas > 0 ? roasColor(actualPixelRoas) : '#e2e8f0', lineHeight: 1.1, fontFamily: 'ui-monospace, monospace' }}>{v}</p>
+                  <p style={{ fontSize: valFS(v), fontWeight: 700, color: actualPixelRoas > 0 ? roasColor(actualPixelRoas) : '#f4f4f5', lineHeight: 1.1, fontFamily: 'ui-monospace, monospace' }}>{v}</p>
                 </div>
               ); })()}
             </div>
@@ -1109,7 +1108,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 mb-3">
             <div className="flex items-center gap-1">
-              <span className="text-[10px] text-zinc-500 uppercase tracking-wide mr-0.5">Type</span>
+              <span className="text-[10px] text-zinc-500 uppercase tracking-wider mr-0.5">Type</span>
               {TYPE_CHIPS.map(({ label, value }) => {
                 const active = typeFilter === value;
                 return (
@@ -1124,7 +1123,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
               <>
                 <div className="hidden sm:block w-px h-4 bg-zinc-700" />
                 <div className="flex items-center gap-1">
-                  <span className="text-[10px] text-zinc-500 uppercase tracking-wide mr-0.5">Status</span>
+                  <span className="text-[10px] text-zinc-500 uppercase tracking-wider mr-0.5">Status</span>
                   {STATUS_CHIPS.map(({ label, value }) => {
                     const active = statusFilter === value;
                     return (
@@ -1209,32 +1208,38 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
             };
 
             const roasClr = (roas: number, spend: number) =>
-              spend === 0 ? '#8899aa' : roas >= 150 ? '#22C55E' : roas >= 100 ? '#F59E0B' : '#EF4444';
+              spend === 0 ? '#71717a' : roas >= 150 ? '#34d399' : roas >= 100 ? '#fbbf24' : '#f87171';
 
             const fmtD = (n: number) => '$' + Math.round(n).toLocaleString('en-US');
 
-            const thS: React.CSSProperties = { fontSize: 10, color: '#8899aa', fontWeight: 500, padding: '6px 8px', textAlign: 'left', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap', textTransform: 'uppercase', letterSpacing: '0.07em' };
+            const thS: React.CSSProperties = { fontSize: 10, color: '#a1a1aa', fontWeight: 500, padding: '6px 8px', textAlign: 'left', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap', textTransform: 'uppercase', letterSpacing: '0.07em' };
             const thC: React.CSSProperties = { ...thS, textAlign: 'center' };
-            const tdS: React.CSSProperties = { fontSize: 11, color: '#cbd5e1', padding: '8px 8px', borderBottom: '1px solid rgba(255,255,255,0.05)' };
+            const tdS: React.CSSProperties = { fontSize: 11, color: '#e4e4e7', padding: '8px 8px', borderBottom: '1px solid rgba(255,255,255,0.05)' };
             const tdC: React.CSSProperties = { ...tdS, textAlign: 'center', fontFamily: 'ui-monospace, monospace' };
 
             const renderRow = (ch: ChannelEntry, i: number, isAttribution: boolean) => {
               const rec  = getChannelRec(ch);
               const dash = <span style={{ color: '#4a5568' }}>—</span>;
-              const rowBg = isAttribution
-                ? (i % 2 === 1 ? '#0e1c28' : '#0b1620')
-                : (i % 2 === 1 ? '#111f2d' : 'transparent');
+              const rowBg = i % 2 === 1 ? 'rgba(255,255,255,0.02)' : 'transparent';
 
               const statusCell = (
                 <td style={{ ...tdC }}>
                   {rec.label ? (
-                    <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md inline-flex items-center gap-1 ${rec.badge}`}>
-                      <span className={`w-1.5 h-1.5 rounded-full ${rec.dot}`} />
-                      {rec.label}
-                      {rec.usingTagFallback && (
-                        <span style={{ fontSize: 9, fontWeight: 500, background: '#334155', color: '#94A3B8', borderRadius: 3, padding: '1px 3px' }} title="Using tag ROAS (no pixel data)">T</span>
-                      )}
-                    </span>
+                    rec.pillClass ? (
+                      <span className={`text-xs font-semibold px-1.5 py-0.5 rounded-md inline-flex items-center gap-1 ${rec.pillClass}`}>
+                        {rec.label}
+                        {rec.usingTagFallback && (
+                          <span style={{ fontSize: 9, fontWeight: 500, background: '#334155', color: '#94A3B8', borderRadius: 3, padding: '1px 3px' }} title="Using tag ROAS (no pixel data)">T</span>
+                        )}
+                      </span>
+                    ) : (
+                      <span className={`text-xs inline-flex items-center gap-1 ${rec.textClass}`}>
+                        {'● '}{rec.label}
+                        {rec.usingTagFallback && (
+                          <span style={{ fontSize: 9, fontWeight: 500, background: '#334155', color: '#94A3B8', borderRadius: 3, padding: '1px 3px' }} title="Using tag ROAS (no pixel data)">T</span>
+                        )}
+                      </span>
+                    )
                   ) : dash}
                 </td>
               );
@@ -1243,7 +1248,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                 const nf = !hasFunnelMetrics(ch.name);
                 const fmtN = (n: number) => n > 0 ? n.toLocaleString('en-US') : '—';
                 return (
-                  <tr key={ch.name} onClick={() => ch.name === 'Partnerships' && onNavigateToPartnerships ? onNavigateToPartnerships() : setSelectedChannel(ch)} className="cursor-pointer hover:bg-cyan-900/10 transition-colors" style={{ background: rowBg }}>
+                  <tr key={ch.name} onClick={() => ch.name === 'Partnerships' && onNavigateToPartnerships ? onNavigateToPartnerships() : setSelectedChannel(ch)} className="cursor-pointer hover:bg-white/[0.04] transition-colors" style={{ background: rowBg }}>
                     <td style={tdS}><span className="font-medium text-white">{ch.name === 'Partnerships' ? 'Ad Network' : ch.name}</span></td>
                     <td style={tdC}>{ch.spend > 0 ? fmtD(ch.spend) : dash}</td>
                     <td style={tdC}>{fmtN(ch.traffic)}</td>
@@ -1260,7 +1265,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
               }
 
               return (
-                <tr key={ch.name} onClick={() => ch.name === 'Partnerships' && onNavigateToPartnerships ? onNavigateToPartnerships() : setSelectedChannel(ch)} className="cursor-pointer hover:bg-cyan-900/10 transition-colors" style={{ background: rowBg }}>
+                <tr key={ch.name} onClick={() => ch.name === 'Partnerships' && onNavigateToPartnerships ? onNavigateToPartnerships() : setSelectedChannel(ch)} className="cursor-pointer hover:bg-white/[0.04] transition-colors" style={{ background: rowBg }}>
                   <td style={tdS}><span className="font-medium text-white">{ch.name === 'Partnerships' ? 'Ad Network' : ch.name}</span></td>
                   {statusCell}
                   <td style={tdC}>{ch.spend > 0 ? fmtD(ch.spend) : dash}</td>
@@ -1282,7 +1287,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                     ) : dash}
                   </td>
                   {hasPixel && (
-                    <td style={{ ...tdC, fontWeight: 600, color: ch.pixelFundedDollars > 0 ? roasClr(ch.pixelRoas, ch.spend) : '#8899aa' }}>
+                    <td style={{ ...tdC, fontWeight: 600, color: ch.pixelFundedDollars > 0 ? roasClr(ch.pixelRoas, ch.spend) : '#a1a1aa' }}>
                       {ch.pixelFundedDollars > 0 ? ch.pixelRoas.toFixed(0) + '%' : dash}
                     </td>
                   )}

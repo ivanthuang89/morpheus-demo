@@ -150,25 +150,25 @@ export function formatROAS(value: number): string {
 
 export function roasColor(roas: number, funnel: 'PRO' | 'RTG' | 'Unknown', t: ThresholdSettings = DEFAULT_THRESHOLDS): string {
   const threshold = funnel === 'RTG' ? t.rtgWinnerRoas : t.proWinnerRoas;
-  if (roas >= threshold) return 'text-green-400';
-  if (roas >= threshold * 0.7) return 'text-yellow-400';
+  if (roas >= threshold) return 'text-emerald-400';
+  if (roas >= threshold * 0.7) return 'text-amber-400';
   return 'text-red-400';
 }
 
 export function cpaColor(cpa: number, funnel: 'PRO' | 'RTG' | 'Unknown', t: ThresholdSettings = DEFAULT_THRESHOLDS): string {
-  if (cpa === 0) return 'text-gray-400';
+  if (cpa === 0) return 'text-zinc-500';
   const threshold = funnel === 'RTG' ? t.rtgWinnerCpa : t.proWinnerCpa;
-  if (cpa <= threshold) return 'text-green-400';
-  if (cpa <= threshold * 1.5) return 'text-yellow-400';
+  if (cpa <= threshold) return 'text-emerald-400';
+  if (cpa <= threshold * 1.5) return 'text-amber-400';
   return 'text-red-400';
 }
 
 export function outcomeColor(outcome: OutcomeType): string {
   switch (outcome) {
-    case 'PRO Winner': return 'bg-green-500/15 text-green-400 border border-green-500/20';
-    case 'RTG Winner': return 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/20';
-    case 'Loser - High CPA': return 'bg-red-500/15 text-red-400 border border-red-500/20';
-    case 'Testing - Low Spend': return 'bg-blue-500/15 text-blue-400 border border-blue-500/20';
-    default: return 'bg-zinc-500/15 text-zinc-400 border border-zinc-500/20';
+    case 'PRO Winner': return 'text-emerald-400';
+    case 'RTG Winner': return 'text-emerald-400';
+    case 'Loser - High CPA': return 'text-red-400';
+    case 'Testing - Low Spend': return 'text-amber-400';
+    default: return 'text-zinc-500';
   }
 }

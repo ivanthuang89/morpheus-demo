@@ -32,7 +32,7 @@ function Delta({ curr, prev, neutral, invert }: {
   }
 
   return (
-    <span className={`text-xs font-medium ${improved ? 'text-green-400' : 'text-red-400'}`}>
+    <span className={`text-xs font-medium ${improved ? 'text-emerald-400' : 'text-red-400'}`}>
       {improved ? '▲' : '▼'} {sign}{pct.toFixed(1)}%
     </span>
   );

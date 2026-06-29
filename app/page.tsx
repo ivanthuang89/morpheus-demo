@@ -732,7 +732,7 @@ export default function Home() {
                 onClick={() => setPacingSubView('cross-channel')}
                 className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
                   pacingSubView === 'cross-channel'
-                    ? 'bg-zinc-700 text-white'
+                    ? 'bg-zinc-700 text-white border-l-2 border-[#0d9488]'
                     : 'text-zinc-500 hover:text-zinc-300'
                 }`}
               >
@@ -742,7 +742,7 @@ export default function Home() {
                 onClick={() => setPacingSubView('meta-ads-tracker')}
                 className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors flex items-center gap-1.5 ${
                   pacingSubView === 'meta-ads-tracker'
-                    ? 'bg-zinc-700 text-white'
+                    ? 'bg-zinc-700 text-white border-l-2 border-[#0d9488]'
                     : 'text-zinc-500 hover:text-zinc-300'
                 }`}
               >
@@ -763,7 +763,7 @@ export default function Home() {
                 onClick={() => setPacingSubView('snapshot')}
                 className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
                   pacingSubView === 'snapshot'
-                    ? 'bg-zinc-700 text-white'
+                    ? 'bg-zinc-700 text-white border-l-2 border-[#0d9488]'
                     : 'text-zinc-500 hover:text-zinc-300'
                 }`}
               >

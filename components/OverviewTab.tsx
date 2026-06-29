@@ -97,22 +97,20 @@ function getDaysRemaining(endDate: string): number | null {
 // ── Sub-components ────────────────────────────────────────────────────────────
 
 function DeltaPill({ actual, target }: { actual: number; target: number }) {
-  if (target === 0) return <span style={{ color: '#8EACC8' }}>—</span>;
+  if (target === 0) return <span className="text-zinc-600">—</span>;
   const pct = ((actual - target) / target) * 100;
-  if (Math.abs(pct) < 0.5) return <span style={{ color: '#8EACC8' }}>—</span>;
-  const bg = pct >= 0 ? 'rgba(34,197,94,0.12)' : 'rgba(239,68,68,0.12)';
-  const border = pct >= 0 ? 'rgba(34,197,94,0.35)' : 'rgba(239,68,68,0.35)';
-  const color = pct >= 0 ? '#22C55E' : '#EF4444';
+  if (Math.abs(pct) < 0.5) return <span className="text-zinc-600">—</span>;
+  const cls = pct >= 0 ? 'text-emerald-400' : 'text-red-400';
   return (
-    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md" style={{ backgroundColor: bg, border: `1px solid ${border}`, color }}>
+    <span className={`text-xs font-mono font-semibold ${cls}`}>
       {pct >= 0 ? '+' : ''}{pct.toFixed(1)}%
     </span>
   );
 }
 
 function SortArrow({ col, sortCol, sortDir }: { col: SortCol; sortCol: SortCol; sortDir: SortDir }) {
-  if (col !== sortCol) return <span style={{ color: '#4a5568' }}> ↕</span>;
-  return <span style={{ color: '#00B4D8' }}> {sortDir === 'asc' ? '↑' : '↓'}</span>;
+  if (col !== sortCol) return <span style={{ color: '#52525b' }}> ↕</span>;
+  return <span style={{ color: '#8ee8df' }}> {sortDir === 'asc' ? '↑' : '↓'}</span>;
 }
 
 // ── Main component ────────────────────────────────────────────────────────────
@@ -210,13 +208,13 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
 
   // ── ROAS color
   const roasColor = (roas: number, spend: number) => {
-    if (spend === 0) return '#8EACC8';
-    return roas >= 150 ? '#22C55E' : roas >= 100 ? '#F59E0B' : '#EF4444';
+    if (spend === 0) return '#71717a';
+    return roas >= 150 ? '#34d399' : roas >= 100 ? '#fbbf24' : '#f87171';
   };
 
-  const thStyle: React.CSSProperties = { fontSize: 10, color: '#8899aa', fontWeight: 500, padding: '8px 16px', textAlign: 'left', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap', textTransform: 'uppercase', letterSpacing: '0.07em' };
+  const thStyle: React.CSSProperties = { fontSize: 10, color: '#a1a1aa', fontWeight: 500, padding: '8px 16px', textAlign: 'left', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap', textTransform: 'uppercase', letterSpacing: '0.07em' };
   const thCStyle: React.CSSProperties = { ...thStyle, textAlign: 'center' };
-  const tdStyle: React.CSSProperties = { fontSize: 12, color: '#cbd5e1', padding: '8px 16px', borderBottom: '1px solid rgba(255,255,255,0.05)' };
+  const tdStyle: React.CSSProperties = { fontSize: 12, color: '#e4e4e7', padding: '8px 16px', borderBottom: '1px solid rgba(255,255,255,0.06)' };
   const tdCStyle: React.CSSProperties = { ...tdStyle, textAlign: 'center', fontFamily: 'ui-monospace, monospace' };
 
   return (
@@ -225,7 +223,7 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
       {/* Header */}
       <div>
         <h2 className="text-lg font-semibold text-white">Portfolio Overview</h2>
-        <p className="text-xs mt-0.5" style={{ color: '#8899aa' }}>
+        <p className="text-xs mt-0.5" style={{ color: '#a1a1aa' }}>
           {accounts.length} accounts · {dateLabel}
           {allLoading && <span className="ml-2 animate-pulse">Loading…</span>}
         </p>
@@ -236,14 +234,14 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
         {(() => {
           const costPerFunded = totals.totalFunded > 0 ? totals.totalSpend / totals.totalFunded : null;
           return [
-            { label: 'Total Funded $',    value: fmtC(totals.totalFunded),    color: '#e2e8f0' },
+            { label: 'Total Funded $',    value: fmtC(totals.totalFunded),    color: '#f4f4f5' },
             { label: 'Blended ROAS',      value: totals.totalSpend > 0 ? fmtP(totals.blendedRoas) : '—', color: roasColor(totals.blendedRoas, totals.totalSpend) },
-            { label: 'Total Spend',       value: fmtC(totals.totalSpend),     color: '#e2e8f0' },
-            { label: 'Cost per Funded $', value: costPerFunded !== null ? `$${costPerFunded.toFixed(2)}` : '—', color: '#e2e8f0' },
+            { label: 'Total Spend',       value: fmtC(totals.totalSpend),     color: '#f4f4f5' },
+            { label: 'Cost per Funded $', value: costPerFunded !== null ? `$${costPerFunded.toFixed(2)}` : '—', color: '#f4f4f5' },
           ];
         })().map(({ label, value, color }) => (
-          <div key={label} className="border rounded-xl px-4 py-4 text-center" style={{ backgroundColor: '#0b1e2d', borderColor: 'rgba(255,255,255,0.05)' }}>
-            <p className="text-[10px] uppercase tracking-wider mb-2" style={{ color: '#8899aa' }}>{label}</p>
+          <div key={label} className="border rounded-xl px-4 py-4 text-center" style={{ backgroundColor: '#18181b', borderColor: 'rgba(255,255,255,0.06)' }}>
+            <p className="text-[10px] uppercase tracking-wider mb-2" style={{ color: '#a1a1aa' }}>{label}</p>
             <p className="font-bold font-mono" style={{ color, fontSize: 38 }}>{value}</p>
           </div>
         ))}
@@ -264,7 +262,7 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
       {/* SECTION 3 — Accounts Table */}
       <div className="bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden">
         <table className="w-full">
-          <thead style={{ borderBottom: '1px solid #1a2d3d', background: 'rgba(0,0,0,0.2)' }}>
+          <thead style={{ borderBottom: '1px solid rgba(255,255,255,0.06)', background: 'rgba(0,0,0,0.25)' }}>
             <tr>
               <th style={thStyle}  onClick={() => handleSort('name')}>Account <SortArrow col="name" sortCol={sortCol} sortDir={sortDir} /></th>
               <th style={thCStyle} onClick={() => handleSort('spend')}>Spend <SortArrow col="spend" sortCol={sortCol} sortDir={sortDir} /></th>
@@ -280,19 +278,19 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
           <tbody>
             {tableRows.map((card, i) => {
               const { account, status, actualSpend, targetSpend, actualFunded, targetFunded, actualRoas } = card;
-              const rowBg = i % 2 === 1 ? '#111f2d' : 'transparent';
-              const dash = <span style={{ color: '#4a5568' }}>—</span>;
+              const rowBg = i % 2 === 1 ? 'rgba(255,255,255,0.02)' : 'transparent';
+              const dash = <span style={{ color: '#52525b' }}>—</span>;
 
               return (
                 <tr
                   key={account.id}
                   onClick={() => onNavigateToAccount(account.id)}
-                  className="cursor-pointer hover:bg-cyan-900/10 transition-colors"
+                  className="cursor-pointer hover:bg-white/[0.04] transition-colors"
                   style={{ background: rowBg }}
                 >
                   <td style={tdStyle}>
                     <span className="font-medium text-white">{account.name}</span>
-                    {status === 'loading' && <span className="ml-2 text-[10px] animate-pulse" style={{ color: '#8899aa' }}>loading…</span>}
+                    {status === 'loading' && <span className="ml-2 text-[10px] animate-pulse" style={{ color: '#a1a1aa' }}>loading…</span>}
                     {status === 'error'   && <span className="ml-2 text-[10px]" style={{ color: '#EF4444' }}>error</span>}
                   </td>
                   <td style={tdCStyle}>{status === 'loaded' ? fmtC(actualSpend) : dash}</td>
@@ -314,7 +312,7 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
                           onMouseOver={e => (e.currentTarget.style.background = '#0e7490')}
                           onMouseOut={e => (e.currentTarget.style.background = '#0891b2')}
                         >
-                          Generate (Pilot)
+                          Generate Report
                         </button>
                       )
                       : dash

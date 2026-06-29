@@ -284,7 +284,7 @@ const MODE_BTN  = (active: boolean) =>
 // shared table cell classes
 const TH      = 'text-center px-2 py-3 text-xs uppercase tracking-wider font-medium text-white';
 const TH_DIM  = 'text-center px-2 py-3 text-xs uppercase tracking-wider font-medium text-zinc-400';
-const TD_NUM  = 'px-2 py-3 text-center font-mono text-zinc-300 text-xs';
+const TD_NUM  = 'px-2 py-3 text-center font-mono text-zinc-100 text-xs';
 const TD_DLTA = 'px-2 py-3 text-center text-xs';
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -560,41 +560,34 @@ export default function SnapshotTab({ sheetsData, stateRef }: SnapshotTabProps) 
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-800">
-                  {/* Current period */}
-                  <tr className="hover:bg-zinc-800/40 transition-colors">
+                  {/* Current period — Δ cells rowSpan=2 so they center between both rows */}
+                  <tr className="even:bg-white/[0.02] hover:bg-white/[0.04] transition-colors">
                     <td className="px-4 py-3 text-center font-medium font-sans whitespace-nowrap text-zinc-100 text-xs">{currentLabel}</td>
                     <td className={TD_NUM}>{fmtC(currSummary.spend)}</td>
-                    <td className={TD_DLTA}><DeltaCell curr={currSummary.spend} prev={priorSummary.spend} /></td>
+                    <td className={`${TD_DLTA} align-middle bg-zinc-900`} rowSpan={2}><DeltaCell curr={currSummary.spend} prev={priorSummary.spend} /></td>
                     <td className={TD_NUM}>{currSummary.tofu > 0 ? fmtN(currSummary.tofu) : '—'}</td>
-                    <td className={TD_DLTA}><DeltaCell curr={currSummary.tofu} prev={priorSummary.tofu} /></td>
+                    <td className={`${TD_DLTA} align-middle bg-zinc-900`} rowSpan={2}><DeltaCell curr={currSummary.tofu} prev={priorSummary.tofu} /></td>
                     <td className={TD_NUM}>{currSummary.cpTofu > 0 ? fmtC(currSummary.cpTofu) : '—'}</td>
-                    <td className={TD_DLTA}><DeltaCell curr={currSummary.cpTofu} prev={priorSummary.cpTofu} lowerIsBetter /></td>
+                    <td className={`${TD_DLTA} align-middle bg-zinc-900`} rowSpan={2}><DeltaCell curr={currSummary.cpTofu} prev={priorSummary.cpTofu} lowerIsBetter /></td>
                     <td className={TD_NUM}>{currSummary.funded > 0 ? fmtN(currSummary.funded) : '—'}</td>
-                    <td className={TD_DLTA}><DeltaCell curr={currSummary.funded} prev={priorSummary.funded} /></td>
+                    <td className={`${TD_DLTA} align-middle bg-zinc-900`} rowSpan={2}><DeltaCell curr={currSummary.funded} prev={priorSummary.funded} /></td>
                     <td className={TD_NUM}>{currSummary.cpFunded > 0 ? fmtC(currSummary.cpFunded) : '—'}</td>
-                    <td className={TD_DLTA}><DeltaCell curr={currSummary.cpFunded} prev={priorSummary.cpFunded} lowerIsBetter /></td>
+                    <td className={`${TD_DLTA} align-middle bg-zinc-900`} rowSpan={2}><DeltaCell curr={currSummary.cpFunded} prev={priorSummary.cpFunded} lowerIsBetter /></td>
                     <td className={TD_NUM}>{currSummary.roas > 0 ? fmtRoas(currSummary.roas) : '—'}</td>
-                    <td className={TD_DLTA}><DeltaCell curr={currSummary.roas} prev={priorSummary.roas} /></td>
+                    <td className={`${TD_DLTA} align-middle bg-zinc-900`} rowSpan={2}><DeltaCell curr={currSummary.roas} prev={priorSummary.roas} /></td>
                     <td className={TD_NUM}>{fmtC(currSummary.fundedDollars)}</td>
-                    <td className={TD_DLTA}><DeltaCell curr={currSummary.fundedDollars} prev={priorSummary.fundedDollars} /></td>
+                    <td className={`${TD_DLTA} align-middle bg-zinc-900`} rowSpan={2}><DeltaCell curr={currSummary.fundedDollars} prev={priorSummary.fundedDollars} /></td>
                   </tr>
-                  {/* Prior period — muted, no deltas */}
-                  <tr className="hover:bg-zinc-800/40 transition-colors">
-                    <td className="px-4 py-3 text-center font-medium font-sans whitespace-nowrap text-zinc-500 text-xs">{priorLabel}</td>
-                    <td className="px-2 py-3 text-center font-mono text-zinc-500 text-xs">{fmtC(priorSummary.spend)}</td>
-                    <td className="px-2 py-3" />
-                    <td className="px-2 py-3 text-center font-mono text-zinc-500 text-xs">{priorSummary.tofu > 0 ? fmtN(priorSummary.tofu) : '—'}</td>
-                    <td className="px-2 py-3" />
-                    <td className="px-2 py-3 text-center font-mono text-zinc-500 text-xs">{priorSummary.cpTofu > 0 ? fmtC(priorSummary.cpTofu) : '—'}</td>
-                    <td className="px-2 py-3" />
-                    <td className="px-2 py-3 text-center font-mono text-zinc-500 text-xs">{priorSummary.funded > 0 ? fmtN(priorSummary.funded) : '—'}</td>
-                    <td className="px-2 py-3" />
-                    <td className="px-2 py-3 text-center font-mono text-zinc-500 text-xs">{priorSummary.cpFunded > 0 ? fmtC(priorSummary.cpFunded) : '—'}</td>
-                    <td className="px-2 py-3" />
-                    <td className="px-2 py-3 text-center font-mono text-zinc-500 text-xs">{priorSummary.roas > 0 ? fmtRoas(priorSummary.roas) : '—'}</td>
-                    <td className="px-2 py-3" />
-                    <td className="px-2 py-3 text-center font-mono text-zinc-500 text-xs">{fmtC(priorSummary.fundedDollars)}</td>
-                    <td className="px-2 py-3" />
+                  {/* Prior period — no Δ cells (rowspanned from above) */}
+                  <tr className="even:bg-white/[0.02] hover:bg-white/[0.04] transition-colors">
+                    <td className="px-4 py-3 text-center font-medium font-sans whitespace-nowrap text-zinc-400 text-xs">{priorLabel}</td>
+                    <td className="px-2 py-3 text-center font-mono text-zinc-400 text-xs">{fmtC(priorSummary.spend)}</td>
+                    <td className="px-2 py-3 text-center font-mono text-zinc-400 text-xs">{priorSummary.tofu > 0 ? fmtN(priorSummary.tofu) : '—'}</td>
+                    <td className="px-2 py-3 text-center font-mono text-zinc-400 text-xs">{priorSummary.cpTofu > 0 ? fmtC(priorSummary.cpTofu) : '—'}</td>
+                    <td className="px-2 py-3 text-center font-mono text-zinc-400 text-xs">{priorSummary.funded > 0 ? fmtN(priorSummary.funded) : '—'}</td>
+                    <td className="px-2 py-3 text-center font-mono text-zinc-400 text-xs">{priorSummary.cpFunded > 0 ? fmtC(priorSummary.cpFunded) : '—'}</td>
+                    <td className="px-2 py-3 text-center font-mono text-zinc-400 text-xs">{priorSummary.roas > 0 ? fmtRoas(priorSummary.roas) : '—'}</td>
+                    <td className="px-2 py-3 text-center font-mono text-zinc-400 text-xs">{fmtC(priorSummary.fundedDollars)}</td>
                   </tr>
                 </tbody>
               </table>
@@ -639,7 +632,7 @@ export default function SnapshotTab({ sheetsData, stateRef }: SnapshotTabProps) 
                       {tableRows.map(({ name, curr, prev, isSubRow }) => {
                         const hasPrev = prev !== null;
                         return (
-                          <tr key={name} className="hover:bg-zinc-800/40 transition-colors">
+                          <tr key={name} className="even:bg-white/[0.02] hover:bg-white/[0.04] transition-colors">
                             <td className={`px-4 py-3 text-center font-medium font-sans whitespace-nowrap ${isSubRow ? 'text-zinc-400 text-xs' : 'text-zinc-100 text-xs'}`}>
                               {name}
                             </td>

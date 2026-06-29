@@ -1,13 +1,10 @@
 'use client';
 
-import { useState, useCallback, useRef, useMemo } from 'react';
+import { useState, useCallback, useRef, useMemo, useEffect } from 'react';
 import { SheetRow } from '@/lib/sheets';
 
 type SnapshotMode = 'wow' | 'mom' | 'custom';
-type ChSortKey = 'spendA' | 'spendB' | 'spendDelta' | 'fundedA' | 'fundedB' | 'fundedDelta' | 'roasA' | 'roasB' | 'roasDelta';
-type ChannelGroup = 'all' | 'facebook' | 'google' | 'youtube' | 'bing' | 'email' | 'other';
-type MetricKey = 'fundedDollars' | 'spend' | 'roas' | 'funded' | 'cpFunded';
-type FocusSortKey = 'channel' | 'a' | 'b' | 'delta';
+type ComparisonMode = 'previous' | 'custom';
 
 interface ChannelMetric {
   name: string;
@@ -15,6 +12,9 @@ interface ChannelMetric {
   fundedDollars: number;
   funded: number;
   roas: number;
+  tofu: number;
+  cpTofu: number;
+  cpFunded: number;
 }
 
 export interface PeriodMetrics {
@@ -29,7 +29,7 @@ export interface PeriodMetrics {
 export interface SnapshotSavedState {
   mode: SnapshotMode;
   aStart: string; aEnd: string;
-  bStart: string; bEnd: string;
+  bStart?: string; bEnd?: string;
   mA: PeriodMetrics | null;
   mB: PeriodMetrics | null;
 }
@@ -37,6 +37,110 @@ export interface SnapshotSavedState {
 interface SnapshotTabProps {
   sheetsData: { daily: SheetRow[]; forecast: SheetRow[] } | null;
   stateRef: React.MutableRefObject<SnapshotSavedState | null>;
+}
+
+// ── Channel consolidation ─────────────────────────────────────────────────────
+
+// Strip variant suffixes to derive a canonical group name from any raw channel name.
+const STRIP_SUFFIXES = /\s+(Prospecting|Retargeting|Branded|NonBranded)$/i;
+
+function canonicalize(rawName: string): string {
+  return rawName.replace(STRIP_SUFFIXES, '').trim();
+}
+
+function toChannelMetric(
+  name: string,
+  d: { spend: number; tofu: number; funded: number; fundedDollars: number },
+): ChannelMetric {
+  return {
+    name,
+    spend: d.spend,
+    fundedDollars: d.fundedDollars,
+    funded: d.funded,
+    tofu: d.tofu,
+    roas:     d.spend  > 0 ? d.fundedDollars / d.spend : 0,
+    cpTofu:   d.tofu   > 0 ? d.spend / d.tofu          : 0,
+    cpFunded: d.funded > 0 ? d.spend / d.funded        : 0,
+  };
+}
+
+// Collapse raw channels into one row per canonical group, recalculating derived metrics.
+function buildConsolidatedChannels(rawChannels: ChannelMetric[]): ChannelMetric[] {
+  const groups: Record<string, { spend: number; tofu: number; funded: number; fundedDollars: number }> = {};
+  for (const ch of rawChannels) {
+    const key = canonicalize(ch.name);
+    if (!groups[key]) groups[key] = { spend: 0, tofu: 0, funded: 0, fundedDollars: 0 };
+    groups[key].spend         += ch.spend;
+    groups[key].tofu          += ch.tofu;
+    groups[key].funded        += ch.funded;
+    groups[key].fundedDollars += ch.fundedDollars;
+  }
+  return Object.entries(groups)
+    .filter(([, d]) => d.spend > 0 || d.fundedDollars > 0)
+    .map(([name, d]) => toChannelMetric(name, d))
+    .sort((a, b) => b.spend - a.spend);
+}
+
+// Return raw channel names that belong to a given canonical group (or all names).
+function getRawNamesForDisplay(displayName: string, allRawNames: string[]): string[] {
+  if (displayName === 'all') return allRawNames;
+  return allRawNames.filter(n => canonicalize(n) === displayName);
+}
+
+// Deduplicated sorted list of canonical group names for the dropdown.
+function getDropdownOptions(allRawNames: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const name of allRawNames) {
+    const display = canonicalize(name);
+    if (!seen.has(display)) { seen.add(display); out.push(display); }
+  }
+  return out.sort((a, b) => a.localeCompare(b));
+}
+
+interface TableRow {
+  name: string;
+  curr: ChannelMetric | null;
+  prev: ChannelMetric | null;
+  isSubRow?: boolean;
+}
+
+function getTableData(
+  filter: string,
+  currChannels: ChannelMetric[],
+  prevChannels: ChannelMetric[],
+): { rows: TableRow[]; showSubtotal: boolean } {
+  if (filter === 'all') {
+    const cc = buildConsolidatedChannels(currChannels);
+    const pc = buildConsolidatedChannels(prevChannels);
+    const names = new Set([...cc.map(c => c.name), ...pc.map(p => p.name)]);
+    const rows: TableRow[] = Array.from(names)
+      .sort((a, b) => {
+        const sa = cc.find(c => c.name === a)?.spend ?? 0;
+        const sb = cc.find(c => c.name === b)?.spend ?? 0;
+        return sb - sa;
+      })
+      .map(name => ({
+        name,
+        curr: cc.find(c => c.name === name) ?? null,
+        prev: pc.find(p => p.name === name) ?? null,
+      }));
+    return { rows, showSubtotal: false };
+  }
+
+  // Group selected: show all raw sub-rows whose canonical name matches + always show subtotal.
+  const matchCurr = currChannels.filter(c => canonicalize(c.name) === filter);
+  const matchPrev = prevChannels.filter(c => canonicalize(c.name) === filter);
+  const names = new Set([...matchCurr.map(c => c.name), ...matchPrev.map(p => p.name)]);
+  const rows: TableRow[] = Array.from(names)
+    .sort()
+    .map(name => ({
+      name,
+      curr: matchCurr.find(c => c.name === name) ?? null,
+      prev: matchPrev.find(p => p.name === name) ?? null,
+      isSubRow: true,
+    }));
+  return { rows, showSubtotal: true };
 }
 
 // ── Date helpers ──────────────────────────────────────────────────────────────
@@ -49,8 +153,7 @@ function fmtRangeLabel(start: string, end: string): string {
   if (!start || !end) return '';
   const s = new Date(start + 'T00:00:00');
   const e = new Date(end   + 'T00:00:00');
-  if (s.getMonth() === e.getMonth()) return `${MONTHS[s.getMonth()]} ${s.getDate()}–${e.getDate()}`;
-  return `${MONTHS[s.getMonth()]} ${s.getDate()} – ${MONTHS[e.getMonth()]} ${e.getDate()}`;
+  return `${s.getMonth() + 1}/${s.getDate()} – ${e.getMonth() + 1}/${e.getDate()}`;
 }
 
 function fmtFullLabel(start: string, end: string): string {
@@ -61,86 +164,37 @@ function fmtFullLabel(start: string, end: string): string {
   return `${fmt(s)} – ${fmt(e)}`;
 }
 
-/** 2026 campaign weeks start on Jan 13 (Tuesday), incrementing by 7 days each week. */
-function getWoWDates() {
-  const today    = new Date();
-  const anchor   = new Date(2026, 0, 13);
-  const daysSince = Math.floor((today.getTime() - anchor.getTime()) / 86400000);
-  const weekNum  = daysSince >= 0 ? Math.floor(daysSince / 7) : 0;
-  const curStart = new Date(anchor); curStart.setDate(anchor.getDate() + weekNum * 7);
-  const prvStart = new Date(curStart); prvStart.setDate(curStart.getDate() - 7);
-  const prvEnd   = new Date(curStart); prvEnd.setDate(curStart.getDate() - 1);
-  return { aStart: fmtISO(curStart), aEnd: fmtISO(today), bStart: fmtISO(prvStart), bEnd: fmtISO(prvEnd) };
+function getLast7Days(): { aStart: string; aEnd: string } {
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  const start = new Date(yesterday);
+  start.setDate(start.getDate() - 6); // 7 days total, ending yesterday
+  return { aStart: fmtISO(start), aEnd: fmtISO(yesterday) };
 }
 
-function getMoMDates() {
+function getMoMDates(): { aStart: string; aEnd: string } {
   const today = new Date();
-  const prevMonthLastDay = new Date(today.getFullYear(), today.getMonth(), 0);
   return {
     aStart: fmtISO(new Date(today.getFullYear(), today.getMonth(), 1)),
     aEnd:   fmtISO(today),
-    bStart: fmtISO(new Date(today.getFullYear(), today.getMonth() - 1, 1)),
-    bEnd:   fmtISO(prevMonthLastDay),
   };
 }
 
-function datesForMode(mode: SnapshotMode) {
-  if (mode === 'wow') return getWoWDates();
+function datesForMode(mode: SnapshotMode): { aStart: string; aEnd: string } {
+  if (mode === 'wow') return getLast7Days();
   if (mode === 'mom') return getMoMDates();
-  return getWoWDates();
+  return getLast7Days();
 }
 
-// ── Channel group helpers ─────────────────────────────────────────────────────
-
-function classifyChannel(name: string): Exclude<ChannelGroup, 'all'> {
-  const n = name.toLowerCase();
-  if (n.includes('youtube')) return 'youtube';
-  if (n.includes('google')) return 'google';
-  if (n.includes('facebook')) return 'facebook';
-  if (n.includes('bing')) return 'bing';
-  if (n.includes('email') || n.includes('flow') || n.includes('sms')) return 'email';
-  return 'other';
-}
-
-const GROUP_LABELS: { key: ChannelGroup; label: string }[] = [
-  { key: 'all',       label: 'All' },
-  { key: 'facebook',  label: 'Facebook' },
-  { key: 'google',    label: 'Google' },
-  { key: 'youtube',   label: 'YouTube' },
-  { key: 'bing',      label: 'Bing' },
-  { key: 'email',     label: 'Email' },
-  { key: 'other',     label: 'Other' },
-];
-
-// ── Metric config ─────────────────────────────────────────────────────────────
-
-const METRIC_PILLS: { key: MetricKey; label: string }[] = [
-  { key: 'fundedDollars', label: 'Funded $' },
-  { key: 'spend',         label: 'Spend' },
-  { key: 'roas',          label: 'ROAS' },
-  { key: 'funded',        label: 'Funded Investors' },
-  { key: 'cpFunded',      label: 'Cost per Funded' },
-];
-
-function getChMetricVal(ch: ChannelMetric, metric: MetricKey): number {
-  switch (metric) {
-    case 'fundedDollars': return ch.fundedDollars;
-    case 'spend':         return ch.spend;
-    case 'roas':          return ch.roas;
-    case 'funded':        return ch.funded;
-    case 'cpFunded':      return ch.funded > 0 ? ch.spend / ch.funded : 0;
-  }
-}
-
-function fmtMetricVal(val: number, metric: MetricKey): string {
-  if (val === 0) return '—';
-  switch (metric) {
-    case 'fundedDollars': return fmtC(val);
-    case 'spend':         return fmtC(val);
-    case 'roas':          return fmtP(val);
-    case 'funded':        return fmtN(val);
-    case 'cpFunded':      return fmtC(val);
-  }
+function derivePriorPeriod(currentStart: string, currentEnd: string): { priorStart: string; priorEnd: string } {
+  const s = new Date(currentStart + 'T00:00:00');
+  const e = new Date(currentEnd   + 'T00:00:00');
+  const days = Math.round((e.getTime() - s.getTime()) / 86400000);
+  const priorEnd = new Date(s);
+  priorEnd.setDate(s.getDate() - 1);
+  const priorStart = new Date(priorEnd);
+  priorStart.setDate(priorEnd.getDate() - days);
+  return { priorStart: fmtISO(priorStart), priorEnd: fmtISO(priorEnd) };
 }
 
 // ── Data helpers ──────────────────────────────────────────────────────────────
@@ -156,522 +210,489 @@ function filterRows(rows: SheetRow[], start: string, end: string): SheetRow[] {
 
 function computeMetrics(rows: SheetRow[]): PeriodMetrics {
   let totalSpend = 0, totalFundedDollars = 0, totalFunded = 0;
-  const chMap: Record<string, { spend: number; fundedDollars: number; funded: number }> = {};
+  const chMap: Record<string, { spend: number; fundedDollars: number; funded: number; tofu: number }> = {};
   for (const r of rows) {
-    totalSpend        += r.actuals.spend;
+    totalSpend         += r.actuals.spend;
     totalFundedDollars += r.actuals.fundedDollars;
-    totalFunded       += r.actuals.funded;
+    totalFunded        += r.actuals.funded;
     for (const [ch, m] of Object.entries(r.channels ?? {})) {
-      if (!chMap[ch]) chMap[ch] = { spend: 0, fundedDollars: 0, funded: 0 };
+      if (!chMap[ch]) chMap[ch] = { spend: 0, fundedDollars: 0, funded: 0, tofu: 0 };
       chMap[ch].spend         += m.spend;
       chMap[ch].fundedDollars += m.fundedDollars;
       chMap[ch].funded        += m.funded;
+      chMap[ch].tofu          += m.tofu ?? 0;
     }
   }
   const totalRoas = totalSpend > 0 ? (totalFundedDollars / totalSpend) * 100 : 0;
   const cpFunded  = totalFunded > 0 ? totalSpend / totalFunded : 0;
   const channels  = Object.entries(chMap)
     .filter(([, d]) => d.spend > 0 || d.fundedDollars > 0)
-    .map(([name, d]) => ({
-      name, spend: d.spend, fundedDollars: d.fundedDollars, funded: d.funded,
-      roas: d.spend > 0 ? (d.fundedDollars / d.spend) * 100 : 0,
-    }))
+    .map(([name, d]) => toChannelMetric(name, d))
     .sort((a, b) => a.name.localeCompare(b.name));
   return { totalSpend, totalFundedDollars, totalFunded, totalRoas, cpFunded, channels };
 }
 
-// ── Display helpers ───────────────────────────────────────────────────────────
-
-function pctDelta(a: number, b: number) {
-  if (b === 0) return a > 0 ? 100 : 0;
-  return ((a - b) / b) * 100;
+interface AggMetrics {
+  spend: number; tofu: number; funded: number; fundedDollars: number;
+  cpTofu: number; cpFunded: number; roas: number;
 }
 
+function aggregateChannels(channels: ChannelMetric[], names: string[]): AggMetrics {
+  let spend = 0, tofu = 0, funded = 0, fundedDollars = 0;
+  for (const name of names) {
+    const ch = channels.find(c => c.name === name);
+    if (!ch) continue;
+    spend += ch.spend; tofu += ch.tofu; funded += ch.funded; fundedDollars += ch.fundedDollars;
+  }
+  return {
+    spend, tofu, funded, fundedDollars,
+    cpTofu:   tofu   > 0 ? spend / tofu   : 0,
+    cpFunded: funded > 0 ? spend / funded  : 0,
+    roas:     spend  > 0 ? fundedDollars / spend : 0,
+  };
+}
+
+// ── Display helpers ───────────────────────────────────────────────────────────
+
+function fmtC(n: number): string    { return '$' + Math.round(n).toLocaleString('en-US'); }
+function fmtN(n: number): string    { return Math.round(n).toLocaleString('en-US'); }
+function fmtRoas(n: number): string { return n.toFixed(2) + 'x'; }
+function fmtPct(n: number): string  { return n.toFixed(0) + '%'; }
+
 function DeltaBadge({ a, b }: { a: number; b: number }) {
-  const pct = pctDelta(a, b);
+  const pct = b === 0 ? (a > 0 ? 100 : 0) : ((a - b) / b) * 100;
   if (Math.abs(pct) < 0.5) return <span className="text-zinc-600 text-xs">—</span>;
   const cls = pct >= 0 ? 'text-emerald-400' : 'text-red-400';
   return <span className={`text-xs font-medium ${cls}`}>{pct >= 0 ? '+' : ''}{pct.toFixed(1)}%</span>;
 }
 
-function fmtC(n: number) { return '$' + Math.round(n).toLocaleString('en-US'); }
-function fmtP(n: number) { return n.toFixed(0) + '%'; }
-function fmtN(n: number) { return Math.round(n).toLocaleString('en-US'); }
+function DeltaCell({ curr, prev, lowerIsBetter }: { curr: number; prev: number; lowerIsBetter?: boolean }) {
+  if (prev === 0) return <span className="text-zinc-600 text-xs">—</span>;
+  const pct = ((curr - prev) / prev) * 100;
+  if (Math.abs(pct) < 0.5) return <span className="text-zinc-600 text-xs">0%</span>;
+  const positive = lowerIsBetter ? pct < 0 : pct > 0;
+  const cls = positive ? 'text-emerald-400' : 'text-red-400';
+  return <span className={`text-xs font-medium ${cls}`}>{pct >= 0 ? '+' : ''}{pct.toFixed(1)}%</span>;
+}
+
+const NACell = () => <span className="text-zinc-600 text-xs">N/a</span>;
 
 const INPUT_CLS = 'bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-white text-xs focus:outline-none focus:border-cyan-500 [color-scheme:dark]';
 const MODE_BTN  = (active: boolean) =>
   `px-4 py-1.5 text-sm font-medium rounded-lg transition-colors ${active ? 'bg-zinc-700 text-white' : 'text-zinc-500 hover:text-zinc-300'}`;
 
+// shared table cell classes
+const TH      = 'text-center px-2 py-3 text-xs uppercase tracking-wider font-medium text-white';
+const TH_DIM  = 'text-center px-2 py-3 text-xs uppercase tracking-wider font-medium text-zinc-400';
+const TD_NUM  = 'px-2 py-3 text-center font-mono text-zinc-300 text-xs';
+const TD_DLTA = 'px-2 py-3 text-center text-xs';
+
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export default function SnapshotTab({ sheetsData, stateRef }: SnapshotTabProps) {
   const saved = stateRef.current;
+  const initMode  = saved?.mode ?? 'wow';
+  const initDates = saved ? { aStart: saved.aStart, aEnd: saved.aEnd } : datesForMode(initMode);
 
-  const initMode   = saved?.mode ?? 'wow';
-  const initDates  = saved ? { aStart: saved.aStart, aEnd: saved.aEnd, bStart: saved.bStart, bEnd: saved.bEnd }
-                           : datesForMode(initMode);
-
-  const [mode,   setMode]   = useState<SnapshotMode>(initMode);
+  const [mode,           setMode]           = useState<SnapshotMode>(initMode);
+  const [comparisonMode, setComparisonMode] = useState<ComparisonMode>('previous');
   const [aStart, setAStart] = useState(initDates.aStart);
   const [aEnd,   setAEnd]   = useState(initDates.aEnd);
-  const [bStart, setBStart] = useState(initDates.bStart);
-  const [bEnd,   setBEnd]   = useState(initDates.bEnd);
+  const [bStart, setBStart] = useState(saved?.bStart ?? '');
+  const [bEnd,   setBEnd]   = useState(saved?.bEnd   ?? '');
   const [mA,     setMA]     = useState<PeriodMetrics | null>(saved?.mA ?? null);
   const [mB,     setMB]     = useState<PeriodMetrics | null>(saved?.mB ?? null);
+  const [channelFilter, setChannelFilter] = useState<string>('all');
+  const [panelOpen, setPanelOpen] = useState(false);
+  const aEndRef   = useRef<HTMLInputElement>(null);
+  const bEndRef   = useRef<HTMLInputElement>(null);
+  const panelRef  = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
-  // Focused view state
-  const [selectedMetric, setSelectedMetric] = useState<MetricKey>('fundedDollars');
-  const [focusSort, setFocusSort] = useState<{ key: FocusSortKey; dir: 'asc' | 'desc' }>({ key: 'a', dir: 'desc' });
-  const [showAllMetrics, setShowAllMetrics] = useState(false);
+  // Close panel on click outside
+  useEffect(() => {
+    if (!panelOpen) return;
+    function onMouseDown(e: MouseEvent) {
+      const t = e.target as Node;
+      if (!panelRef.current?.contains(t) && !triggerRef.current?.contains(t)) {
+        setPanelOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', onMouseDown);
+    return () => document.removeEventListener('mousedown', onMouseDown);
+  }, [panelOpen]);
 
-  // Full table sort
-  const [chSort, setChSort] = useState<{ key: ChSortKey; dir: 'desc' | 'asc' } | null>(null);
-  const [channelGroup, setChannelGroup] = useState<ChannelGroup>('all');
-  const aEndRef = useRef<HTMLInputElement>(null);
-  const bEndRef = useRef<HTMLInputElement>(null);
+  // Auto-run compare when data first loads (no saved state)
+  useEffect(() => {
+    if (sheetsData && !mA) {
+      handleCompare();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sheetsData]);
+
+  const { priorStart, priorEnd } = useMemo(() => {
+    if (!aStart || !aEnd) return { priorStart: '', priorEnd: '' };
+    return derivePriorPeriod(aStart, aEnd);
+  }, [aStart, aEnd]);
+
+  // Effective comparison dates — either auto-derived or custom
+  const effPriorStart = comparisonMode === 'custom' ? bStart : priorStart;
+  const effPriorEnd   = comparisonMode === 'custom' ? bEnd   : priorEnd;
 
   const handleModeChange = (m: SnapshotMode) => {
     setMode(m);
-    if (m !== 'custom') {
-      const d = datesForMode(m);
-      setAStart(d.aStart); setAEnd(d.aEnd);
-      setBStart(d.bStart); setBEnd(d.bEnd);
-    }
+    if (m !== 'custom') { const d = datesForMode(m); setAStart(d.aStart); setAEnd(d.aEnd); }
   };
 
   const handleCompare = useCallback(() => {
-    if (!sheetsData || !aStart || !aEnd || !bStart || !bEnd) return;
+    if (!sheetsData || !aStart || !aEnd || !effPriorStart || !effPriorEnd) return;
     const metA = computeMetrics(filterRows(sheetsData.daily, aStart, aEnd));
-    const metB = computeMetrics(filterRows(sheetsData.daily, bStart, bEnd));
+    const metB = computeMetrics(filterRows(sheetsData.daily, effPriorStart, effPriorEnd));
     setMA(metA); setMB(metB);
-    stateRef.current = { mode, aStart, aEnd, bStart, bEnd, mA: metA, mB: metB };
-  }, [sheetsData, mode, aStart, aEnd, bStart, bEnd, stateRef]);
+    stateRef.current = { mode, aStart, aEnd, bStart: effPriorStart, bEnd: effPriorEnd, mA: metA, mB: metB };
+  }, [sheetsData, mode, aStart, aEnd, effPriorStart, effPriorEnd, stateRef]);
 
-  // Full table sort helpers
-  const handleChSort = (key: ChSortKey) => {
-    setChSort(prev => {
-      if (!prev || prev.key !== key) return { key, dir: 'desc' };
-      if (prev.dir === 'desc') return { key, dir: 'asc' };
-      return null;
-    });
-  };
+  const handleApply = useCallback(() => {
+    handleCompare();
+    setPanelOpen(false);
+  }, [handleCompare]);
 
-  const sortArrow = (key: ChSortKey) => {
-    if (!chSort || chSort.key !== key) return <span className="text-zinc-700 ml-0.5">↕</span>;
-    return <span className="text-cyan-400 ml-0.5">{chSort.dir === 'desc' ? '↓' : '↑'}</span>;
-  };
-
-  const focusSortArrow = (key: FocusSortKey) => {
-    if (focusSort.key !== key) return <span className="text-zinc-700 ml-0.5">↕</span>;
-    return <span className="text-cyan-400 ml-0.5">{focusSort.dir === 'desc' ? '↓' : '↑'}</span>;
-  };
-
-  const handleFocusSort = (key: FocusSortKey) => {
-    setFocusSort(prev => prev.key === key && prev.dir === 'desc' ? { key, dir: 'asc' } : { key, dir: 'desc' });
-  };
-
-  const aLabel = fmtRangeLabel(aStart, aEnd);
-  const bLabel = fmtRangeLabel(bStart, bEnd);
-
-  // All unique channel names from both periods
-  const allChannelNames = useMemo(() => {
-    if (!mA || !mB) return [];
-    return Array.from(new Set([...mA.channels.map(c => c.name), ...mB.channels.map(c => c.name)]))
-      .sort((a, b) => a.localeCompare(b));
+  const allRawNames = useMemo(() => {
+    if (!mA) return [] as string[];
+    const names = new Set([...mA.channels.map(c => c.name), ...(mB?.channels.map(c => c.name) ?? [])]);
+    return Array.from(names);
   }, [mA, mB]);
 
-  // Focused view: channels with non-zero value in either period for the selected metric
-  const focusRows = useMemo(() => {
-    if (!mA || !mB) return [];
-    const rows = allChannelNames
-      .map(name => {
-        const cA = mA.channels.find(c => c.name === name) ?? { name, spend: 0, fundedDollars: 0, funded: 0, roas: 0 };
-        const cB = mB.channels.find(c => c.name === name) ?? { name, spend: 0, fundedDollars: 0, funded: 0, roas: 0 };
-        const vA = getChMetricVal(cA, selectedMetric);
-        const vB = getChMetricVal(cB, selectedMetric);
-        return { name, cA, cB, vA, vB, delta: pctDelta(vA, vB) };
-      })
-      .filter(r => r.vA > 0 || r.vB > 0);
+  const dropdownOptions = useMemo(() => getDropdownOptions(allRawNames), [allRawNames]);
 
-    const dir = focusSort.dir === 'desc' ? -1 : 1;
-    return [...rows].sort((a, b) => {
-      switch (focusSort.key) {
-        case 'channel': return a.name.localeCompare(b.name) * dir;
-        case 'a':       return (a.vA - b.vA) * dir;
-        case 'b':       return (a.vB - b.vB) * dir;
-        case 'delta':   return (a.delta - b.delta) * dir;
-      }
-    });
-  }, [mA, mB, allChannelNames, selectedMetric, focusSort]);
+  const { rows: tableRows, showSubtotal } = useMemo((): { rows: TableRow[]; showSubtotal: boolean } => {
+    if (!mA || !mB) return { rows: [], showSubtotal: false };
+    return getTableData(channelFilter, mA.channels, mB.channels);
+  }, [channelFilter, mA, mB]);
 
-  // Top Movers: channels with >= $500 spend in Period A
-  const topMovers = useMemo(() => {
-    if (!mA || !mB) return null;
-    const eligible = allChannelNames
-      .map(name => {
-        const cA = mA.channels.find(c => c.name === name) ?? { name, spend: 0, fundedDollars: 0, funded: 0, roas: 0 };
-        const cB = mB.channels.find(c => c.name === name) ?? { name, spend: 0, fundedDollars: 0, funded: 0, roas: 0 };
-        const vA = getChMetricVal(cA, selectedMetric);
-        const vB = getChMetricVal(cB, selectedMetric);
-        return { name, vA, vB, delta: pctDelta(vA, vB), spend: cA.spend };
-      })
-      .filter(r => r.spend >= 500 && (r.vA > 0 || r.vB > 0));
+  const filterRawNames = useMemo(
+    () => getRawNamesForDisplay(channelFilter, allRawNames),
+    [channelFilter, allRawNames],
+  );
 
-    if (eligible.length === 0) return null;
+  const currSummary  = useMemo(() => mA ? aggregateChannels(mA.channels, filterRawNames) : null, [mA, filterRawNames]);
+  const priorSummary = useMemo(() => mB ? aggregateChannels(mB.channels, filterRawNames) : null, [mB, filterRawNames]);
 
-    const gainer    = [...eligible].sort((a, b) => b.delta - a.delta)[0];
-    const decliner  = [...eligible].sort((a, b) => a.delta - b.delta)[0];
-    const stable    = [...eligible].sort((a, b) => Math.abs(a.delta) - Math.abs(b.delta))[0];
-
-    return { gainer, decliner, stable };
-  }, [mA, mB, allChannelNames, selectedMetric]);
-
-  // Full table helpers
-  const filteredChannelNames = useMemo(() => {
-    if (channelGroup === 'all') return allChannelNames;
-    return allChannelNames.filter(name => classifyChannel(name) === channelGroup);
-  }, [allChannelNames, channelGroup]);
-
-  const sortedChannelNames = useMemo(() => {
-    if (!chSort || !mA || !mB) return filteredChannelNames;
-    const dir = chSort.dir === 'desc' ? -1 : 1;
-    return [...filteredChannelNames].sort((nx, ny) => {
-      const xA = mA.channels.find(c => c.name === nx) ?? { spend: 0, fundedDollars: 0, roas: 0, name: nx, funded: 0 };
-      const xB = mB.channels.find(c => c.name === nx) ?? { spend: 0, fundedDollars: 0, roas: 0, name: nx, funded: 0 };
-      const yA = mA.channels.find(c => c.name === ny) ?? { spend: 0, fundedDollars: 0, roas: 0, name: ny, funded: 0 };
-      const yB = mB.channels.find(c => c.name === ny) ?? { spend: 0, fundedDollars: 0, roas: 0, name: ny, funded: 0 };
-      let vx = 0, vy = 0;
-      switch (chSort.key) {
-        case 'spendA':      vx = xA.spend;         vy = yA.spend;         break;
-        case 'spendB':      vx = xB.spend;         vy = yB.spend;         break;
-        case 'spendDelta':  vx = pctDelta(xA.spend, xB.spend); vy = pctDelta(yA.spend, yB.spend); break;
-        case 'fundedA':     vx = xA.fundedDollars; vy = yA.fundedDollars; break;
-        case 'fundedB':     vx = xB.fundedDollars; vy = yB.fundedDollars; break;
-        case 'fundedDelta': vx = pctDelta(xA.fundedDollars, xB.fundedDollars); vy = pctDelta(yA.fundedDollars, yB.fundedDollars); break;
-        case 'roasA':       vx = xA.roas;          vy = yA.roas;          break;
-        case 'roasB':       vx = xB.roas;          vy = yB.roas;          break;
-        case 'roasDelta':   vx = pctDelta(xA.roas, xB.roas); vy = pctDelta(yA.roas, yB.roas); break;
-      }
-      return (vx - vy) * dir;
-    });
-  }, [filteredChannelNames, chSort, mA, mB]);
-
-  const groupCounts = useMemo(() => {
-    const counts: Partial<Record<ChannelGroup, number>> = { all: allChannelNames.length };
-    for (const name of allChannelNames) {
-      const g = classifyChannel(name);
-      counts[g] = (counts[g] ?? 0) + 1;
-    }
-    return counts;
-  }, [allChannelNames]);
+  const currentLabel = fmtRangeLabel(aStart, aEnd);
+  const priorLabel   = fmtRangeLabel(effPriorStart, effPriorEnd);
 
   return (
     <div className="space-y-6">
 
       {/* ── Controls ── */}
-      <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-5">
-        <h2 className="text-base font-semibold text-white flex items-center gap-2">
-          <span className="w-2 h-2 bg-cyan-400 rounded-full" />
-          Snapshot Comparison
-        </h2>
-        <p className="text-xs text-zinc-500 mt-0.5 mb-4">Compare performance across two time periods</p>
+      <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-5 py-4">
+        <div className="flex items-center justify-between gap-4 flex-wrap">
+          {/* Title */}
+          <h2 className="text-base font-semibold text-white flex items-center gap-2">
+            <span className="w-2 h-2 bg-cyan-400 rounded-full" />
+            Snapshot
+          </h2>
 
-        <div className="flex items-center gap-1 bg-zinc-800 rounded-lg p-1 w-fit mb-3">
-          {(['wow', 'mom', 'custom'] as SnapshotMode[]).map(m => (
-            <button key={m} onClick={() => handleModeChange(m)} className={MODE_BTN(mode === m)}>
-              {m === 'wow' ? 'WoW' : m === 'mom' ? 'MoM' : 'Custom'}
-            </button>
-          ))}
-        </div>
+          {/* Right-side controls */}
+          <div className="flex items-center gap-2">
 
-        {aStart && aEnd && bStart && bEnd && (
-          <p className="text-xs text-zinc-500 mb-3">
-            Period A: <span className="text-zinc-300">{fmtFullLabel(aStart, aEnd)}</span>
-            <span className="mx-2 text-zinc-700">vs</span>
-            Period B: <span className="text-zinc-300">{fmtFullLabel(bStart, bEnd)}</span>
-          </p>
-        )}
-
-        {mode === 'custom' && (
-          <div className="flex flex-wrap items-end gap-6 mb-4">
-            <div className="space-y-1.5">
-              <div className="text-xs font-medium text-zinc-400">Period A</div>
-              <div className="flex items-center gap-2">
-                <input type="date" value={aStart}
-                  onChange={e => { setAStart(e.target.value); if (e.target.value) setTimeout(() => aEndRef.current?.showPicker?.(), 50); }}
-                  className={INPUT_CLS} />
-                <span className="text-zinc-600 text-xs">to</span>
-                <input ref={aEndRef} type="date" value={aEnd}
-                  onChange={e => setAEnd(e.target.value)}
-                  className={INPUT_CLS} />
-              </div>
-            </div>
-            <div className="text-zinc-600 text-sm pb-1.5">vs</div>
-            <div className="space-y-1.5">
-              <div className="text-xs font-medium text-zinc-400">Period B</div>
-              <div className="flex items-center gap-2">
-                <input type="date" value={bStart}
-                  onChange={e => { setBStart(e.target.value); if (e.target.value) setTimeout(() => bEndRef.current?.showPicker?.(), 50); }}
-                  className={INPUT_CLS} />
-                <span className="text-zinc-600 text-xs">to</span>
-                <input ref={bEndRef} type="date" value={bEnd}
-                  onChange={e => setBEnd(e.target.value)}
-                  className={INPUT_CLS} />
-              </div>
-            </div>
-          </div>
-        )}
-
-        <div className="flex items-center gap-3 flex-wrap">
-          <button
-            onClick={handleCompare}
-            disabled={!sheetsData || !aStart || !aEnd || !bStart || !bEnd}
-            className="px-4 py-1.5 bg-cyan-700 hover:bg-cyan-600 disabled:opacity-50 text-white text-sm font-medium rounded-lg transition-colors"
+          {/* Channel dropdown — always visible */}
+          <select
+            value={channelFilter}
+            onChange={e => setChannelFilter(e.target.value)}
+            className="bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 rounded-lg px-3 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-cyan-500 transition-colors"
           >
-            Compare
-          </button>
-          {!sheetsData && <span className="text-xs text-zinc-500">Loading data…</span>}
+            <option value="all">All Channels</option>
+            {dropdownOptions.map(name => (
+              <option key={name} value={name}>{name}</option>
+            ))}
+          </select>
+
+          {/* Compact date trigger + anchored panel */}
+          <div className="relative">
+            <button
+              ref={triggerRef}
+              onClick={() => setPanelOpen(v => !v)}
+              className="flex items-center gap-1.5 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 rounded-lg px-3 py-1.5 text-xs transition-colors"
+            >
+              {aStart && aEnd ? (
+                <>
+                  <span className="text-zinc-200 font-medium">{currentLabel}</span>
+                  <span className="text-zinc-500 mx-0.5">vs</span>
+                  <span className="text-zinc-400">{effPriorStart && effPriorEnd ? priorLabel : '—'}</span>
+                </>
+              ) : (
+                <span className="text-zinc-400">Select dates</span>
+              )}
+              <svg className={`w-3 h-3 ml-1 text-zinc-500 transition-transform ${panelOpen ? 'rotate-180' : ''}`} viewBox="0 0 12 12" fill="none">
+                <path d="M2 4l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
+              </svg>
+            </button>
+
+            {/* Dropdown panel */}
+            {panelOpen && (
+              <div
+                ref={panelRef}
+                className="absolute right-0 top-full mt-2 z-50 bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl p-4 w-80"
+              >
+                {/* Current period */}
+                <div className="mb-4">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-medium text-zinc-400 uppercase tracking-wider">Current</span>
+                    {/* Preset tabs */}
+                    <div className="flex items-center gap-0.5 bg-zinc-800 rounded-md p-0.5">
+                      {(['wow', 'mom', 'custom'] as SnapshotMode[]).map(m => (
+                        <button
+                          key={m}
+                          onClick={() => handleModeChange(m)}
+                          className={`px-2.5 py-1 text-xs font-medium rounded transition-colors ${mode === m ? 'bg-zinc-700 text-white' : 'text-zinc-500 hover:text-zinc-300'}`}
+                        >
+                          {m === 'wow' ? 'WoW' : m === 'mom' ? 'MoM' : 'Custom'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="date"
+                      value={aStart}
+                      onChange={e => { setAStart(e.target.value); if (e.target.value) setTimeout(() => aEndRef.current?.showPicker?.(), 50); }}
+                      className={INPUT_CLS + ' flex-1'}
+                    />
+                    <span className="text-zinc-600 text-xs">to</span>
+                    <input
+                      ref={aEndRef}
+                      type="date"
+                      value={aEnd}
+                      onChange={e => setAEnd(e.target.value)}
+                      className={INPUT_CLS + ' flex-1'}
+                    />
+                  </div>
+                </div>
+
+                {/* Divider */}
+                <div className="border-t border-zinc-800 mb-4" />
+
+                {/* Comparison period */}
+                <div className="mb-4">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-medium text-zinc-400 uppercase tracking-wider">Compare to</span>
+                    {/* Comparison mode toggle */}
+                    <div className="flex items-center gap-0.5 bg-zinc-800 rounded-md p-0.5">
+                      {(['previous', 'custom'] as ComparisonMode[]).map(cm => (
+                        <button
+                          key={cm}
+                          onClick={() => setComparisonMode(cm)}
+                          className={`px-2.5 py-1 text-xs font-medium rounded transition-colors ${comparisonMode === cm ? 'bg-zinc-700 text-white' : 'text-zinc-500 hover:text-zinc-300'}`}
+                        >
+                          {cm === 'previous' ? 'Auto' : 'Custom'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {comparisonMode === 'previous' ? (
+                    <div className="flex items-center gap-2 px-2.5 py-1.5 bg-zinc-800/60 rounded-lg">
+                      <span className="text-zinc-400 text-xs">{effPriorStart && effPriorEnd ? fmtFullLabel(effPriorStart, effPriorEnd) : '—'}</span>
+                      <span className="text-zinc-600 text-[10px] ml-auto">previous period</span>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="date"
+                        value={bStart}
+                        onChange={e => { setBStart(e.target.value); if (e.target.value) setTimeout(() => bEndRef.current?.showPicker?.(), 50); }}
+                        className={INPUT_CLS + ' flex-1'}
+                      />
+                      <span className="text-zinc-600 text-xs">to</span>
+                      <input
+                        ref={bEndRef}
+                        type="date"
+                        value={bEnd}
+                        onChange={e => setBEnd(e.target.value)}
+                        className={INPUT_CLS + ' flex-1'}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Apply */}
+                <button
+                  onClick={handleApply}
+                  disabled={!sheetsData || !aStart || !aEnd || !effPriorStart || !effPriorEnd}
+                  className="w-full py-1.5 bg-cyan-700 hover:bg-cyan-600 disabled:opacity-50 text-white text-xs font-medium rounded-lg transition-colors"
+                >
+                  {!sheetsData ? 'Loading data…' : 'Apply'}
+                </button>
+              </div>
+            )}
+          </div>
+          </div>{/* end right-side controls */}
         </div>
       </div>
 
-      {mA && mB && (
+      {mA && mB && currSummary && priorSummary && (
         <>
-          {/* ── Summary KPI cards ── */}
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-            {([
-              { label: 'Total Spend',      a: fmtC(mA.totalSpend),          b: fmtC(mB.totalSpend),          va: mA.totalSpend,          vb: mB.totalSpend },
-              { label: 'Funded $',         a: fmtC(mA.totalFundedDollars),  b: fmtC(mB.totalFundedDollars),  va: mA.totalFundedDollars,  vb: mB.totalFundedDollars },
-              { label: 'Funded ROAS',      a: fmtP(mA.totalRoas),           b: fmtP(mB.totalRoas),           va: mA.totalRoas,           vb: mB.totalRoas },
-              { label: 'Funded Investors', a: fmtN(mA.totalFunded),         b: fmtN(mB.totalFunded),         va: mA.totalFunded,         vb: mB.totalFunded },
-              { label: 'Cost per Funded',
-                a: mA.cpFunded > 0 ? fmtC(mA.cpFunded) : '—',
-                b: mB.cpFunded > 0 ? fmtC(mB.cpFunded) : '—',
-                va: mA.cpFunded, vb: mB.cpFunded },
-            ] as const).map(card => (
-              <div key={card.label} className="bg-zinc-900 border border-zinc-700 rounded-xl p-4">
-                <div className="text-xs text-zinc-500 mb-1.5">{card.label}</div>
-                <div className="text-white font-semibold text-base">{card.a}</div>
-                <div className="text-zinc-500 text-xs mt-0.5">vs {card.b}</div>
-                <div className="mt-1.5"><DeltaBadge a={card.va} b={card.vb} /></div>
-              </div>
-            ))}
+          {/* ── Period Comparison card ── */}
+          <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
+            <div className="px-5 py-3 border-b border-zinc-700">
+              <h3 className="text-xs font-medium uppercase tracking-wider text-zinc-500">Period Comparison</h3>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full" style={{ minWidth: '1100px' }}>
+                <thead>
+                  <tr className="bg-zinc-800/50 border-b border-zinc-700">
+                    <th className="text-center px-4 py-3 text-xs uppercase tracking-wider font-medium text-white">Timeframe</th>
+                    <th className={TH}>Spend</th>
+                    <th className={TH_DIM}>Δ</th>
+                    <th className={TH}>TOFU</th>
+                    <th className={TH_DIM}>Δ</th>
+                    <th className={`${TH} whitespace-nowrap`}>CP TOFU</th>
+                    <th className={TH_DIM}>Δ</th>
+                    <th className={TH}>Funded</th>
+                    <th className={TH_DIM}>Δ</th>
+                    <th className={`${TH} whitespace-nowrap`}>CP Funded</th>
+                    <th className={TH_DIM}>Δ</th>
+                    <th className={`${TH} whitespace-nowrap`}>ROAS</th>
+                    <th className={TH_DIM}>Δ</th>
+                    <th className={`${TH} whitespace-nowrap`}>Funded $</th>
+                    <th className={TH_DIM}>Δ</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-800">
+                  {/* Current period */}
+                  <tr className="hover:bg-zinc-800/40 transition-colors">
+                    <td className="px-4 py-3 text-center font-medium font-sans whitespace-nowrap text-zinc-100 text-xs">{currentLabel}</td>
+                    <td className={TD_NUM}>{fmtC(currSummary.spend)}</td>
+                    <td className={TD_DLTA}><DeltaCell curr={currSummary.spend} prev={priorSummary.spend} /></td>
+                    <td className={TD_NUM}>{currSummary.tofu > 0 ? fmtN(currSummary.tofu) : '—'}</td>
+                    <td className={TD_DLTA}><DeltaCell curr={currSummary.tofu} prev={priorSummary.tofu} /></td>
+                    <td className={TD_NUM}>{currSummary.cpTofu > 0 ? fmtC(currSummary.cpTofu) : '—'}</td>
+                    <td className={TD_DLTA}><DeltaCell curr={currSummary.cpTofu} prev={priorSummary.cpTofu} lowerIsBetter /></td>
+                    <td className={TD_NUM}>{currSummary.funded > 0 ? fmtN(currSummary.funded) : '—'}</td>
+                    <td className={TD_DLTA}><DeltaCell curr={currSummary.funded} prev={priorSummary.funded} /></td>
+                    <td className={TD_NUM}>{currSummary.cpFunded > 0 ? fmtC(currSummary.cpFunded) : '—'}</td>
+                    <td className={TD_DLTA}><DeltaCell curr={currSummary.cpFunded} prev={priorSummary.cpFunded} lowerIsBetter /></td>
+                    <td className={TD_NUM}>{currSummary.roas > 0 ? fmtRoas(currSummary.roas) : '—'}</td>
+                    <td className={TD_DLTA}><DeltaCell curr={currSummary.roas} prev={priorSummary.roas} /></td>
+                    <td className={TD_NUM}>{fmtC(currSummary.fundedDollars)}</td>
+                    <td className={TD_DLTA}><DeltaCell curr={currSummary.fundedDollars} prev={priorSummary.fundedDollars} /></td>
+                  </tr>
+                  {/* Prior period — muted, no deltas */}
+                  <tr className="hover:bg-zinc-800/40 transition-colors">
+                    <td className="px-4 py-3 text-center font-medium font-sans whitespace-nowrap text-zinc-500 text-xs">{priorLabel}</td>
+                    <td className="px-2 py-3 text-center font-mono text-zinc-500 text-xs">{fmtC(priorSummary.spend)}</td>
+                    <td className="px-2 py-3" />
+                    <td className="px-2 py-3 text-center font-mono text-zinc-500 text-xs">{priorSummary.tofu > 0 ? fmtN(priorSummary.tofu) : '—'}</td>
+                    <td className="px-2 py-3" />
+                    <td className="px-2 py-3 text-center font-mono text-zinc-500 text-xs">{priorSummary.cpTofu > 0 ? fmtC(priorSummary.cpTofu) : '—'}</td>
+                    <td className="px-2 py-3" />
+                    <td className="px-2 py-3 text-center font-mono text-zinc-500 text-xs">{priorSummary.funded > 0 ? fmtN(priorSummary.funded) : '—'}</td>
+                    <td className="px-2 py-3" />
+                    <td className="px-2 py-3 text-center font-mono text-zinc-500 text-xs">{priorSummary.cpFunded > 0 ? fmtC(priorSummary.cpFunded) : '—'}</td>
+                    <td className="px-2 py-3" />
+                    <td className="px-2 py-3 text-center font-mono text-zinc-500 text-xs">{priorSummary.roas > 0 ? fmtRoas(priorSummary.roas) : '—'}</td>
+                    <td className="px-2 py-3" />
+                    <td className="px-2 py-3 text-center font-mono text-zinc-500 text-xs">{fmtC(priorSummary.fundedDollars)}</td>
+                    <td className="px-2 py-3" />
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </div>
 
-          {/* ── Channel Breakdown ── */}
-          {allChannelNames.length > 0 && (
+          {/* ── Channel Breakdown card ── */}
+          {dropdownOptions.length > 0 && (
             <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
 
-              {/* Header + metric selector */}
-              <div className="px-4 py-3 border-b border-zinc-700">
-                <div className="flex items-start justify-between gap-2 flex-wrap">
-                  <div>
-                    <h3 className="text-sm font-semibold text-white">Channel Breakdown</h3>
-                    <p className="text-xs text-zinc-500 mt-0.5">{aLabel} vs {bLabel}</p>
-                  </div>
-                </div>
-                {/* Metric pills */}
-                <div className="flex flex-wrap gap-2 mt-3">
-                  {METRIC_PILLS.map(pill => (
-                    <button
-                      key={pill.key}
-                      onClick={() => { setSelectedMetric(pill.key); setFocusSort({ key: 'a', dir: 'desc' }); }}
-                      className={`px-3 py-1 text-xs font-medium rounded-full transition-colors border ${
-                        selectedMetric === pill.key
-                          ? 'bg-cyan-600 border-cyan-600 text-white'
-                          : 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:text-zinc-200 hover:border-zinc-500'
-                      }`}
-                    >
-                      {pill.label}
-                    </button>
-                  ))}
-                </div>
+              {/* Card header — no dropdown here, controlled by Period Comparison */}
+              <div className="px-5 py-3 border-b border-zinc-700">
+                <h3 className="text-xs font-medium uppercase tracking-wider text-zinc-500">Channel Breakdown</h3>
               </div>
 
-              {/* Top Movers */}
-              {topMovers && (
-                <div className="px-4 py-3 border-b border-zinc-800">
-                  <p className="text-xs font-medium text-zinc-500 mb-2">Top Movers</p>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    {[
-                      { title: 'Biggest Gainer', data: topMovers.gainer, accent: 'text-emerald-400', bg: 'rgba(52,211,153,0.06)', border: 'rgba(52,211,153,0.2)' },
-                      { title: 'Biggest Decliner', data: topMovers.decliner, accent: 'text-red-400', bg: 'rgba(248,113,113,0.06)', border: 'rgba(248,113,113,0.2)' },
-                      { title: 'Most Consistent', data: topMovers.stable, accent: 'text-zinc-400', bg: 'rgba(113,113,122,0.06)', border: 'rgba(113,113,122,0.2)' },
-                    ].map(({ title, data, accent, bg, border }) => (
-                      <div key={title} className="rounded-lg px-3 py-2.5" style={{ backgroundColor: bg, border: `1px solid ${border}` }}>
-                        <p className="text-[10px] font-medium text-zinc-500 mb-1 uppercase tracking-wide">{title}</p>
-                        <p className="text-sm font-semibold text-white truncate">{data.name}</p>
-                        <div className="flex items-center gap-2 mt-1">
-                          <span className="text-xs text-zinc-300">{fmtMetricVal(data.vA, selectedMetric)}</span>
-                          <span className="text-zinc-700 text-xs">vs</span>
-                          <span className="text-xs text-zinc-500">{fmtMetricVal(data.vB, selectedMetric)}</span>
-                          <span className={`text-xs font-semibold ml-auto ${accent}`}>
-                            {data.delta >= 0 ? '+' : ''}{data.delta.toFixed(1)}%
-                          </span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Focused table */}
+              {/* Channel table */}
               <div className="overflow-x-auto">
-                {focusRows.length === 0 ? (
-                  <div className="py-10 text-center text-zinc-600 text-sm">No channel data for this metric</div>
+                {tableRows.length === 0 ? (
+                  <div className="py-10 text-center text-zinc-600 text-sm">No channel data</div>
                 ) : (
-                  <table className="w-full text-xs" style={{ minWidth: '480px' }}>
+                  <table className="w-full" style={{ minWidth: '1100px' }}>
                     <thead>
-                      <tr className="bg-zinc-800/50 border-b border-zinc-700 text-zinc-400 font-medium">
-                        <th
-                          onClick={() => handleFocusSort('channel')}
-                          className="text-left px-4 py-2.5 cursor-pointer hover:text-zinc-200 select-none"
-                        >
-                          Channel {focusSortArrow('channel')}
-                        </th>
-                        <th
-                          onClick={() => handleFocusSort('a')}
-                          className="text-right px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none whitespace-nowrap"
-                        >
-                          {aLabel} {focusSortArrow('a')}
-                        </th>
-                        <th
-                          onClick={() => handleFocusSort('b')}
-                          className="text-right px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none whitespace-nowrap"
-                        >
-                          {bLabel} {focusSortArrow('b')}
-                        </th>
-                        <th
-                          onClick={() => handleFocusSort('delta')}
-                          className="text-right px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none"
-                        >
-                          Δ% {focusSortArrow('delta')}
-                        </th>
+                      <tr className="bg-zinc-800/50 border-b border-zinc-700">
+                        <th className="text-center px-4 py-3 text-xs uppercase tracking-wider font-medium text-white">Channel</th>
+                        <th className={TH}>Spend</th>
+                        <th className={TH_DIM}>Δ</th>
+                        <th className={TH}>TOFU</th>
+                        <th className={TH_DIM}>Δ</th>
+                        <th className={`${TH} whitespace-nowrap`}>CP TOFU</th>
+                        <th className={TH_DIM}>Δ</th>
+                        <th className={TH}>Funded</th>
+                        <th className={TH_DIM}>Δ</th>
+                        <th className={`${TH} whitespace-nowrap`}>CP Funded</th>
+                        <th className={TH_DIM}>Δ</th>
+                        <th className={`${TH} whitespace-nowrap`}>ROAS</th>
+                        <th className={TH_DIM}>Δ</th>
+                        <th className={`${TH} whitespace-nowrap`}>Funded $</th>
+                        <th className={TH_DIM}>Δ</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-zinc-800">
-                      {focusRows.map(row => {
-                        const isGain     = row.delta > 10;
-                        const isDecliner = row.delta < -10;
-                        const rowBg      = isGain ? 'rgba(52,211,153,0.04)' : isDecliner ? 'rgba(248,113,113,0.04)' : 'transparent';
-                        const deltaCls   = isGain ? 'text-emerald-400' : isDecliner ? 'text-red-400' : 'text-zinc-600';
-                        const deltaStr   = Math.abs(row.delta) < 0.5 ? '—' : `${row.delta >= 0 ? '+' : ''}${row.delta.toFixed(1)}%`;
+                      {tableRows.map(({ name, curr, prev, isSubRow }) => {
+                        const hasPrev = prev !== null;
                         return (
-                          <tr key={row.name} style={{ backgroundColor: rowBg }} className="transition-colors hover:brightness-110">
-                            <td className="px-4 py-2.5 text-zinc-200 font-medium">{row.name}</td>
-                            <td className="px-3 py-2.5 text-right font-mono text-zinc-200">{fmtMetricVal(row.vA, selectedMetric)}</td>
-                            <td className="px-3 py-2.5 text-right font-mono text-zinc-500">{fmtMetricVal(row.vB, selectedMetric)}</td>
-                            <td className={`px-3 py-2.5 text-right font-medium ${deltaCls}`}>{deltaStr}</td>
+                          <tr key={name} className="hover:bg-zinc-800/40 transition-colors">
+                            <td className={`px-4 py-3 text-center font-medium font-sans whitespace-nowrap ${isSubRow ? 'text-zinc-400 text-xs' : 'text-zinc-100 text-xs'}`}>
+                              {name}
+                            </td>
+                            <td className={TD_NUM}>{curr ? fmtC(curr.spend) : '—'}</td>
+                            <td className={TD_DLTA}>{hasPrev ? <DeltaCell curr={curr?.spend ?? 0} prev={prev!.spend} /> : <NACell />}</td>
+                            <td className={TD_NUM}>{curr && curr.tofu > 0 ? fmtN(curr.tofu) : '—'}</td>
+                            <td className={TD_DLTA}>{hasPrev ? <DeltaCell curr={curr?.tofu ?? 0} prev={prev!.tofu} /> : <NACell />}</td>
+                            <td className={TD_NUM}>{curr && curr.cpTofu > 0 ? fmtC(curr.cpTofu) : '—'}</td>
+                            <td className={TD_DLTA}>{hasPrev ? <DeltaCell curr={curr?.cpTofu ?? 0} prev={prev!.cpTofu} lowerIsBetter /> : <NACell />}</td>
+                            <td className={TD_NUM}>{curr && curr.funded > 0 ? fmtN(curr.funded) : '—'}</td>
+                            <td className={TD_DLTA}>{hasPrev ? <DeltaCell curr={curr?.funded ?? 0} prev={prev!.funded} /> : <NACell />}</td>
+                            <td className={TD_NUM}>{curr && curr.cpFunded > 0 ? fmtC(curr.cpFunded) : '—'}</td>
+                            <td className={TD_DLTA}>{hasPrev ? <DeltaCell curr={curr?.cpFunded ?? 0} prev={prev!.cpFunded} lowerIsBetter /> : <NACell />}</td>
+                            <td className={TD_NUM}>{curr && curr.roas > 0 ? fmtRoas(curr.roas) : '—'}</td>
+                            <td className={TD_DLTA}>{hasPrev ? <DeltaCell curr={curr?.roas ?? 0} prev={prev!.roas} /> : <NACell />}</td>
+                            <td className={TD_NUM}>{curr ? fmtC(curr.fundedDollars) : '—'}</td>
+                            <td className={TD_DLTA}>{hasPrev ? <DeltaCell curr={curr?.fundedDollars ?? 0} prev={prev!.fundedDollars} /> : <NACell />}</td>
                           </tr>
                         );
                       })}
                     </tbody>
+
+                    {/* Total / Subtotal row */}
+                    {currSummary && (
+                      <tfoot>
+                        <tr className="border-t border-zinc-600 bg-zinc-800/30 text-zinc-100 font-semibold text-xs">
+                          <td className="px-2 py-3 text-center text-xs uppercase tracking-wider text-zinc-400 font-sans">
+                            {showSubtotal ? 'Subtotal' : 'Total'}
+                          </td>
+                          <td className="px-2 py-3 text-center font-mono">{fmtC(currSummary.spend)}</td>
+                          <td className="px-2 py-3 text-center">{priorSummary ? <DeltaCell curr={currSummary.spend} prev={priorSummary.spend} /> : <NACell />}</td>
+                          <td className="px-2 py-3 text-center font-mono">{currSummary.tofu > 0 ? fmtN(currSummary.tofu) : '—'}</td>
+                          <td className="px-2 py-3 text-center">{priorSummary ? <DeltaCell curr={currSummary.tofu} prev={priorSummary.tofu} /> : <NACell />}</td>
+                          <td className="px-2 py-3 text-center font-mono">{currSummary.cpTofu > 0 ? fmtC(currSummary.cpTofu) : '—'}</td>
+                          <td className="px-2 py-3 text-center">{priorSummary ? <DeltaCell curr={currSummary.cpTofu} prev={priorSummary.cpTofu} lowerIsBetter /> : <NACell />}</td>
+                          <td className="px-2 py-3 text-center font-mono">{currSummary.funded > 0 ? fmtN(currSummary.funded) : '—'}</td>
+                          <td className="px-2 py-3 text-center">{priorSummary ? <DeltaCell curr={currSummary.funded} prev={priorSummary.funded} /> : <NACell />}</td>
+                          <td className="px-2 py-3 text-center font-mono">{currSummary.cpFunded > 0 ? fmtC(currSummary.cpFunded) : '—'}</td>
+                          <td className="px-2 py-3 text-center">{priorSummary ? <DeltaCell curr={currSummary.cpFunded} prev={priorSummary.cpFunded} lowerIsBetter /> : <NACell />}</td>
+                          <td className="px-2 py-3 text-center font-mono">{currSummary.roas > 0 ? fmtRoas(currSummary.roas) : '—'}</td>
+                          <td className="px-2 py-3 text-center">{priorSummary ? <DeltaCell curr={currSummary.roas} prev={priorSummary.roas} /> : <NACell />}</td>
+                          <td className="px-2 py-3 text-center font-mono">{fmtC(currSummary.fundedDollars)}</td>
+                          <td className="px-2 py-3 text-center">{priorSummary ? <DeltaCell curr={currSummary.fundedDollars} prev={priorSummary.fundedDollars} /> : <NACell />}</td>
+                        </tr>
+                      </tfoot>
+                    )}
                   </table>
                 )}
               </div>
-
-              {/* Show all metrics toggle */}
-              <div className="px-4 py-2.5 border-t border-zinc-800">
-                <button
-                  onClick={() => setShowAllMetrics(v => !v)}
-                  className="text-xs text-zinc-500 hover:text-zinc-300 transition-colors"
-                >
-                  {showAllMetrics ? 'Hide full table ↑' : 'Show all metrics →'}
-                </button>
-              </div>
-
-              {/* Full multi-column table */}
-              {showAllMetrics && (
-                <div className="border-t border-zinc-700">
-                  {/* Channel group filter */}
-                  <div className="px-4 py-2.5 border-b border-zinc-800 flex flex-wrap gap-1.5">
-                    {GROUP_LABELS.map(({ key, label }) => {
-                      const count = groupCounts[key] ?? 0;
-                      const active = channelGroup === key;
-                      const empty  = key !== 'all' && count === 0;
-                      return (
-                        <button
-                          key={key}
-                          onClick={() => setChannelGroup(key)}
-                          disabled={empty}
-                          className={`px-2.5 py-1 text-xs rounded-full transition-colors font-medium ${
-                            active ? 'bg-cyan-700 text-white'
-                            : empty ? 'bg-zinc-800 text-zinc-700 cursor-default'
-                            : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200 hover:bg-zinc-700'
-                          }`}
-                        >
-                          {label}{key !== 'all' && count > 0 ? ` (${count})` : ''}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div className="overflow-x-auto">
-                    {sortedChannelNames.length === 0 ? (
-                      <div className="py-10 text-center text-zinc-600 text-sm">No channels match this filter</div>
-                    ) : (
-                      <table className="w-full text-xs" style={{ minWidth: '1000px' }}>
-                        <thead>
-                          <tr className="bg-zinc-800/50 border-b border-zinc-700 text-zinc-400 font-medium">
-                            <th className="text-left px-4 py-2.5 whitespace-nowrap">Channel</th>
-                            <th onClick={() => handleChSort('spendA')} className="text-right px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none whitespace-nowrap">
-                              {aLabel} Spend {sortArrow('spendA')}
-                            </th>
-                            <th onClick={() => handleChSort('spendB')} className="text-right px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none whitespace-nowrap">
-                              {bLabel} Spend {sortArrow('spendB')}
-                            </th>
-                            <th onClick={() => handleChSort('spendDelta')} className="text-right px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none">
-                              Δ% {sortArrow('spendDelta')}
-                            </th>
-                            <th onClick={() => handleChSort('fundedA')} className="text-right px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none whitespace-nowrap">
-                              {aLabel} Funded $ {sortArrow('fundedA')}
-                            </th>
-                            <th onClick={() => handleChSort('fundedB')} className="text-right px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none whitespace-nowrap">
-                              {bLabel} Funded $ {sortArrow('fundedB')}
-                            </th>
-                            <th onClick={() => handleChSort('fundedDelta')} className="text-right px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none">
-                              Δ% {sortArrow('fundedDelta')}
-                            </th>
-                            <th onClick={() => handleChSort('roasA')} className="text-right px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none whitespace-nowrap">
-                              {aLabel} ROAS {sortArrow('roasA')}
-                            </th>
-                            <th onClick={() => handleChSort('roasB')} className="text-right px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none whitespace-nowrap">
-                              {bLabel} ROAS {sortArrow('roasB')}
-                            </th>
-                            <th onClick={() => handleChSort('roasDelta')} className="text-right px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none">
-                              Δ% {sortArrow('roasDelta')}
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-zinc-800">
-                          {sortedChannelNames.map(ch => {
-                            const cA = mA.channels.find(c => c.name === ch) ?? { name: ch, spend: 0, fundedDollars: 0, funded: 0, roas: 0 };
-                            const cB = mB.channels.find(c => c.name === ch) ?? { name: ch, spend: 0, fundedDollars: 0, funded: 0, roas: 0 };
-                            return (
-                              <tr key={ch} className="hover:bg-zinc-800/40 transition-colors">
-                                <td className="px-4 py-2.5 text-zinc-200 font-medium">{ch}</td>
-                                <td className="px-3 py-2.5 text-right font-mono text-zinc-200">{cA.spend > 0 ? fmtC(cA.spend) : '—'}</td>
-                                <td className="px-3 py-2.5 text-right font-mono text-zinc-500">{cB.spend > 0 ? fmtC(cB.spend) : '—'}</td>
-                                <td className="px-3 py-2.5 text-right"><DeltaBadge a={cA.spend} b={cB.spend} /></td>
-                                <td className="px-3 py-2.5 text-right font-mono text-zinc-200">{cA.fundedDollars > 0 ? fmtC(cA.fundedDollars) : '—'}</td>
-                                <td className="px-3 py-2.5 text-right font-mono text-zinc-500">{cB.fundedDollars > 0 ? fmtC(cB.fundedDollars) : '—'}</td>
-                                <td className="px-3 py-2.5 text-right"><DeltaBadge a={cA.fundedDollars} b={cB.fundedDollars} /></td>
-                                <td className="px-3 py-2.5 text-right font-mono text-zinc-200">{cA.roas > 0 ? fmtP(cA.roas) : '—'}</td>
-                                <td className="px-3 py-2.5 text-right font-mono text-zinc-500">{cB.roas > 0 ? fmtP(cB.roas) : '—'}</td>
-                                <td className="px-3 py-2.5 text-right"><DeltaBadge a={cA.roas} b={cB.roas} /></td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    )}
-                  </div>
-                </div>
-              )}
             </div>
           )}
         </>
       )}
-
     </div>
   );
 }

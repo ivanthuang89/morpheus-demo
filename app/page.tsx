@@ -1,6 +1,9 @@
 'use client';
 
+import { Space_Grotesk } from 'next/font/google';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+
+const spaceGrotesk = Space_Grotesk({ subsets: ['latin'], weight: '600' });
 import Image from 'next/image';
 import { Bot, BookOpen, ChevronDown } from 'lucide-react';
 import { AppData, ThresholdSettings, DEFAULT_THRESHOLDS } from '@/lib/types';
@@ -530,7 +533,7 @@ export default function Home() {
             {/* Left: Logo */}
             <div className="flex items-center gap-2.5 shrink-0">
               <Image src="/logo.png" alt="morpheus" width={28} height={28} className="rounded-lg" />
-              <span className="text-white text-base tracking-tight" style={{ fontFamily: "'Graduate', serif" }}>morpheus</span>
+              <span className={`text-white text-base tracking-tight ${spaceGrotesk.className}`}>morpheus</span>
             </div>
 
             {/* Mode switcher — visually separated from logo and tabs */}

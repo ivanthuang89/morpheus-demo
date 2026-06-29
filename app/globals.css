@@ -2,18 +2,18 @@
 
 /* ── DealMaker color system ────────────────────────────────────────────────── */
 @theme {
-  /* Remap zinc to DealMaker deep-navy palette */
-  --color-zinc-950: #06111a;
-  --color-zinc-900: #0b1e2d;
-  --color-zinc-800: #0f2537;
-  --color-zinc-700: #183448;
-  --color-zinc-600: #1e3a4c;
-  --color-zinc-500: #3a6278;
-  --color-zinc-400: #5a8a9f;
-  --color-zinc-300: #8ab5c8;
-  --color-zinc-200: #b5d3e0;
-  --color-zinc-100: #d8eaf3;
-  --color-zinc-50:  #edf5f9;
+  /* Neutral dark palette — true near-black grays */
+  --color-zinc-950: #09090b;
+  --color-zinc-900: #18181b;
+  --color-zinc-800: #27272a;
+  --color-zinc-700: #3f3f46;
+  --color-zinc-600: #52525b;
+  --color-zinc-500: #71717a;
+  --color-zinc-400: #a1a1aa;
+  --color-zinc-300: #d4d4d8;
+  --color-zinc-200: #e4e4e7;
+  --color-zinc-100: #f4f4f5;
+  --color-zinc-50:  #fafafa;
 
   /* DealMaker teal accent — replaces all cyan-* classes */
   --color-cyan-950: #022926;
@@ -32,8 +32,8 @@
 }
 
 :root {
-  --background: #06111a;
-  --foreground: #e0edf3;
+  --background: #09090b;
+  --foreground: #f4f4f5;
 }
 
 * {
@@ -53,27 +53,27 @@ body {
 /* ── Scrollbar — DealMaker navy/teal ──────────────────────────────────────── */
 html {
   scrollbar-width: thin;
-  scrollbar-color: #183448 #06111a;
+  scrollbar-color: #3f3f46 #09090b;
 }
 ::-webkit-scrollbar {
   width: 20px;
   height: 20px;
 }
 ::-webkit-scrollbar-track {
-  background: #06111a;
+  background: #09090b;
   border-radius: 6px;
 }
 ::-webkit-scrollbar-thumb {
-  background: #1e3a4c;
+  background: #3f3f46;
   border-radius: 6px;
-  border: 3px solid #06111a;
+  border: 3px solid #09090b;
   min-height: 40px;
 }
 ::-webkit-scrollbar-thumb:hover {
   background: #8ee8df;
 }
 ::-webkit-scrollbar-corner {
-  background: #06111a;
+  background: #09090b;
 }
 
 /* ── Focus ring — DealMaker teal ──────────────────────────────────────────── */
@@ -97,7 +97,7 @@ html {
   100% { background-position:  400px 0; }
 }
 .skeleton {
-  background: linear-gradient(90deg, #0b1e2d 25%, #183448 50%, #0b1e2d 75%);
+  background: linear-gradient(90deg, #18181b 25%, #27272a 50%, #18181b 75%);
   background-size: 800px 100%;
   animation: shimmer 1.4s infinite linear;
   border-radius: 4px;

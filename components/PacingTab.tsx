@@ -1299,10 +1299,10 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
               <div className="bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden">
                 <table className="w-full table-fixed">
                   <colgroup>
-                    <col style={{ width: '14%' }} />
+                    <col style={{ width: chView === 'funnel' ? '12%' : '14%' }} />
                     {chView !== 'funnel' && <col style={{ width: '8%' }} />}
                     {chView === 'funnel'
-                      ? Array.from({ length: 11 }).map((_, i) => <col key={i} style={{ width: `${86 / 11}%` }} />)
+                      ? Array.from({ length: 10 }).map((_, i) => <col key={i} style={{ width: '8.8%' }} />)
                       : Array.from({ length: perfCols - 2 }).map((_, i) => <col key={i} style={{ width: `${78 / (perfCols - 2)}%` }} />)
                     }
                   </colgroup>
@@ -1313,14 +1313,14 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                       {chView === 'funnel' ? (
                         <>
                           <th style={thC} onClick={() => handleChSort('spend')}>Spend{arrow('spend')}</th>
-                          <th style={thC} onClick={() => handleChSort('traffic')}>Traffic (Clicks){arrow('traffic')}</th>
-                          <th style={thC} onClick={() => handleChSort('clickToStart')}>Click to Start (LP CVR){arrow('clickToStart')}</th>
+                          <th style={thC} title="Traffic (Clicks)" onClick={() => handleChSort('traffic')}>Clicks{arrow('traffic')}</th>
+                          <th style={thC} title="Click to Start % (LP CVR)" onClick={() => handleChSort('clickToStart')}>CTS%{arrow('clickToStart')}</th>
                           <th style={thC} onClick={() => handleChSort('starts')}>Starts{arrow('starts')}</th>
-                          <th style={thC} onClick={() => handleChSort('startToTofu')}>Start to TOFU{arrow('startToTofu')}</th>
+                          <th style={thC} title="Start to TOFU %" onClick={() => handleChSort('startToTofu')}>S-TOFU%{arrow('startToTofu')}</th>
                           <th style={thC} onClick={() => handleChSort('tofu')}>TOFU{arrow('tofu')}</th>
-                          <th style={thC} onClick={() => handleChSort('tofuToFunded')}>TOFU to Funded{arrow('tofuToFunded')}</th>
+                          <th style={thC} title="TOFU to Funded %" onClick={() => handleChSort('tofuToFunded')}>TOFU-Fund%{arrow('tofuToFunded')}</th>
                           <th style={thC} onClick={() => handleChSort('funded')}>Funded{arrow('funded')}</th>
-                          <th style={thC} onClick={() => handleChSort('clickToFund')}>Click to Fund{arrow('clickToFund')}</th>
+                          <th style={thC} title="Click to Fund % (Overall CVR)" onClick={() => handleChSort('clickToFund')}>CTF%{arrow('clickToFund')}</th>
                           <th style={thC} onClick={() => handleChSort('costPerClick')}>Cost/Click{arrow('costPerClick')}</th>
                         </>
                       ) : (

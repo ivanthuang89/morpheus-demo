@@ -16,7 +16,7 @@ interface ChannelMetric {
   cpTofu: number;
   cpFunded: number;
   pixelFundedDollars: number;
-  pixelRoas: number;
+  pixelFunded: number;         // pixel funded count (total_funded_count_px)
 }
 
 export interface PeriodMetrics {
@@ -52,7 +52,7 @@ function canonicalize(rawName: string): string {
 
 function toChannelMetric(
   name: string,
-  d: { spend: number; tofu: number; funded: number; fundedDollars: number; pixelFundedDollars: number },
+  d: { spend: number; tofu: number; funded: number; fundedDollars: number; pixelFundedDollars: number; pixelFunded: number },
 ): ChannelMetric {
   return {
     name,
@@ -61,29 +61,31 @@ function toChannelMetric(
     funded: d.funded,
     tofu: d.tofu,
     pixelFundedDollars: d.pixelFundedDollars,
+    pixelFunded: d.pixelFunded,
     roas:      d.spend  > 0 ? d.fundedDollars / d.spend        : 0,
     cpTofu:    d.tofu   > 0 ? d.spend / d.tofu                 : 0,
     cpFunded:  d.funded > 0 ? d.spend / d.funded               : 0,
-    pixelRoas: d.spend  > 0 && d.pixelFundedDollars > 0 ? d.pixelFundedDollars / d.spend : 0,
   };
 }
 
 // Collapse raw channels into one row per canonical group, recalculating derived metrics.
 function buildConsolidatedChannels(rawChannels: ChannelMetric[]): ChannelMetric[] {
-  const groups: Record<string, { spend: number; tofu: number; funded: number; fundedDollars: number; pixelFundedDollars: number }> = {};
+  const groups: Record<string, { spend: number; tofu: number; funded: number; fundedDollars: number; pixelFundedDollars: number; pixelFunded: number }> = {};
   for (const ch of rawChannels) {
     const key = canonicalize(ch.name);
-    if (!groups[key]) groups[key] = { spend: 0, tofu: 0, funded: 0, fundedDollars: 0, pixelFundedDollars: 0 };
+    if (!groups[key]) groups[key] = { spend: 0, tofu: 0, funded: 0, fundedDollars: 0, pixelFundedDollars: 0, pixelFunded: 0 };
     groups[key].spend               += ch.spend;
     groups[key].tofu                += ch.tofu;
     groups[key].funded              += ch.funded;
     groups[key].fundedDollars       += ch.fundedDollars;
     groups[key].pixelFundedDollars  += ch.pixelFundedDollars;
+    groups[key].pixelFunded         += ch.pixelFunded;
   }
-  return Object.entries(groups)
+  const result = Object.entries(groups)
     .filter(([, d]) => d.spend > 0 || d.fundedDollars > 0)
     .map(([name, d]) => toChannelMetric(name, d))
     .sort((a, b) => b.spend - a.spend);
+  return result;
 }
 
 // Return raw channel names that belong to a given canonical group (or all names).
@@ -215,18 +217,19 @@ function filterRows(rows: SheetRow[], start: string, end: string): SheetRow[] {
 
 function computeMetrics(rows: SheetRow[]): PeriodMetrics {
   let totalSpend = 0, totalFundedDollars = 0, totalFunded = 0;
-  const chMap: Record<string, { spend: number; fundedDollars: number; funded: number; tofu: number; pixelFundedDollars: number }> = {};
+  const chMap: Record<string, { spend: number; fundedDollars: number; funded: number; tofu: number; pixelFundedDollars: number; pixelFunded: number }> = {};
   for (const r of rows) {
     totalSpend         += r.actuals.spend;
     totalFundedDollars += r.actuals.fundedDollars;
     totalFunded        += r.actuals.funded;
     for (const [ch, m] of Object.entries(r.channels ?? {})) {
-      if (!chMap[ch]) chMap[ch] = { spend: 0, fundedDollars: 0, funded: 0, tofu: 0, pixelFundedDollars: 0 };
+      if (!chMap[ch]) chMap[ch] = { spend: 0, fundedDollars: 0, funded: 0, tofu: 0, pixelFundedDollars: 0, pixelFunded: 0 };
       chMap[ch].spend               += m.spend;
       chMap[ch].fundedDollars       += m.fundedDollars;
       chMap[ch].funded              += m.funded;
       chMap[ch].tofu                += m.tofu ?? 0;
       chMap[ch].pixelFundedDollars  += m.pixelFundedDollars ?? 0;
+      chMap[ch].pixelFunded         += m.pixelFunded ?? 0;
     }
   }
   const totalRoas = totalSpend > 0 ? (totalFundedDollars / totalSpend) * 100 : 0;
@@ -241,23 +244,25 @@ function computeMetrics(rows: SheetRow[]): PeriodMetrics {
 interface AggMetrics {
   spend: number; tofu: number; funded: number; fundedDollars: number;
   cpTofu: number; cpFunded: number; roas: number;
-  pixelFundedDollars: number; pixelRoas: number;
+  pixelFundedDollars: number; pixelFunded: number;
+  cpPixelFunded: number;
 }
 
 function aggregateChannels(channels: ChannelMetric[], names: string[]): AggMetrics {
-  let spend = 0, tofu = 0, funded = 0, fundedDollars = 0, pixelFundedDollars = 0;
+  let spend = 0, tofu = 0, funded = 0, fundedDollars = 0, pixelFundedDollars = 0, pixelFunded = 0;
   for (const name of names) {
     const ch = channels.find(c => c.name === name);
     if (!ch) continue;
     spend += ch.spend; tofu += ch.tofu; funded += ch.funded;
     fundedDollars += ch.fundedDollars; pixelFundedDollars += ch.pixelFundedDollars;
+    pixelFunded += ch.pixelFunded;
   }
   return {
-    spend, tofu, funded, fundedDollars, pixelFundedDollars,
-    cpTofu:    tofu   > 0 ? spend / tofu                                     : 0,
-    cpFunded:  funded > 0 ? spend / funded                                   : 0,
-    roas:      spend  > 0 ? fundedDollars / spend                            : 0,
-    pixelRoas: spend  > 0 && pixelFundedDollars > 0 ? pixelFundedDollars / spend : 0,
+    spend, tofu, funded, fundedDollars, pixelFundedDollars, pixelFunded,
+    cpTofu:        tofu        > 0 ? spend / tofu         : 0,
+    cpFunded:      funded      > 0 ? spend / funded       : 0,
+    roas:          spend       > 0 ? fundedDollars / spend : 0,
+    cpPixelFunded: pixelFunded > 0 ? spend / pixelFunded  : 0,
   };
 }
 
@@ -360,6 +365,7 @@ export default function SnapshotTab({ sheetsData, stateRef }: SnapshotTabProps) 
     const metB = computeMetrics(filterRows(sheetsData.daily, effPriorStart, effPriorEnd));
     setMA(metA); setMB(metB);
     stateRef.current = { mode, aStart, aEnd, bStart: effPriorStart, bEnd: effPriorEnd, mA: metA, mB: metB };
+
   }, [sheetsData, mode, aStart, aEnd, effPriorStart, effPriorEnd, stateRef]);
 
   const handleApply = useCallback(() => {
@@ -592,12 +598,12 @@ export default function SnapshotTab({ sheetsData, stateRef }: SnapshotTabProps) 
                     <td className={`${TD_DLTA} align-middle bg-zinc-900`} rowSpan={2}><DeltaCell curr={currSummary.tofu} prev={priorSummary.tofu} /></td>
                     <td className={TD_NUM}>{currSummary.cpTofu > 0 ? fmtC(currSummary.cpTofu) : '—'}</td>
                     <td className={`${TD_DLTA} align-middle bg-zinc-900`} rowSpan={2}><DeltaCell curr={currSummary.cpTofu} prev={priorSummary.cpTofu} lowerIsBetter /></td>
-                    <td className={TD_NUM}>{usePx ? (currSummary.pixelFundedDollars > 0 ? fmtC(currSummary.pixelFundedDollars) : '—') : (currSummary.funded > 0 ? fmtN(currSummary.funded) : '—')}</td>
-                    <td className={`${TD_DLTA} align-middle bg-zinc-900`} rowSpan={2}>{usePx ? <DeltaCell curr={currSummary.pixelFundedDollars} prev={priorSummary.pixelFundedDollars} /> : <DeltaCell curr={currSummary.funded} prev={priorSummary.funded} />}</td>
-                    <td className={TD_NUM}>{usePx ? '—' : (currSummary.cpFunded > 0 ? fmtC(currSummary.cpFunded) : '—')}</td>
-                    <td className={`${TD_DLTA} align-middle bg-zinc-900`} rowSpan={2}>{usePx ? <span className="text-zinc-600 text-xs">—</span> : <DeltaCell curr={currSummary.cpFunded} prev={priorSummary.cpFunded} lowerIsBetter />}</td>
-                    <td className={TD_NUM}>{usePx ? (currSummary.pixelRoas > 0 ? fmtRoas(currSummary.pixelRoas) : '—') : (currSummary.roas > 0 ? fmtRoas(currSummary.roas) : '—')}</td>
-                    <td className={`${TD_DLTA} align-middle bg-zinc-900`} rowSpan={2}>{usePx ? <DeltaCell curr={currSummary.pixelRoas} prev={priorSummary.pixelRoas} /> : <DeltaCell curr={currSummary.roas} prev={priorSummary.roas} />}</td>
+                    <td className={TD_NUM}>{usePx ? (currSummary.pixelFunded > 0 ? fmtN(currSummary.pixelFunded) : '—') : (currSummary.funded > 0 ? fmtN(currSummary.funded) : '—')}</td>
+                    <td className={`${TD_DLTA} align-middle bg-zinc-900`} rowSpan={2}>{usePx ? <DeltaCell curr={currSummary.pixelFunded} prev={priorSummary.pixelFunded} /> : <DeltaCell curr={currSummary.funded} prev={priorSummary.funded} />}</td>
+                    <td className={TD_NUM}>{usePx ? (currSummary.cpPixelFunded > 0 ? fmtC(currSummary.cpPixelFunded) : '—') : (currSummary.cpFunded > 0 ? fmtC(currSummary.cpFunded) : '—')}</td>
+                    <td className={`${TD_DLTA} align-middle bg-zinc-900`} rowSpan={2}>{usePx ? <DeltaCell curr={currSummary.cpPixelFunded} prev={priorSummary.cpPixelFunded} lowerIsBetter /> : <DeltaCell curr={currSummary.cpFunded} prev={priorSummary.cpFunded} lowerIsBetter />}</td>
+                    <td className={TD_NUM}>{currSummary.roas > 0 ? fmtRoas(currSummary.roas) : '—'}</td>
+                    <td className={`${TD_DLTA} align-middle bg-zinc-900`} rowSpan={2}><DeltaCell curr={currSummary.roas} prev={priorSummary.roas} /></td>
                     <td className={TD_NUM}>{fmtC(currSummary.fundedDollars)}</td>
                     <td className={`${TD_DLTA} align-middle bg-zinc-900`} rowSpan={2}><DeltaCell curr={currSummary.fundedDollars} prev={priorSummary.fundedDollars} /></td>
                   </tr>
@@ -607,9 +613,9 @@ export default function SnapshotTab({ sheetsData, stateRef }: SnapshotTabProps) 
                     <td className="px-2 py-3 text-center font-mono text-zinc-400 text-xs">{fmtC(priorSummary.spend)}</td>
                     <td className="px-2 py-3 text-center font-mono text-zinc-400 text-xs">{priorSummary.tofu > 0 ? fmtN(priorSummary.tofu) : '—'}</td>
                     <td className="px-2 py-3 text-center font-mono text-zinc-400 text-xs">{priorSummary.cpTofu > 0 ? fmtC(priorSummary.cpTofu) : '—'}</td>
-                    <td className="px-2 py-3 text-center font-mono text-zinc-400 text-xs">{usePx ? (priorSummary.pixelFundedDollars > 0 ? fmtC(priorSummary.pixelFundedDollars) : '—') : (priorSummary.funded > 0 ? fmtN(priorSummary.funded) : '—')}</td>
-                    <td className="px-2 py-3 text-center font-mono text-zinc-400 text-xs">{usePx ? '—' : (priorSummary.cpFunded > 0 ? fmtC(priorSummary.cpFunded) : '—')}</td>
-                    <td className="px-2 py-3 text-center font-mono text-zinc-400 text-xs">{usePx ? (priorSummary.pixelRoas > 0 ? fmtRoas(priorSummary.pixelRoas) : '—') : (priorSummary.roas > 0 ? fmtRoas(priorSummary.roas) : '—')}</td>
+                    <td className="px-2 py-3 text-center font-mono text-zinc-400 text-xs">{usePx ? (priorSummary.pixelFunded > 0 ? fmtN(priorSummary.pixelFunded) : '—') : (priorSummary.funded > 0 ? fmtN(priorSummary.funded) : '—')}</td>
+                    <td className="px-2 py-3 text-center font-mono text-zinc-400 text-xs">{usePx ? (priorSummary.cpPixelFunded > 0 ? fmtC(priorSummary.cpPixelFunded) : '—') : (priorSummary.cpFunded > 0 ? fmtC(priorSummary.cpFunded) : '—')}</td>
+                    <td className="px-2 py-3 text-center font-mono text-zinc-400 text-xs">{priorSummary.roas > 0 ? fmtRoas(priorSummary.roas) : '—'}</td>
                     <td className="px-2 py-3 text-center font-mono text-zinc-400 text-xs">{fmtC(priorSummary.fundedDollars)}</td>
                   </tr>
                 </tbody>
@@ -645,7 +651,7 @@ export default function SnapshotTab({ sheetsData, stateRef }: SnapshotTabProps) 
                         <th className={TH_DIM}>Δ</th>
                         <th className={`${TH} whitespace-nowrap`}>{usePx ? 'CP Funded (PX)' : 'CP Funded'}</th>
                         <th className={TH_DIM}>Δ</th>
-                        <th className={`${TH} whitespace-nowrap`}>{usePx ? 'ROAS (PX)' : 'ROAS'}</th>
+                        <th className={`${TH} whitespace-nowrap`}>ROAS</th>
                         <th className={TH_DIM}>Δ</th>
                         <th className={`${TH} whitespace-nowrap`}>Funded $</th>
                         <th className={TH_DIM}>Δ</th>
@@ -665,12 +671,12 @@ export default function SnapshotTab({ sheetsData, stateRef }: SnapshotTabProps) 
                             <td className={TD_DLTA}>{hasPrev ? <DeltaCell curr={curr?.tofu ?? 0} prev={prev!.tofu} /> : <NACell />}</td>
                             <td className={TD_NUM}>{curr && curr.cpTofu > 0 ? fmtC(curr.cpTofu) : '—'}</td>
                             <td className={TD_DLTA}>{hasPrev ? <DeltaCell curr={curr?.cpTofu ?? 0} prev={prev!.cpTofu} lowerIsBetter /> : <NACell />}</td>
-                            <td className={TD_NUM}>{usePx ? (curr && curr.pixelFundedDollars > 0 ? fmtC(curr.pixelFundedDollars) : '—') : (curr && curr.funded > 0 ? fmtN(curr.funded) : '—')}</td>
-                            <td className={TD_DLTA}>{usePx ? (hasPrev ? <DeltaCell curr={curr?.pixelFundedDollars ?? 0} prev={prev!.pixelFundedDollars} /> : <NACell />) : (hasPrev ? <DeltaCell curr={curr?.funded ?? 0} prev={prev!.funded} /> : <NACell />)}</td>
-                            <td className={TD_NUM}>{usePx ? '—' : (curr && curr.cpFunded > 0 ? fmtC(curr.cpFunded) : '—')}</td>
-                            <td className={TD_DLTA}>{usePx ? <span className="text-zinc-600 text-xs">—</span> : (hasPrev ? <DeltaCell curr={curr?.cpFunded ?? 0} prev={prev!.cpFunded} lowerIsBetter /> : <NACell />)}</td>
-                            <td className={TD_NUM}>{usePx ? (curr && curr.pixelRoas > 0 ? fmtRoas(curr.pixelRoas) : '—') : (curr && curr.roas > 0 ? fmtRoas(curr.roas) : '—')}</td>
-                            <td className={TD_DLTA}>{usePx ? (hasPrev ? <DeltaCell curr={curr?.pixelRoas ?? 0} prev={prev!.pixelRoas} /> : <NACell />) : (hasPrev ? <DeltaCell curr={curr?.roas ?? 0} prev={prev!.roas} /> : <NACell />)}</td>
+                            <td className={TD_NUM}>{usePx ? (curr && curr.pixelFunded > 0 ? fmtN(curr.pixelFunded) : '—') : (curr && curr.funded > 0 ? fmtN(curr.funded) : '—')}</td>
+                            <td className={TD_DLTA}>{usePx ? (hasPrev ? <DeltaCell curr={curr?.pixelFunded ?? 0} prev={prev!.pixelFunded} /> : <NACell />) : (hasPrev ? <DeltaCell curr={curr?.funded ?? 0} prev={prev!.funded} /> : <NACell />)}</td>
+                            <td className={TD_NUM}>{usePx ? (curr && curr.pixelFunded > 0 ? fmtC(curr.spend > 0 && curr.pixelFunded > 0 ? curr.spend / curr.pixelFunded : 0) : '—') : (curr && curr.cpFunded > 0 ? fmtC(curr.cpFunded) : '—')}</td>
+                            <td className={TD_DLTA}>{usePx ? (hasPrev && prev!.pixelFunded > 0 ? <DeltaCell curr={curr && curr.pixelFunded > 0 ? curr.spend / curr.pixelFunded : 0} prev={prev!.spend / prev!.pixelFunded} lowerIsBetter /> : <NACell />) : (hasPrev ? <DeltaCell curr={curr?.cpFunded ?? 0} prev={prev!.cpFunded} lowerIsBetter /> : <NACell />)}</td>
+                            <td className={TD_NUM}>{curr && curr.roas > 0 ? fmtRoas(curr.roas) : '—'}</td>
+                            <td className={TD_DLTA}>{hasPrev ? <DeltaCell curr={curr?.roas ?? 0} prev={prev!.roas} /> : <NACell />}</td>
                             <td className={TD_NUM}>{curr ? fmtC(curr.fundedDollars) : '—'}</td>
                             <td className={TD_DLTA}>{hasPrev ? <DeltaCell curr={curr?.fundedDollars ?? 0} prev={prev!.fundedDollars} /> : <NACell />}</td>
                           </tr>
@@ -691,12 +697,12 @@ export default function SnapshotTab({ sheetsData, stateRef }: SnapshotTabProps) 
                           <td className="px-2 py-3 text-center">{priorSummary ? <DeltaCell curr={currSummary.tofu} prev={priorSummary.tofu} /> : <NACell />}</td>
                           <td className="px-2 py-3 text-center font-mono">{currSummary.cpTofu > 0 ? fmtC(currSummary.cpTofu) : '—'}</td>
                           <td className="px-2 py-3 text-center">{priorSummary ? <DeltaCell curr={currSummary.cpTofu} prev={priorSummary.cpTofu} lowerIsBetter /> : <NACell />}</td>
-                          <td className="px-2 py-3 text-center font-mono">{usePx ? (currSummary.pixelFundedDollars > 0 ? fmtC(currSummary.pixelFundedDollars) : '—') : (currSummary.funded > 0 ? fmtN(currSummary.funded) : '—')}</td>
-                          <td className="px-2 py-3 text-center">{usePx ? (priorSummary ? <DeltaCell curr={currSummary.pixelFundedDollars} prev={priorSummary.pixelFundedDollars} /> : <NACell />) : (priorSummary ? <DeltaCell curr={currSummary.funded} prev={priorSummary.funded} /> : <NACell />)}</td>
-                          <td className="px-2 py-3 text-center font-mono">{usePx ? '—' : (currSummary.cpFunded > 0 ? fmtC(currSummary.cpFunded) : '—')}</td>
-                          <td className="px-2 py-3 text-center">{usePx ? <span className="text-zinc-600 text-xs">—</span> : (priorSummary ? <DeltaCell curr={currSummary.cpFunded} prev={priorSummary.cpFunded} lowerIsBetter /> : <NACell />)}</td>
-                          <td className="px-2 py-3 text-center font-mono">{usePx ? (currSummary.pixelRoas > 0 ? fmtRoas(currSummary.pixelRoas) : '—') : (currSummary.roas > 0 ? fmtRoas(currSummary.roas) : '—')}</td>
-                          <td className="px-2 py-3 text-center">{usePx ? (priorSummary ? <DeltaCell curr={currSummary.pixelRoas} prev={priorSummary.pixelRoas} /> : <NACell />) : (priorSummary ? <DeltaCell curr={currSummary.roas} prev={priorSummary.roas} /> : <NACell />)}</td>
+                          <td className="px-2 py-3 text-center font-mono">{usePx ? (currSummary.pixelFunded > 0 ? fmtN(currSummary.pixelFunded) : '—') : (currSummary.funded > 0 ? fmtN(currSummary.funded) : '—')}</td>
+                          <td className="px-2 py-3 text-center">{usePx ? (priorSummary ? <DeltaCell curr={currSummary.pixelFunded} prev={priorSummary.pixelFunded} /> : <NACell />) : (priorSummary ? <DeltaCell curr={currSummary.funded} prev={priorSummary.funded} /> : <NACell />)}</td>
+                          <td className="px-2 py-3 text-center font-mono">{usePx ? (currSummary.cpPixelFunded > 0 ? fmtC(currSummary.cpPixelFunded) : '—') : (currSummary.cpFunded > 0 ? fmtC(currSummary.cpFunded) : '—')}</td>
+                          <td className="px-2 py-3 text-center">{usePx ? (priorSummary ? <DeltaCell curr={currSummary.cpPixelFunded} prev={priorSummary.cpPixelFunded} lowerIsBetter /> : <NACell />) : (priorSummary ? <DeltaCell curr={currSummary.cpFunded} prev={priorSummary.cpFunded} lowerIsBetter /> : <NACell />)}</td>
+                          <td className="px-2 py-3 text-center font-mono">{currSummary.roas > 0 ? fmtRoas(currSummary.roas) : '—'}</td>
+                          <td className="px-2 py-3 text-center">{priorSummary ? <DeltaCell curr={currSummary.roas} prev={priorSummary.roas} /> : <NACell />}</td>
                           <td className="px-2 py-3 text-center font-mono">{fmtC(currSummary.fundedDollars)}</td>
                           <td className="px-2 py-3 text-center">{priorSummary ? <DeltaCell curr={currSummary.fundedDollars} prev={priorSummary.fundedDollars} /> : <NACell />}</td>
                         </tr>

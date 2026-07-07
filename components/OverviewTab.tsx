@@ -303,7 +303,7 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
                     {status === 'loaded' && actualSpend > 0 ? fmtP(actualRoas) : dash}
                   </td>
                   <td style={{ ...tdCStyle }} onClick={e => e.stopPropagation()}>
-                    {account.assetTrackerSheetId
+                    {(account.portalId || account.metaAid)
                       ? (
                         <button
                           onClick={() => setReportCard(card)}

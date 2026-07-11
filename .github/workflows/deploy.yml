@@ -45,7 +45,7 @@ jobs:
       - name: Build and push
         if: ${{ !inputs.image_tag }}
         run: |
-          docker build -t ${{ env.ECR_REPO }}:${{ github.sha }} \
+          docker build --no-cache -t ${{ env.ECR_REPO }}:${{ github.sha }} \
                        -t ${{ env.ECR_REPO }}:latest .
           docker push ${{ env.ECR_REPO }}:${{ github.sha }}
           docker push ${{ env.ECR_REPO }}:latest

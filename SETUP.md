@@ -385,7 +385,7 @@ aws secretsmanager put-secret-value \
 
 aws secretsmanager put-secret-value \
   --secret-id morpheus_slack_bot_token \
-  --secret-string 'xoxb-...' \
+  --secret-string 'xoxb-YOUR-BOT-TOKEN-HERE' \
   --profile $PROFILE --region $REGION
 
 aws secretsmanager put-secret-value \

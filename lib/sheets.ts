@@ -10,6 +10,7 @@ export interface SheetMetrics {
   funded: number;
   fundedDollars: number;
   pixelFundedDollars: number;
+  pixelFunded?: number; // pixel funded count — no sheet/looker source mapped yet, consumers must default to 0
 }
 
 export interface SheetRow {

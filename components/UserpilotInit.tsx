@@ -16,16 +16,13 @@ export default function UserpilotInit() {
         const res = await fetch('/api/me');
         if (!res.ok) return; // not logged in yet — skip
         const user = await res.json();
-        const { username, email, created_at } = user;
+        const { email } = user;
         console.log('[Userpilot] about to identify:', user);
-        if (!username) {
-          console.warn('[Userpilot] identify skipped — username is empty or undefined');
+        if (!email) {
+          console.warn('[Userpilot] identify skipped — email is empty or undefined');
           return;
         }
-        const traits: Record<string, string> = { name: username };
-        if (email)      traits.email      = email;
-        if (created_at) traits.created_at = created_at;
-        Userpilot.identify(username, traits);
+        Userpilot.identify(email, { name: email, email });
         console.log('[Userpilot] identify called successfully');
       } catch (e) {
         console.warn('[Userpilot] identify failed:', e);

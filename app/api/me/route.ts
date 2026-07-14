@@ -9,6 +9,8 @@ export async function GET(req: NextRequest) {
   }
 
   return NextResponse.json({
-    username: process.env.AUTH_USERNAME ?? 'morpheus-user',
+    username:   process.env.AUTH_USERNAME   ?? 'morpheus-user',
+    email:      process.env.AUTH_EMAIL      ?? null,
+    created_at: process.env.AUTH_CREATED_AT ?? null,
   });
 }

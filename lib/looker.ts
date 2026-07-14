@@ -171,7 +171,7 @@ function isoToAppDate(iso: string): string {
 }
 
 function emptyMetrics(): SheetMetrics {
-  return { spend: 0, traffic: 0, starts: 0, tofu: 0, tofuDollars: 0, funded: 0, fundedDollars: 0, pixelFundedDollars: 0 };
+  return { spend: 0, traffic: 0, starts: 0, tofu: 0, tofuDollars: 0, funded: 0, fundedDollars: 0, pixelFundedDollars: 0, pixelFunded: 0 };
 }
 
 // ── Model discovery ────────────────────────────────────────────────────────────
@@ -228,6 +228,7 @@ function addMetrics(a: SheetMetrics, b: SheetMetrics): SheetMetrics {
     funded:             a.funded + b.funded,
     fundedDollars:      a.fundedDollars + b.fundedDollars,
     pixelFundedDollars: a.pixelFundedDollars + b.pixelFundedDollars,
+    pixelFunded:        a.pixelFunded + b.pixelFunded,
   };
 }
 
@@ -264,7 +265,7 @@ export function groupLookerDailyRows(rawRows: LookerDailyRow[]): SheetRow[] {
     const m: SheetMetrics = {
       spend: r.spend, traffic: r.traffic, starts: r.starts, tofu: r.tofu,
       tofuDollars: r.tofuDollars, funded: r.funded, fundedDollars: r.fundedDollars,
-      pixelFundedDollars: r.pixelFundedDollars,
+      pixelFundedDollars: r.pixelFundedDollars, pixelFunded: r.pixelFunded,
     };
     if (cardName === null) {
       entry.actuals = addMetrics(entry.actuals, m);
@@ -297,6 +298,7 @@ export interface LookerDailyRow {
   funded: number;
   fundedDollars: number;
   pixelFundedDollars: number;
+  pixelFunded: number;         // total_pixel_funded_count
 }
 
 export async function fetchDailyPacingData(
@@ -357,6 +359,7 @@ export async function fetchDailyPacingData(
       funded:             n(r['fct_marketing_funnel_metrics.total_funded_count']),
       fundedDollars:      n(r['fct_marketing_funnel_metrics.total_funded_amount']),
       pixelFundedDollars: n(r['fct_marketing_funnel_metrics.total_pixel_funded_amount']),
+      pixelFunded:        n(r['fct_marketing_funnel_metrics.total_pixel_funded_count']),
     }));
 }
 

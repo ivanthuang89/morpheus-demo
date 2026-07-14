@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Weekly Campaign Report</title>
+  <style>
+    /* Reset */
+    body, table, td, a { -webkit-text-size-adjust: 100%; -ms-text-size-adjust: 100%; }
+    table, td { mso-table-lspace: 0pt; mso-table-rspace: 0pt; }
+    img { -ms-interpolation-mode: bicubic; border: 0; display: block; }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: #f4f5f7;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+      color: #1a1a2e;
+    }
+
+    .wrapper {
+      max-width: 680px;
+      margin: 0 auto;
+      padding: 32px 16px;
+    }
+
+    /* Header */
+    .header {
+      background-color: #0b1d3a;
+      border-radius: 12px 12px 0 0;
+      padding: 36px 40px 28px;
+    }
+    .header-logo {
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #7aa7d2;
+      margin-bottom: 16px;
+    }
+    .header h1 {
+      margin: 0 0 6px;
+      font-size: 26px;
+      font-weight: 700;
+      color: #ffffff;
+      line-height: 1.2;
+    }
+    .header .meta {
+      font-size: 14px;
+      color: #a3b8cc;
+      margin: 0;
+    }
+    .header .meta span {
+      margin-right: 16px;
+    }
+
+    /* Status bar */
+    .status-bar {
+      background-color: #132d52;
+      padding: 14px 40px;
+      display: flex;
+      gap: 32px;
+    }
+    .status-item {
+      text-align: center;
+    }
+    .status-item .label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #7aa7d2;
+      margin-bottom: 4px;
+    }
+    .status-item .value {
+      font-size: 20px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+    .status-item .change {
+      font-size: 12px;
+      color: #52c48a;
+      margin-top: 2px;
+    }
+    .status-item .change.down {
+      color: #f07070;
+    }
+
+    /* Body */
+    .body {
+      background-color: #ffffff;
+      padding: 36px 40px;
+    }
+
+    /* Section */
+    .section {
+      margin-bottom: 36px;
+    }
+    .section:last-child {
+      margin-bottom: 0;
+    }
+    .section-header {
+      display: flex;
+      align-items: center;
+      margin-bottom: 16px;
+      padding-bottom: 12px;
+      border-bottom: 2px solid #eef0f5;
+    }
+    .section-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      margin-right: 12px;
+      flex-shrink: 0;
+    }
+    .icon-blue   { background-color: #e8f0fb; }
+    .icon-green  { background-color: #e6f7ef; }
+    .icon-purple { background-color: #f0eafa; }
+    .icon-amber  { background-color: #fef6e6; }
+
+    .section-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: #0b1d3a;
+      margin: 0;
+    }
+    .section-subtitle {
+      font-size: 12px;
+      color: #8a94a6;
+      margin: 2px 0 0;
+    }
+
+    /* Channel table */
+    .channel-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+    .channel-table thead tr {
+      background-color: #f4f5f7;
+    }
+    .channel-table th {
+      padding: 9px 12px;
+      text-align: left;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: #8a94a6;
+      border-bottom: 1px solid #eef0f5;
+    }
+    .channel-table th.num { text-align: right; }
+    .channel-table td {
+      padding: 11px 12px;
+      border-bottom: 1px solid #f0f1f5;
+      color: #2d3748;
+      vertical-align: middle;
+    }
+    .channel-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .channel-table tr:last-child td { border-bottom: none; }
+    .channel-badge {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      margin-right: 8px;
+    }
+    .delta-up   { color: #2eaa6e; font-weight: 600; }
+    .delta-down { color: #d95f5f; font-weight: 600; }
+    .delta-flat { color: #8a94a6; }
+
+    /* Next Steps & Deliverables */
+    .item-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    .item-list li {
+      display: flex;
+      align-items: flex-start;
+      padding: 10px 0;
+      border-bottom: 1px solid #f0f1f5;
+      font-size: 14px;
+      color: #2d3748;
+      line-height: 1.5;
+    }
+    .item-list li:last-child {
+      border-bottom: none;
+      padding-bottom: 0;
+    }
+    .item-bullet {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background-color: #e8f0fb;
+      color: #2563eb;
+      font-size: 11px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-right: 12px;
+      margin-top: 1px;
+    }
+    .item-text strong {
+      display: block;
+      font-weight: 600;
+      color: #0b1d3a;
+    }
+    .item-text span {
+      color: #6b7280;
+      font-size: 13px;
+    }
+
+    /* Deliverable tags */
+    .due-badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      margin-left: 8px;
+      vertical-align: middle;
+    }
+    .due-soon  { background-color: #fef3c7; color: #92400e; }
+    .due-ok    { background-color: #e6f7ef; color: #166534; }
+    .due-today { background-color: #fee2e2; color: #991b1b; }
+
+    /* Active Tests */
+    .test-card {
+      border: 1px solid #eef0f5;
+      border-radius: 8px;
+      padding: 14px 16px;
+      margin-bottom: 10px;
+      font-size: 14px;
+    }
+    .test-card:last-child { margin-bottom: 0; }
+    .test-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+    }
+    .test-name {
+      font-weight: 600;
+      color: #0b1d3a;
+    }
+    .test-status {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      padding: 3px 8px;
+      border-radius: 4px;
+    }
+    .test-running  { background-color: #e8f0fb; color: #1e40af; }
+    .test-complete { background-color: #e6f7ef; color: #166534; }
+    .test-paused   { background-color: #f4f5f7; color: #6b7280; }
+    .test-desc {
+      color: #6b7280;
+      font-size: 13px;
+      margin-bottom: 8px;
+    }
+    .test-variants {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .variant {
+      background-color: #f4f5f7;
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 12px;
+      color: #374151;
+    }
+    .variant strong { color: #0b1d3a; }
+    .variant.leading { background-color: #e6f7ef; }
+    .variant.leading strong { color: #166534; }
+
+    /* Footer */
+    .footer {
+      background-color: #f4f5f7;
+      border-radius: 0 0 12px 12px;
+      padding: 24px 40px;
+      text-align: center;
+    }
+    .footer p {
+      margin: 0 0 6px;
+      font-size: 12px;
+      color: #8a94a6;
+      line-height: 1.6;
+    }
+    .footer a {
+      color: #2563eb;
+      text-decoration: none;
+    }
+    .footer .cta {
+      display: inline-block;
+      margin-top: 14px;
+      padding: 10px 24px;
+      background-color: #0b1d3a;
+      color: #ffffff;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+    }
+
+    /* Divider */
+    .divider {
+      height: 1px;
+      background-color: #eef0f5;
+      margin: 32px 0;
+    }
+
+    /* Callout */
+    .callout {
+      background-color: #f0f7ff;
+      border-left: 3px solid #2563eb;
+      border-radius: 0 6px 6px 0;
+      padding: 12px 16px;
+      font-size: 13px;
+      color: #1e40af;
+      margin-bottom: 16px;
+    }
+    .callout strong { color: #0b1d3a; }
+  </style>
+</head>
+<body>
+<div class="wrapper">
+
+  <!-- ===== HEADER ===== -->
+  <div class="header">
+    <div class="header-logo">DealMaker &mdash; Campaign Update</div>
+    <h1>[Issuer / Campaign Name]</h1>
+    <p class="meta">
+      <span>📅 Week of [Month DD, YYYY]</span>
+      <span>🧑‍💼 Strategy Lead: [Name]</span>
+    </p>
+  </div>
+
+  <!-- ===== STATUS BAR ===== -->
+  <table class="status-bar" width="100%" cellpadding="0" cellspacing="0">
+    <tr>
+      <td class="status-item" style="text-align:center; padding: 14px 20px;">
+        <div class="label">Total Raised</div>
+        <div class="value">$[X.XM]</div>
+        <div class="change">↑ $[X]K this week</div>
+      </td>
+      <td class="status-item" style="text-align:center; padding: 14px 20px;">
+        <div class="label">Investors</div>
+        <div class="value">[###]</div>
+        <div class="change">↑ [##] this week</div>
+      </td>
+      <td class="status-item" style="text-align:center; padding: 14px 20px;">
+        <div class="label">Avg. Investment</div>
+        <div class="value">$[X,XXX]</div>
+        <div class="change" style="color: #a3b8cc;">— flat</div>
+      </td>
+      <td class="status-item" style="text-align:center; padding: 14px 20px;">
+        <div class="label">Days Remaining</div>
+        <div class="value">[##]</div>
+        <div class="change" style="color: #a3b8cc;">closes [Date]</div>
+      </td>
+    </tr>
+  </table>
+
+  <!-- ===== BODY ===== -->
+  <div class="body">
+
+    <!-- Optional top-line context note -->
+    <div class="callout">
+      <strong>This week in brief:</strong> [1–2 sentence summary of the week — headline wins, anything to flag, overall trajectory.]
+    </div>
+
+    <!-- 1. CHANNEL BREAKDOWN -->
+    <div class="section">
+      <div class="section-header">
+        <div class="section-icon icon-blue">📊</div>
+        <div>
+          <div class="section-title">Channel Breakdown</div>
+          <div class="section-subtitle">Performance by source this week</div>
+        </div>
+      </div>
+
+      <!-- Volume Metrics -->
+      <p style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.08em; color:#8a94a6; margin:0 0 8px;">Volume</p>
+      <div style="overflow-x:auto; -webkit-overflow-scrolling:touch;">
+      <table class="channel-table" style="min-width:620px;">
+        <thead>
+          <tr>
+            <th style="min-width:110px;">Channel</th>
+            <th class="num">Spend</th>
+            <th class="num">GA Traffic</th>
+            <th class="num">Starts</th>
+            <th class="num">TOFU</th>
+            <th class="num">TOFU $</th>
+            <th class="num">Funded</th>
+            <th class="num">Funded $</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="channel-badge" style="background:#4f8ef7;"></span>Email</td>
+            <td class="num">$[X,XXX]</td><td class="num">[###]</td><td class="num">[##]</td><td class="num">[##]</td><td class="num">$[XX,XXX]</td><td class="num">[##]</td><td class="num">$[XX,XXX]</td>
+          </tr>
+          <tr>
+            <td><span class="channel-badge" style="background:#1877f2;"></span>Facebook</td>
+            <td class="num">$[X,XXX]</td><td class="num">[###]</td><td class="num">[##]</td><td class="num">[##]</td><td class="num">$[XX,XXX]</td><td class="num">[##]</td><td class="num">$[XX,XXX]</td>
+          </tr>
+          <tr>
+            <td><span class="channel-badge" style="background:#fbbc04;"></span>Google</td>
+            <td class="num">$[X,XXX]</td><td class="num">[###]</td><td class="num">[##]</td><td class="num">[##]</td><td class="num">$[XX,XXX]</td><td class="num">[##]</td><td class="num">$[XX,XXX]</td>
+          </tr>
+          <tr>
+            <td><span class="channel-badge" style="background:#34a853;"></span>Google Discovery</td>
+            <td class="num">$[X,XXX]</td><td class="num">[###]</td><td class="num">[##]</td><td class="num">[##]</td><td class="num">$[XX,XXX]</td><td class="num">[##]</td><td class="num">$[XX,XXX]</td>
+          </tr>
+          <tr>
+            <td><span class="channel-badge" style="background:#ea4335;"></span>Google Display</td>
+            <td class="num">$[X,XXX]</td><td class="num">[###]</td><td class="num">[##]</td><td class="num">[##]</td><td class="num">$[XX,XXX]</td><td class="num">[##]</td><td class="num">$[XX,XXX]</td>
+          </tr>
+          <tr>
+            <td><span class="channel-badge" style="background:#ff6640;"></span>Google Youtube</td>
+            <td class="num">$[X,XXX]</td><td class="num">[###]</td><td class="num">[##]</td><td class="num">[##]</td><td class="num">$[XX,XXX]</td><td class="num">[##]</td><td class="num">$[XX,XXX]</td>
+          </tr>
+          <tr>
+            <td><span class="channel-badge" style="background:#00897b;"></span>Bing</td>
+            <td class="num">$[X,XXX]</td><td class="num">[###]</td><td class="num">[##]</td><td class="num">[##]</td><td class="num">$[XX,XXX]</td><td class="num">[##]</td><td class="num">$[XX,XXX]</td>
+          </tr>
+          <tr>
+            <td><span class="channel-badge" style="background:#010101;"></span>TikTok</td>
+            <td class="num">$[X,XXX]</td><td class="num">[###]</td><td class="num">[##]</td><td class="num">[##]</td><td class="num">$[XX,XXX]</td><td class="num">[##]</td><td class="num">$[XX,XXX]</td>
+          </tr>
+          <tr>
+            <td><span class="channel-badge" style="background:#1da1f2;"></span>Twitter</td>
+            <td class="num">$[X,XXX]</td><td class="num">[###]</td><td class="num">[##]</td><td class="num">[##]</td><td class="num">$[XX,XXX]</td><td class="num">[##]</td><td class="num">$[XX,XXX]</td>
+          </tr>
+          <tr>
+            <td><span class="channel-badge" style="background:#f59e0b;"></span>Taboola</td>
+            <td class="num">$[X,XXX]</td><td class="num">[###]</td><td class="num">[##]</td><td class="num">[##]</td><td class="num">$[XX,XXX]</td><td class="num">[##]</td><td class="num">$[XX,XXX]</td>
+          </tr>
+          <tr>
+            <td><span class="channel-badge" style="background:#a78bfa;"></span>Partnership</td>
+            <td class="num">$[X,XXX]</td><td class="num">[###]</td><td class="num">[##]</td><td class="num">[##]</td><td class="num">$[XX,XXX]</td><td class="num">[##]</td><td class="num">$[XX,XXX]</td>
+          </tr>
+          <tr>
+            <td><span class="channel-badge" style="background:#6366f1;"></span>Referral</td>
+            <td class="num">$[X,XXX]</td><td class="num">[###]</td><td class="num">[##]</td><td class="num">[##]</td><td class="num">$[XX,XXX]</td><td class="num">[##]</td><td class="num">$[XX,XXX]</td>
+          </tr>
+          <tr>
+            <td><span class="channel-badge" style="background:#34c77b;"></span>Organic</td>
+            <td class="num">$[X,XXX]</td><td class="num">[###]</td><td class="num">[##]</td><td class="num">[##]</td><td class="num">$[XX,XXX]</td><td class="num">[##]</td><td class="num">$[XX,XXX]</td>
+          </tr>
+          <tr>
+            <td><span class="channel-badge" style="background:#94a3b8;"></span>Direct</td>
+            <td class="num">$[X,XXX]</td><td class="num">[###]</td><td class="num">[##]</td><td class="num">[##]</td><td class="num">$[XX,XXX]</td><td class="num">[##]</td><td class="num">$[XX,XXX]</td>
+          </tr>
+          <tr>
+            <td><span class="channel-badge" style="background:#f87171;"></span>Engage</td>
+            <td class="num">$[X,XXX]</td><td class="num">[###]</td><td class="num">[##]</td><td class="num">[##]</td><td class="num">$[XX,XXX]</td><td class="num">[##]</td><td class="num">$[XX,XXX]</td>
+          </tr>
+          <!-- TOTAL ROW -->
+          <tr style="background-color:#f4f5f7; font-weight:700;">
+            <td style="font-weight:700;">Total</td>
+            <td class="num">$[XX,XXX]</td><td class="num">[###]</td><td class="num">[###]</td><td class="num">[###]</td><td class="num">$[XXX,XXX]</td><td class="num">[###]</td><td class="num">$[XXX,XXX]</td>
+          </tr>
+        </tbody>
+      </table>
+      </div>
+
+      <!-- Efficiency Metrics -->
+      <p style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.08em; color:#8a94a6; margin:20px 0 8px;">Efficiency</p>
+      <div style="overflow-x:auto; -webkit-overflow-scrolling:touch;">
+      <table class="channel-table" style="min-width:680px;">
+        <thead>
+          <tr>
+            <th style="min-width:110px;">Channel</th>
+            <th class="num">Cost/Visitor</th>
+            <th class="num">Cost/Start</th>
+            <th class="num">Cost/TOFU</th>
+            <th class="num">Cost/Funded</th>
+            <th class="num">Start %</th>
+            <th class="num">TOFU %</th>
+            <th class="num">Funded %</th>
+            <th class="num">Funded ROAS</th>
+            <th class="num">TOFU ROAS</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="channel-badge" style="background:#4f8ef7;"></span>Email</td>
+            <td class="num">$[X.XX]</td><td class="num">$[XXX]</td><td class="num">$[XXX]</td><td class="num">$[X,XXX]</td><td class="num">[X.X]%</td><td class="num">[XX.X]%</td><td class="num">[XX.X]%</td><td class="num">[XXX]%</td><td class="num">[XXX]%</td>
+          </tr>
+          <tr>
+            <td><span class="channel-badge" style="background:#1877f2;"></span>Facebook</td>
+            <td class="num">$[X.XX]</td><td class="num">$[XXX]</td><td class="num">$[XXX]</td><td class="num">$[X,XXX]</td><td class="num">[X.X]%</td><td class="num">[XX.X]%</td><td class="num">[XX.X]%</td><td class="num">[XXX]%</td><td class="num">[XXX]%</td>
+          </tr>
+          <tr>
+            <td><span class="channel-badge" style="background:#fbbc04;"></span>Google</td>
+            <td class="num">$[X.XX]</td><td class="num">$[XXX]</td><td class="num">$[XXX]</td><td class="num">$[X,XXX]</td><td class="num">[X.X]%</td><td class="num">[XX.X]%</td><td class="num">[XX.X]%</td><td class="num">[XXX]%</td><td class="num">[XXX]%</td>
+          </tr>
+          <tr>
+            <td><span class="channel-badge" style="background:#34a853;"></span>Google Discovery</td>
+            <td class="num">$[X.XX]</td><td class="num">$[XXX]</td><td class="num">$[XXX]</td><td class="num">$[X,XXX]</td><td class="num">[X.X]%</td><td class="num">[XX.X]%</td><td class="num">[XX.X]%</td><td class="num">[XXX]%</td><td class="num">[XXX]%</td>
+          </tr>
+          <tr>
+            <td><span class="channel-badge" style="background:#ea4335;"></span>Google Display</td>
+            <td class="num">$[X.XX]</td><td class="num">$[XXX]</td><td class="num">$[XXX]</td><td class="num">$[X,XXX]</td><td class="num">[X.X]%</td><td class="num">[XX.X]%</td><td class="num">[XX.X]%</td><td class="num">[XXX]%</td><td class="num">[XXX]%</td>
+          </tr>
+          <tr>
+            <td><span class="channel-badge" style="background:#ff6640;"></span>Google Youtube</td>
+            <td class="num">$[X.XX]</td><td class="num">$[XXX]</td><td class="num">$[XXX]</td><td class="num">$[X,XXX]</td><td class="num">[X.X]%</td><td class="num">[XX.X]%</td><td class="num">[XX.X]%</td><td class="num">[XXX]%</td><td class="num">[XXX]%</td>
+          </tr>
+          <tr>
+            <td><span class="channel-badge" style="background:#00897b;"></span>Bing</td>
+            <td class="num">$[X.XX]</td><td class="num">$[XXX]</td><td class="num">$[XXX]</td><td class="num">$[X,XXX]</td><td class="num">[X.X]%</td><td class="num">[XX.X]%</td><td class="num">[XX.X]%</td><td class="num">[XXX]%</td><td class="num">[XXX]%</td>
+          </tr>
+          <tr>
+            <td><span class="channel-badge" style="background:#010101;"></span>TikTok</td>
+            <td class="num">$[X.XX]</td><td class="num">$[XXX]</td><td class="num">$[XXX]</td><td class="num">$[X,XXX]</td><td class="num">[X.X]%</td><td class="num">[XX.X]%</td><td class="num">[XX.X]%</td><td class="num">[XXX]%</td><td class="num">[XXX]%</td>
+          </tr>
+          <tr>
+            <td><span class="channel-badge" style="background:#1da1f2;"></span>Twitter</td>
+            <td class="num">$[X.XX]</td><td class="num">$[XXX]</td><td class="num">$[XXX]</td><td class="num">$[X,XXX]</td><td class="num">[X.X]%</td><td class="num">[XX.X]%</td><td class="num">[XX.X]%</td><td class="num">[XXX]%</td><td class="num">[XXX]%</td>
+          </tr>
+          <tr>
+            <td><span class="channel-badge" style="background:#f59e0b;"></span>Taboola</td>
+            <td class="num">$[X.XX]</td><td class="num">$[XXX]</td><td class="num">$[XXX]</td><td class="num">$[X,XXX]</td><td class="num">[X.X]%</td><td class="num">[XX.X]%</td><td class="num">[XX.X]%</td><td class="num">[XXX]%</td><td class="num">[XXX]%</td>
+          </tr>
+          <tr>
+            <td><span class="channel-badge" style="background:#a78bfa;"></span>Partnership</td>
+            <td class="num">$[X.XX]</td><td class="num">$[XXX]</td><td class="num">$[XXX]</td><td class="num">$[X,XXX]</td><td class="num">[X.X]%</td><td class="num">[XX.X]%</td><td class="num">[XX.X]%</td><td class="num">[XXX]%</td><td class="num">[XXX]%</td>
+          </tr>
+          <tr>
+            <td><span class="channel-badge" style="background:#6366f1;"></span>Referral</td>
+            <td class="num">$[X.XX]</td><td class="num">$[XXX]</td><td class="num">$[XXX]</td><td class="num">$[X,XXX]</td><td class="num">[X.X]%</td><td class="num">[XX.X]%</td><td class="num">[XX.X]%</td><td class="num">[XXX]%</td><td class="num">[XXX]%</td>
+          </tr>
+          <tr>
+            <td><span class="channel-badge" style="background:#34c77b;"></span>Organic</td>
+            <td class="num">$[X.XX]</td><td class="num">$[XXX]</td><td class="num">$[XXX]</td><td class="num">$[X,XXX]</td><td class="num">[X.X]%</td><td class="num">[XX.X]%</td><td class="num">[XX.X]%</td><td class="num">[XXX]%</td><td class="num">[XXX]%</td>
+          </tr>
+          <tr>
+            <td><span class="channel-badge" style="background:#94a3b8;"></span>Direct</td>
+            <td class="num">$[X.XX]</td><td class="num">$[XXX]</td><td class="num">$[XXX]</td><td class="num">$[X,XXX]</td><td class="num">[X.X]%</td><td class="num">[XX.X]%</td><td class="num">[XX.X]%</td><td class="num">[XXX]%</td><td class="num">[XXX]%</td>
+          </tr>
+          <tr>
+            <td><span class="channel-badge" style="background:#f87171;"></span>Engage</td>
+            <td class="num">$[X.XX]</td><td class="num">$[XXX]</td><td class="num">$[XXX]</td><td class="num">$[X,XXX]</td><td class="num">[X.X]%</td><td class="num">[XX.X]%</td><td class="num">[XX.X]%</td><td class="num">[XXX]%</td><td class="num">[XXX]%</td>
+          </tr>
+          <!-- TOTAL ROW -->
+          <tr style="background-color:#f4f5f7; font-weight:700;">
+            <td style="font-weight:700;">Total</td>
+            <td class="num">$[X.XX]</td><td class="num">$[XXX]</td><td class="num">$[XXX]</td><td class="num">$[X,XXX]</td><td class="num">[X.X]%</td><td class="num">[XX.X]%</td><td class="num">[XX.X]%</td><td class="num">[XXX]%</td><td class="num">[XXX]%</td>
+          </tr>
+        </tbody>
+      </table>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <!-- 2. ACTIVE TESTS -->
+    <div class="section">
+      <div class="section-header">
+        <div class="section-icon icon-purple">🧪</div>
+        <div>
+          <div class="section-title">Active Tests</div>
+          <div class="section-subtitle">What we're learning and early signals</div>
+        </div>
+      </div>
+
+      <!-- Test card — repeat as needed -->
+      <div class="test-card">
+        <div class="test-top">
+          <div class="test-name">[Test Name, e.g., Subject Line A/B — Email #4]</div>
+          <div class="test-status test-running">Running</div>
+        </div>
+        <div class="test-desc">[Brief description: what hypothesis is being tested and why it matters.]</div>
+        <div class="test-variants">
+          <div class="variant leading"><strong>Variant A:</strong> [X.X]% open rate 🏆 Leading</div>
+          <div class="variant"><strong>Variant B:</strong> [X.X]% open rate</div>
+        </div>
+      </div>
+
+      <div class="test-card">
+        <div class="test-top">
+          <div class="test-name">[Test Name, e.g., Landing Page CTA Copy]</div>
+          <div class="test-status test-running">Running</div>
+        </div>
+        <div class="test-desc">[Brief description of what's being tested.]</div>
+        <div class="test-variants">
+          <div class="variant"><strong>Variant A:</strong> [X.X]% CTR</div>
+          <div class="variant leading"><strong>Variant B:</strong> [X.X]% CTR 🏆 Leading</div>
+        </div>
+      </div>
+
+      <div class="test-card">
+        <div class="test-top">
+          <div class="test-name">[Test Name, e.g., Ad Creative — Video vs. Static]</div>
+          <div class="test-status test-complete">Complete</div>
+        </div>
+        <div class="test-desc"><strong>Result:</strong> [Summary of outcome and what action we're taking as a result.]</div>
+        <div class="test-variants">
+          <div class="variant leading"><strong>Winner:</strong> [Variant name] — [key metric]</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <!-- 3. NEXT STEPS -->
+    <div class="section">
+      <div class="section-header">
+        <div class="section-icon icon-green">✅</div>
+        <div>
+          <div class="section-title">Next Steps</div>
+          <div class="section-subtitle">What's happening over the next 7–14 days</div>
+        </div>
+      </div>
+
+      <ul class="item-list">
+        <li>
+          <div class="item-bullet">1</div>
+          <div class="item-text">
+            <strong>[Action item title]</strong>
+            <span>[Context: why this is happening, what we expect it to achieve, any dependencies.]</span>
+          </div>
+        </li>
+        <li>
+          <div class="item-bullet">2</div>
+          <div class="item-text">
+            <strong>[Action item title]</strong>
+            <span>[Context.]</span>
+          </div>
+        </li>
+        <li>
+          <div class="item-bullet">3</div>
+          <div class="item-text">
+            <strong>[Action item title]</strong>
+            <span>[Context.]</span>
+          </div>
+        </li>
+        <li>
+          <div class="item-bullet">4</div>
+          <div class="item-text">
+            <strong>[Action item title]</strong>
+            <span>[Context.]</span>
+          </div>
+        </li>
+        <!-- Add items as needed -->
+      </ul>
+    </div>
+
+    <div class="divider"></div>
+
+    <!-- 4. UPCOMING DELIVERABLES -->
+    <div class="section">
+      <div class="section-header">
+        <div class="section-icon icon-amber">📦</div>
+        <div>
+          <div class="section-title">Upcoming Deliverables</div>
+          <div class="section-subtitle">Items due from DealMaker or the issuer this week</div>
+        </div>
+      </div>
+
+      <ul class="item-list">
+        <li>
+          <div class="item-bullet" style="background:#fef6e6; color:#92400e;">📋</div>
+          <div class="item-text">
+            <strong>[Deliverable name] <span class="due-badge due-soon">Due [Date]</span></strong>
+            <span>[Owner: DealMaker / Issuer] — [Brief description of what this is and what's needed to complete it.]</span>
+          </div>
+        </li>
+        <li>
+          <div class="item-bullet" style="background:#fef6e6; color:#92400e;">📋</div>
+          <div class="item-text">
+            <strong>[Deliverable name] <span class="due-badge due-ok">Due [Date]</span></strong>
+            <span>[Owner] — [Description.]</span>
+          </div>
+        </li>
+        <li>
+          <div class="item-bullet" style="background:#fef6e6; color:#92400e;">📋</div>
+          <div class="item-text">
+            <strong>[Deliverable name] <span class="due-badge due-today">Due Today</span></strong>
+            <span>[Owner] — [Description. Flag if issuer input is required.]</span>
+          </div>
+        </li>
+        <!-- Add items as needed -->
+      </ul>
+    </div>
+
+    <!-- Needs from issuer callout -->
+    <div class="callout" style="background-color:#fff8f0; border-color:#f59e0b; color:#92400e; margin-top:24px;">
+      <strong>Action needed from you:</strong> [List any specific assets, approvals, or information the issuer needs to provide this week, or write "Nothing required from you this week — we've got it covered."]
+    </div>
+
+  </div><!-- /.body -->
+
+  <!-- ===== FOOTER ===== -->
+  <div class="footer">
+    <p>Questions about this report? Reply to this email or reach your strategy lead directly.</p>
+    <p><strong>[Strategy Lead Name]</strong> &bull; <a href="mailto:[email]">[email@dealmaker.tech]</a></p>
+    <a class="cta" href="[CAMPAIGN_DASHBOARD_URL]">View Live Dashboard →</a>
+    <p style="margin-top: 20px;">
+      <a href="[UNSUBSCRIBE_URL]">Unsubscribe</a> &bull;
+      DealMaker Securities, [Address]
+    </p>
+  </div>
+
+</div><!-- /.wrapper -->
+</body>
+</html>

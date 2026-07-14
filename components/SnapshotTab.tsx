@@ -363,6 +363,11 @@ export default function SnapshotTab({ sheetsData, stateRef }: SnapshotTabProps) 
     if (!sheetsData || !aStart || !aEnd || !effPriorStart || !effPriorEnd) return;
     const metA = computeMetrics(filterRows(sheetsData.daily, aStart, aEnd));
     const metB = computeMetrics(filterRows(sheetsData.daily, effPriorStart, effPriorEnd));
+    // Debug: confirm Looker is returning pixel data for Facebook
+    const fbA = metA.channels.find(c => c.name.toLowerCase().includes('facebook'));
+    const fbB = metB.channels.find(c => c.name.toLowerCase().includes('facebook'));
+    console.log('[SnapshotTab] Facebook pixel debug — current period:', fbA ? { pixelFunded: fbA.pixelFunded, pixelFundedDollars: fbA.pixelFundedDollars, funded: fbA.funded } : 'no Facebook channel found');
+    console.log('[SnapshotTab] Facebook pixel debug — prior period:  ', fbB ? { pixelFunded: fbB.pixelFunded, pixelFundedDollars: fbB.pixelFundedDollars, funded: fbB.funded } : 'no Facebook channel found');
     setMA(metA); setMB(metB);
     stateRef.current = { mode, aStart, aEnd, bStart: effPriorStart, bEnd: effPriorEnd, mA: metA, mB: metB };
 

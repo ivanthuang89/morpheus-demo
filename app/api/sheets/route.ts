@@ -10,7 +10,7 @@ export const maxDuration = 60;
 const lastKnownGood = new Map<string, unknown>();
 
 function emptyMetrics(): SheetMetrics {
-  return { spend: 0, traffic: 0, starts: 0, tofu: 0, tofuDollars: 0, funded: 0, fundedDollars: 0, pixelFundedDollars: 0 };
+  return { spend: 0, traffic: 0, starts: 0, tofu: 0, tofuDollars: 0, funded: 0, fundedDollars: 0, pixelFundedDollars: 0, pixelFunded: 0 };
 }
 
 function isoDate(d: Date): string {

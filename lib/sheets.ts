@@ -10,7 +10,7 @@ export interface SheetMetrics {
   funded: number;
   fundedDollars: number;
   pixelFundedDollars: number;
-  pixelFunded?: number; // pixel funded count — no sheet/looker source mapped yet, consumers must default to 0
+  pixelFunded: number;         // pixel funded count (total_funded_count_px)
 }
 
 export interface SheetRow {
@@ -61,7 +61,7 @@ function parseNum(v: string | undefined): number {
 }
 
 function emptyMetrics(): SheetMetrics {
-  return { spend: 0, traffic: 0, starts: 0, tofu: 0, tofuDollars: 0, funded: 0, fundedDollars: 0, pixelFundedDollars: 0 };
+  return { spend: 0, traffic: 0, starts: 0, tofu: 0, tofuDollars: 0, funded: 0, fundedDollars: 0, pixelFundedDollars: 0, pixelFunded: 0 };
 }
 
 function metricField(raw: string): keyof SheetMetrics | null {
@@ -77,6 +77,8 @@ function metricField(raw: string): keyof SheetMetrics | null {
   // "Pixel Funded $", "Funded$ Pixel", etc. — normalize parens/spaces away then check.
   const sp = s.replace(/[()]/g, '');  // also strip parentheses
   if (/^funded\$.*pixel/.test(sp) || /^pixel.*funded\$/.test(sp)) return 'pixelFundedDollars';
+  // Pixel funded count: "Funded (Pixel)", "Pixel Funded", "Funded Pixel", etc. (no $ sign)
+  if (!/\$/.test(sp) && (/^funded.*pixel/.test(sp) || /^pixel.*funded/.test(sp))) return 'pixelFunded';
   return null;
 }
 
@@ -186,6 +188,7 @@ function parseFullSheet(rawRows: string[][]): SheetRow[] {
         funded:              parseNum(r[6]),
         fundedDollars:       parseNum(r[7]),
         pixelFundedDollars:  0,
+        pixelFunded:         0,
       },
       forecast: {
         spend:               parseNum(r[8]),
@@ -196,6 +199,7 @@ function parseFullSheet(rawRows: string[][]): SheetRow[] {
         funded:              parseNum(r[13]),
         fundedDollars:       parseNum(r[14]),
         pixelFundedDollars:  0,
+        pixelFunded:         0,
       },
       snapshot: {
         spend:               parseNum(r[16]),
@@ -206,6 +210,7 @@ function parseFullSheet(rawRows: string[][]): SheetRow[] {
         funded:              parseNum(r[21]),
         fundedDollars:       parseNum(r[22]),
         pixelFundedDollars:  0,
+        pixelFunded:         0,
       },
       channels,
     });
@@ -230,6 +235,7 @@ function parseRows(rawRows: string[][]): SheetRow[] {
         funded:              parseNum(r[6]),
         fundedDollars:       parseNum(r[7]),
         pixelFundedDollars:  0,
+        pixelFunded:         0,
       },
       forecast: {
         spend:               parseNum(r[8]),
@@ -240,6 +246,7 @@ function parseRows(rawRows: string[][]): SheetRow[] {
         funded:              parseNum(r[13]),
         fundedDollars:       parseNum(r[14]),
         pixelFundedDollars:  0,
+        pixelFunded:         0,
       },
       snapshot: {
         spend:               parseNum(r[16]),
@@ -250,6 +257,7 @@ function parseRows(rawRows: string[][]): SheetRow[] {
         funded:              parseNum(r[21]),
         fundedDollars:       parseNum(r[22]),
         pixelFundedDollars:  0,
+        pixelFunded:         0,
       },
       channels: {},
     });

@@ -2,6 +2,9 @@
 
 import { useEffect } from 'react';
 import { usePathname } from 'next/navigation';
+import { Userpilot } from 'userpilot';
+
+Userpilot.initialize('NX-177898e5', { hostname: 'morpheus.dealmaker-labs.com' });
 
 export default function UserpilotInit() {
   const pathname = usePathname();
@@ -13,13 +16,8 @@ export default function UserpilotInit() {
         const res = await fetch('/api/me');
         if (!res.ok) return; // not logged in yet — skip
         const { username } = await res.json();
-
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const up = (window as any).Userpilot;
-        if (up && typeof up.identify === 'function') {
-          up.identify(username, { name: username });
-          console.log('[Userpilot] identify ->', username);
-        }
+        Userpilot.identify(username, { name: username });
+        console.log('[Userpilot] identify ->', username);
       } catch (e) {
         console.warn('[Userpilot] identify failed:', e);
       }
@@ -29,11 +27,7 @@ export default function UserpilotInit() {
 
   // Reload Userpilot on every route change so flows fire on each page
   useEffect(() => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const up = (window as any).Userpilot;
-    if (up && typeof up.reload === 'function') {
-      up.reload();
-    }
+    Userpilot.reload();
   }, [pathname]);
 
   return null;

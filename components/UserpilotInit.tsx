@@ -15,9 +15,15 @@ export default function UserpilotInit() {
       try {
         const res = await fetch('/api/me');
         if (!res.ok) return; // not logged in yet — skip
-        const { username } = await res.json();
+        const user = await res.json();
+        const { username } = user;
+        console.log('[Userpilot] about to identify:', user);
+        if (!username) {
+          console.warn('[Userpilot] identify skipped — username is empty or undefined');
+          return;
+        }
         Userpilot.identify(username, { name: username });
-        console.log('[Userpilot] identify ->', username);
+        console.log('[Userpilot] identify called successfully');
       } catch (e) {
         console.warn('[Userpilot] identify failed:', e);
       }

@@ -21,7 +21,7 @@ const nextConfig: NextConfig = {
               "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
               "img-src 'self' data: blob: https://*.fbcdn.net https://*.facebook.com",
               "font-src 'self' https://fonts.gstatic.com",
-              "connect-src 'self' https://meta-tracker-api.vercel.app https://api.anthropic.com https://*.userpilot.io",
+              "connect-src 'self' https://meta-tracker-api.vercel.app https://api.anthropic.com https://*.userpilot.io wss://*.userpilot.io",
               "worker-src blob:",
             ].join("; "),
           },

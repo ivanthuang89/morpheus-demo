@@ -32,7 +32,7 @@ export default function RootLayout({
             __html: `
               window.userpilotSettings = { token: "NX-177898e5" };
               (function(n,i,v,r,s,c,x,z){x=window.Userpilot=window.Userpilot||{};if(!x._initialized){x._queue=[];s=i.getElementsByTagName('script')[0];z=i.createElement('script');z.async=true;z.src='https://js.userpilot.io/sdk/latest.js';s.parentNode.insertBefore(z,s);x._initialized=true;x._queue.push.apply(x._queue,['init','identify','reset','triggerFlow','triggerChecklist','hideBadge','showBadge','setDebug','openResource','closeResource','setLocale','setPageTrackingFilter','disableAutoPageTracking'].map(function(m){return [m,function(){x._queue.push([m,arguments]);}];}));}})(window,document);
-              Userpilot.init("NX-177898e5");
+              Userpilot.init("NX-177898e5", { hostname: "morpheus.dealmaker-labs.com" });
             `,
           }}
         />

@@ -1,8 +1,12 @@
 'use client';
 
 import { useEffect } from 'react';
+import { usePathname } from 'next/navigation';
 
 export default function UserpilotInit() {
+  const pathname = usePathname();
+
+  // Identify user once on mount
   useEffect(() => {
     async function identify() {
       try {
@@ -22,6 +26,15 @@ export default function UserpilotInit() {
     }
     identify();
   }, []);
+
+  // Reload Userpilot on every route change so flows fire on each page
+  useEffect(() => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const up = (window as any).Userpilot;
+    if (up && typeof up.reload === 'function') {
+      up.reload();
+    }
+  }, [pathname]);
 
   return null;
 }

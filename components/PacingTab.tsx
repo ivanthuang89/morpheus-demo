@@ -197,7 +197,7 @@ const sheetsCacheTimeMap = new Map<string, number>();
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
 type TypeFilter   = '' | 'paid' | 'comms' | 'referral' | 'organic';
-type StatusFilter = '' | 'Scale' | 'Monitor' | 'Cut';
+type StatusFilter = string[]; // active status labels; empty = show all
 
 const TYPE_CHIPS:   { label: string; value: TypeFilter }[]   = [
   { label: 'All',      value: '' },
@@ -206,7 +206,7 @@ const TYPE_CHIPS:   { label: string; value: TypeFilter }[]   = [
   { label: 'Referral', value: 'referral' },
   { label: 'Organic',  value: 'organic' },
 ];
-const STATUS_CHIPS: { label: string; value: StatusFilter }[] = [
+const STATUS_CHIPS: { label: string; value: string }[] = [
   { label: 'Scale',   value: 'Scale' },
   { label: 'Monitor', value: 'Monitor' },
   { label: 'Cut',     value: 'Cut' },
@@ -773,7 +773,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [typeFilter,      setTypeFilter]      = useState<TypeFilter>('');
-  const [statusFilter,    setStatusFilter]    = useState<StatusFilter>('');
+  const [statusFilter,    setStatusFilter]    = useState<StatusFilter>([]);
   const [selectedChannel, setSelectedChannel] = useState<ChannelEntry | null>(null);
   const pendingChannelRef = useRef('');
 
@@ -789,8 +789,10 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
     if (ct && ['paid', 'comms', 'referral', 'organic'].includes(ct)) setTypeFilter(ct);
     const cs = initialDeepParams.channel_status;
     if (cs) {
-      const v = (cs.charAt(0).toUpperCase() + cs.slice(1)) as StatusFilter;
-      if (['Scale', 'Monitor', 'Cut'].includes(v)) setStatusFilter(v);
+      const values = cs.split(',')
+        .map((s: string) => s.charAt(0).toUpperCase() + s.slice(1))
+        .filter((s: string) => ['Scale', 'Monitor', 'Cut'].includes(s));
+      if (values.length > 0) setStatusFilter(values);
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -837,7 +839,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
   useEffect(() => {
     onDeepStateChange?.({
       channel_type:   selectedChannel ? null : (typeFilter || null),
-      channel_status: selectedChannel ? null : (statusFilter ? statusFilter.toLowerCase() : null),
+      channel_status: selectedChannel ? null : (statusFilter.length > 0 ? statusFilter.map(s => s.toLowerCase()).join(',') : null),
       channel:        selectedChannel?.name ?? null,
     });
   }, [typeFilter, statusFilter, selectedChannel]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -959,13 +961,13 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
     : 'Last 30 Days';
 
   const filteredChannels = channelList.filter(ch => {
-    // Non-optimizable channels are excluded when any status filter is active
-    if (statusFilter && isNonOptimizable(ch.name)) return false;
     const type = getChannelType(ch.name);
     // Type filter: All=everything, Paid=paid only, Comms=Email, Referral=Referral, Organic=Direct/Other/Organic
     if (typeFilter && type !== typeFilter) return false;
-    // Scale/Monitor/Cut applies to paid channels only
-    if (statusFilter && type === 'paid' && getChannelRec(ch).label !== statusFilter) return false;
+    // Status filter: show only channels whose rec label matches any selected status
+    // Uses getChannelRec for all channel types — non-optimizable returns '', Partnerships returns 'Ad Network',
+    // so those are correctly excluded when Scale/Monitor/Cut filters are active
+    if (statusFilter.length > 0 && !statusFilter.includes(getChannelRec(ch).label)) return false;
     return true;
   });
 
@@ -1126,10 +1128,16 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                 <div className="hidden sm:block w-px h-4 bg-zinc-700" />
                 <div className="flex items-center gap-1">
                   <span className="text-[10px] text-zinc-500 uppercase tracking-wider mr-0.5">Status</span>
+                  <button
+                    onClick={() => setStatusFilter([])}
+                    className={`text-xs px-2.5 py-1 rounded-lg border transition-colors ${statusFilter.length === 0 ? 'bg-cyan-900/60 border-cyan-700 text-cyan-300' : 'bg-zinc-800 border-zinc-700 text-zinc-500 hover:text-zinc-300'}`}
+                  >
+                    All
+                  </button>
                   {STATUS_CHIPS.map(({ label, value }) => {
-                    const active = statusFilter === value;
+                    const active = statusFilter.includes(value);
                     return (
-                      <button key={label} onClick={() => setStatusFilter(active ? '' : value)}
+                      <button key={label} onClick={() => setStatusFilter(prev => active ? prev.filter(s => s !== value) : [...prev, value])}
                         className={`text-xs px-2.5 py-1 rounded-lg border transition-colors ${active ? 'bg-cyan-900/60 border-cyan-700 text-cyan-300' : 'bg-zinc-800 border-zinc-700 text-zinc-500 hover:text-zinc-300'}`}>
                         {label}
                       </button>

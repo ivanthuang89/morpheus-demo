@@ -46,8 +46,8 @@ case "$CMD" in
     TAG=$(git rev-parse --short HEAD)
     ecr_login
 
-    echo "=== Building image (ARM64 native) ==="
-    docker build -t morpheus-app .
+    echo "=== Building image (linux/arm64 — Fargate task requires ARM64) ==="
+    docker buildx build --platform linux/arm64 --load -t morpheus-app .
 
     echo "=== Pushing to ECR (tags: latest, $TAG) ==="
     docker tag morpheus-app:latest "$ECR_URL:latest"

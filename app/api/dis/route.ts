@@ -49,12 +49,17 @@ export async function GET(request: NextRequest) {
 
     if (portalId) {
       const periods = await fetchCriticalPeriods(portalId);
+      console.log(`[critical-periods] portalId=${portalId} — ${periods.length} periods found`);
+      periods.forEach(p => console.log(`  [critical-periods] ${p.startDate} to ${p.endDate} (${p.urgencyPeriodType || 'no type'})`));
       const enriched = rows.map(r => ({
         ...r,
         campaignStage: getCampaignStage(r.isoDate, periods),
       }));
-      const enrichedCount = enriched.filter(r => r.campaignStage !== 'unknown').length;
-      console.log(`[critical-periods] enriched ${enrichedCount}/${rows.length} newsletter rows with campaign stage`);
+      const stageCounts = enriched.reduce<Record<string, number>>((acc, r) => {
+        acc[r.campaignStage] = (acc[r.campaignStage] ?? 0) + 1;
+        return acc;
+      }, {});
+      console.log(`[critical-periods] portalId=${portalId} — send classification:`, stageCounts);
       return NextResponse.json({ rows: enriched, publishers, clients, criticalPeriods: periods });
     }
 

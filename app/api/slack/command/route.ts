@@ -1,7 +1,9 @@
-import { NextRequest } from 'next/server';
+import { NextRequest, after } from 'next/server';
 import { verifySlackSignature } from '@/lib/slack-verify';
 
 export async function POST(req: NextRequest) {
+  console.log('[slack/command] request received');
+
   const rawBody = await req.text();
 
   if (!verifySlackSignature(req, rawBody)) {
@@ -10,11 +12,18 @@ export async function POST(req: NextRequest) {
 
   const params = new URLSearchParams(rawBody);
   const commandText = params.get('text') ?? '';
+  const responseUrl = params.get('response_url') ?? '';
+
+  // Process after the response is sent — keeps us well within Slack's 3-second window
+  after(async () => {
+    console.log(`[slack/command] processing command: "${commandText}" responseUrl="${responseUrl}"`);
+    // Future: call response_url with the real result
+  });
 
   return new Response(
     JSON.stringify({
       response_type: 'in_channel',
-      text: `Morpheus received your command: ${commandText}. Full functionality coming soon.`,
+      text: 'Morpheus is processing your request...',
     }),
     { status: 200, headers: { 'Content-Type': 'application/json' } },
   );

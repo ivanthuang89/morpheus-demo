@@ -1073,7 +1073,7 @@ export async function POST(req: NextRequest) {
     try {
       const stream = await anthropic.messages.stream({
         model: 'claude-sonnet-4-5',
-        max_tokens: 1000,
+        max_tokens: isAgentCall ? 4000 : 1000,
         system: systemPrompt,
         messages: messages,
       });

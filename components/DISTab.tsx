@@ -74,18 +74,25 @@ interface CriticalPeriod {
   startDate: string;
   endDate: string;
   urgencyPeriodType: string;
-  isCriticalPeriod: boolean;
   percentSpendByPeriod: number;
   periodDays: number;
   dealId: number;
 }
 
 function computeStage(isoDate: string, periods: CriticalPeriod[]): string {
-  // Classify by date-range overlap only — isCriticalPeriod is unreliable
+  // Classify by date-range overlap — is_critical_period is NOT used (unreliable in Looker)
   const match = periods.find(p => p.startDate && p.endDate && p.startDate <= isoDate && isoDate <= p.endDate);
-  if (!match) return 'standard'; // outside all periods = Evergreen
-  if (match.urgencyPeriodType.toLowerCase().includes('clos')) return 'closing';
-  return 'key_period'; // within any period range = Key Period
+  if (!match) return 'Evergreen';
+
+  // Explicit closing keywords
+  const typeLabel = match.urgencyPeriodType.toLowerCase();
+  if (typeLabel.includes('clos') || typeLabel.includes('final')) return 'Closing';
+
+  // Fallback: if matched period is the last one chronologically, treat as Closing
+  const lastPeriod = periods.reduce((a, b) => (a.endDate >= b.endDate ? a : b));
+  if (match.endDate === lastPeriod.endDate && periods.length > 1) return 'Closing';
+
+  return 'Key Period';
 }
 
 interface ChatMessage {
@@ -3195,11 +3202,18 @@ function IssuerMatchView({
       .then(d => {
         const periods: CriticalPeriod[] = d.criticalPeriods ?? [];
         setCriticalPeriods(periods);
+        console.log(`[DIS] issuer="${issuerName}" — ${periods.length} critical periods found`);
+        periods.forEach(p => console.log(`  [DIS] period: ${p.startDate} to ${p.endDate} (${p.urgencyPeriodType || 'no type'})`));
+        const issuerRws = rows.filter(r => r.client.toLowerCase().includes(issuerName.toLowerCase()));
+        const stageCounts: Record<string, number> = {};
+        for (const r of issuerRws) {
+          const s = computeStage(r.isoDate, periods);
+          stageCounts[s] = (stageCounts[s] ?? 0) + 1;
+        }
+        console.log(`[DIS] issuer="${issuerName}" — send classification:`, stageCounts);
         if (periods.length > 0) {
           const today = new Date().toISOString().slice(0, 10);
-          const internalStage = computeStage(today, periods);
-          const bucketMap: Record<string, string> = { closing: 'Closing', key_period: 'Key Period', standard: 'Evergreen' };
-          setCampaignStage(bucketMap[internalStage] ?? 'Evergreen');
+          setCampaignStage(computeStage(today, periods));
         }
       })
       .catch(() => setCriticalPeriods([]));
@@ -3226,7 +3240,7 @@ function IssuerMatchView({
     if (!issuerName.trim()) return;
     if (abortRef.current) abortRef.current.abort();
     abortRef.current = new AbortController();
-    setLoading(true); setResults([]); setError(''); setStageMatchedCount(null); setHasSearched(true);
+    setLoading(true); setResults([]); setError(''); setParseFailure(false); setStageMatchedCount(null); setHasSearched(true);
     try {
       // Restrict to 2024+ sends only — excludes dormant publishers from recommendations
       const recentRows = rows.filter(r => parseInt(r.year) >= 2024);
@@ -3247,7 +3261,7 @@ function IssuerMatchView({
       if (criticalPeriods.length > 0) {
         const stageGuidance: Record<string, string> = {
           'Evergreen': 'Standard BAU period. Weight recommendations on historical Funded ROAS. Prioritize proven publishers with consistent performance.',
-          'Key Period': 'Incentive or perk window (isCriticalPeriod = true). Prioritize urgency-heavy publishers with strong perk and price-change conversion history. Higher spend concentration is justified.',
+          'Key Period': 'Incentive or perk window — send date falls within a defined critical period date range. Prioritize urgency-heavy publishers with strong perk and price-change conversion history. Higher spend concentration is justified.',
           'Closing': 'Final campaign phase. Prioritize late-funnel publishers. Deprioritize expensive top-of-funnel. Focus on publishers with proven final-month conversion track records.',
         };
         campaignStageSection = `\n\nCAMPAIGN STAGE CONTEXT FOR ${issuerName}:\nSelected stage: ${campaignStage}\n\nOptimization guidance: ${stageGuidance[campaignStage] ?? stageGuidance['Evergreen']}`;
@@ -3262,9 +3276,12 @@ function IssuerMatchView({
       );
       console.log('[DIS] firing analyze — issuer:', issuerName);
       console.log('[DIS] agent response length:', acc.length, 'first 200 chars:', acc.slice(0, 200));
-      const { data: parsed } = parseJSONArray<IssuerMatchResult>(acc);
-      console.log('[DIS] parseJSONArray result:', parsed ? `${parsed.length} items` : 'null/failed');
-      if (parsed && parsed.length > 0) {
+      const { data: parsed, error: parseError } = parseJSONArray<IssuerMatchResult>(acc);
+      console.log('[DIS] parseJSONArray result:', parsed ? `${parsed.length} items` : `failed — ${parseError}`);
+      if (parsed === null) {
+        console.log('[DIS] parse failed — setting parseFailure. Raw acc length:', acc.length);
+        setParseFailure(true);
+      } else if (parsed.length > 0) {
         const enriched = parsed
           .filter(r => pubStageStats.has(r.publisher))
           .map(r => ({ ...r, relevantSends: pubStageStats.get(r.publisher)!.sends }));
@@ -3272,10 +3289,8 @@ function IssuerMatchView({
         // TODO: restore age affinity scoring when Age Match sheet connection is fixed.
         setResults(scoreIssuerResults(enriched.slice(0, 10), issuerName, /* ageMatchData?.rankings ?? */ []));
         setStageMatchedCount(pubStageStats.size);
-      } else {
-        console.log('[DIS] parse failed or empty — setting parseFailure. Raw acc length:', acc.length);
-        setParseFailure(true);
       }
+      // parsed.length === 0: results stays [], hasSearched true → "No matches found" shown below
     } catch (err) {
       if ((err as Error).name !== 'AbortError') setError('Request failed. Try again.');
     } finally { setLoading(false); }
@@ -3335,9 +3350,8 @@ function IssuerMatchView({
               className="flex-1 min-w-[200px]"
             />
             {(() => {
-              const bucketMap: Record<string, string> = { closing: 'Closing', key_period: 'Key Period', standard: 'Evergreen', unknown: 'Evergreen' };
               const issuerRows = issuerName ? rows.filter(r => r.client.toLowerCase().includes(issuerName.toLowerCase())) : [];
-              const stagesWithData = new Set(issuerRows.map(r => bucketMap[computeStage(r.isoDate, criticalPeriods)] ?? 'Evergreen'));
+              const stagesWithData = new Set(issuerRows.map(r => computeStage(r.isoDate, criticalPeriods)));
               const opts: [string, string][] = [
                 ['Evergreen', 'Evergreen'],
                 ['Key Period', 'Key Period'],
@@ -3378,7 +3392,13 @@ function IssuerMatchView({
             </button>
           </div>
           {error && <p className="text-xs text-red-400 mt-3">{error}</p>}
-          {hasSearched && !loading && !error && results.length === 0 && (
+          {hasSearched && !loading && !error && parseFailure && (
+            <div className="mt-4 rounded-xl border border-red-900/30 bg-zinc-900/60 px-5 py-6 text-center">
+              <p className="text-sm text-zinc-300">The AI response couldn&apos;t be parsed.</p>
+              <p className="text-xs text-zinc-500 mt-2 max-w-sm mx-auto">The model returned a malformed response. Please try again — this usually resolves on retry.</p>
+            </div>
+          )}
+          {hasSearched && !loading && !error && !parseFailure && results.length === 0 && (
             <div className="mt-4 rounded-xl border border-cyan-900/30 bg-zinc-900/60 px-5 py-6 text-center">
               <p className="text-sm text-zinc-300">No matches found for <span className="text-white font-medium">{issuerName || 'this issuer'}</span>.</p>
               <p className="text-xs text-zinc-500 mt-2 max-w-sm mx-auto">Try a different issuer or there may not be enough send history to generate recommendations.</p>
@@ -3544,7 +3564,7 @@ function PublisherMatchView({
     if (!matchPublisher.trim()) return;
     if (abortRef.current) abortRef.current.abort();
     abortRef.current = new AbortController();
-    setLoading(true); setResults([]); setError(''); setDowMeta(null); setHasSearched(true);
+    setLoading(true); setResults([]); setError(''); setParseFailure(false); setDowMeta(null); setHasSearched(true);
     try {
       // Restrict to 2024+ sends only — excludes dormant client relationships from recommendations
       const recentPubRows = rows.filter(r => r.publisher === matchPublisher && parseInt(r.year) >= 2024);
@@ -3591,10 +3611,15 @@ function PublisherMatchView({
         () => {},
       );
       console.log('[Publisher Match] raw API response:', acc);
-      const { data: parsed } = parseJSONArray<PublisherMatchResult>(acc);
-      // TODO: restore age affinity scoring when Age Match sheet connection is fixed.
-      if (parsed && parsed.length > 0) setResults(scorePublisherResults(parsed.slice(0, 5), matchPublisher, /* ageMatchData?.rankings ?? */ []));
-      else setParseFailure(true);
+      const { data: parsed, error: parseError } = parseJSONArray<PublisherMatchResult>(acc);
+      console.log('[Publisher Match] parseJSONArray result:', parsed ? `${parsed.length} items` : `failed — ${parseError}`);
+      if (parsed === null) {
+        setParseFailure(true);
+      } else if (parsed.length > 0) {
+        // TODO: restore age affinity scoring when Age Match sheet connection is fixed.
+        setResults(scorePublisherResults(parsed.slice(0, 5), matchPublisher, /* ageMatchData?.rankings ?? */ []));
+      }
+      // parsed.length === 0: results stays [], hasSearched true → "No matches found" shown below
     } catch (err) {
       if ((err as Error).name !== 'AbortError') setError('Request failed. Try again.');
     } finally { setLoading(false); }
@@ -3679,7 +3704,13 @@ function PublisherMatchView({
             </button>
           </div>
           {error && <p className="text-xs text-red-400 mt-3">{error}</p>}
-          {hasSearched && !loading && !error && results.length === 0 && (
+          {hasSearched && !loading && !error && parseFailure && (
+            <div className="mt-4 rounded-xl border border-red-900/30 bg-zinc-900/60 px-5 py-6 text-center">
+              <p className="text-sm text-zinc-300">The AI response couldn&apos;t be parsed.</p>
+              <p className="text-xs text-zinc-500 mt-2 max-w-sm mx-auto">The model returned a malformed response. Please try again — this usually resolves on retry.</p>
+            </div>
+          )}
+          {hasSearched && !loading && !error && !parseFailure && results.length === 0 && (
             <div className="mt-4 rounded-xl border border-cyan-900/30 bg-zinc-900/60 px-5 py-6 text-center">
               <p className="text-sm text-zinc-300">No issuer matches found for <span className="text-white font-medium">{matchPublisher || 'this publisher'}</span>{dateLabel && <> on <span className="text-white font-medium">{dateLabel.formatted}</span></>}</p>
               <p className="text-xs text-zinc-500 mt-2 max-w-sm mx-auto">Try a different date or check if this publisher has recent send history.</p>

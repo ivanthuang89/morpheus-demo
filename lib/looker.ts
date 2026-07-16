@@ -698,7 +698,6 @@ export interface CriticalPeriod {
   startDate: string;
   endDate: string;
   urgencyPeriodType: string; // urgency_period_type if non-null, otherwise other_detail
-  isCriticalPeriod: boolean;
   percentSpendByPeriod: number;
   periodDays: number;
   dealId: number;
@@ -719,7 +718,6 @@ export async function fetchCriticalPeriods(portalId: string): Promise<CriticalPe
         'deal_critical_periods.end_date',
         'deal_critical_periods.urgency_period_type',
         'deal_critical_periods.other_detail',
-        'deal_critical_periods.is_critical_period',
         'deal_critical_periods.percent_spend_by_period',
         'deal_critical_periods.period_days',
         'dim_deal_portal.deal_id',
@@ -728,18 +726,20 @@ export async function fetchCriticalPeriods(portalId: string): Promise<CriticalPe
       500,
     );
 
-    const periods: CriticalPeriod[] = rows.map(r => {
+    const periods: CriticalPeriod[] = rows.flatMap(r => {
+      const startDate = String(r['deal_critical_periods.start_date'] ?? '').trim();
+      const endDate   = String(r['deal_critical_periods.end_date']   ?? '').trim();
+      if (!startDate || !endDate) return []; // skip blank rows
       const urgencyType = String(r['deal_critical_periods.urgency_period_type'] ?? '').trim();
       const otherDetail = String(r['deal_critical_periods.other_detail'] ?? '').trim();
-      return {
-        startDate:            String(r['deal_critical_periods.start_date'] ?? ''),
-        endDate:              String(r['deal_critical_periods.end_date'] ?? ''),
+      return [{
+        startDate,
+        endDate,
         urgencyPeriodType:    urgencyType || otherDetail,
-        isCriticalPeriod:     Boolean(r['deal_critical_periods.is_critical_period']),
         percentSpendByPeriod: n(r['deal_critical_periods.percent_spend_by_period']),
         periodDays:           n(r['deal_critical_periods.period_days']),
         dealId:               n(r['dim_deal_portal.deal_id']),
-      };
+      }];
     });
 
     console.log(`[critical-periods] fetched ${periods.length} periods for portalId=${portalId}`);
@@ -752,9 +752,17 @@ export async function fetchCriticalPeriods(portalId: string): Promise<CriticalPe
 }
 
 export function getCampaignStage(sendDate: string, periods: CriticalPeriod[]): string {
-  // Classify by date-range overlap only — isCriticalPeriod is unreliable in Looker
+  // Classify by date-range overlap — is_critical_period is NOT used (unreliable in Looker)
   const match = periods.find(p => p.startDate && p.endDate && p.startDate <= sendDate && sendDate <= p.endDate);
-  if (!match) return 'standard'; // outside all period ranges = Evergreen
-  if (match.urgencyPeriodType.toLowerCase().includes('clos')) return 'closing';
-  return 'key_period'; // within any period range = Key Period
+  if (!match) return 'Evergreen';
+
+  // Explicit closing keywords
+  const typeLabel = match.urgencyPeriodType.toLowerCase();
+  if (typeLabel.includes('clos') || typeLabel.includes('final')) return 'Closing';
+
+  // Fallback: if matched period is the last one chronologically, treat as Closing
+  const lastPeriod = periods.reduce((a, b) => (a.endDate >= b.endDate ? a : b));
+  if (match.endDate === lastPeriod.endDate && periods.length > 1) return 'Closing';
+
+  return 'Key Period';
 }

@@ -1,7 +1,14 @@
 import { NextRequest } from 'next/server';
+import { verifySlackSignature } from '@/lib/slack-verify';
 
 export async function POST(req: NextRequest) {
-  const body = await req.json();
+  const rawBody = await req.text();
+
+  if (!verifySlackSignature(req, rawBody)) {
+    return new Response('Unauthorized', { status: 401 });
+  }
+
+  const body = JSON.parse(rawBody);
   const { accountId, channelId } = body;
 
   console.log('[slack/digest] request received:', { accountId, channelId });

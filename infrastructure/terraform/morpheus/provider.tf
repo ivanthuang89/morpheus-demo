@@ -26,6 +26,10 @@ terraform {
       source  = "hashicorp/aws"
       version = "~> 5.20.1"
     }
+    cloudflare = {
+      source  = "cloudflare/cloudflare"
+      version = "~> 5.0"
+    }
   }
 
   backend "s3" {

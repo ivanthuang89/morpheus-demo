@@ -312,4 +312,14 @@ export const AD_ACCOUNTS: {
     assetTrackerSheetId: '1k9MHUpGXg5xalo0yRo6UuNk3ernXWOxkIgcJrOeua8k',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
+  {
+    id: 'act_2114746535710935',
+    name: 'Green Coffee Company',
+    portalId: '4116',
+    sheetId: '',
+    partnershipsSheetId: '',
+    metaAid: '2114746535710935',
+    assetTrackerSheetId: '1K8bJmC9wRICFHgmsDgWN4sioK3BslQv9slgtXv1d_gU',
+    keyDates: { period1: '', period2: '', period3: '', endDate: '' },
+  },
 ];

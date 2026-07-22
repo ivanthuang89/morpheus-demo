@@ -1,0 +1,23 @@
+# Snyk (https://snyk.io) policy file, patches or ignores known vulnerabilities.
+version: v1.25.1
+# ignores vulnerabilities until expiry date; change duration by modifying expiry date
+ignore:
+  SNYK-JS-XLSX-5457926:
+    - '*':
+        reason: >-
+          Not reachable: xlsx is used write-only
+          (aoa_to_sheet/book_new/writeFile in components/TestTracker.tsx). No
+          read/readFile/sheet_to_json call sites; both CVEs are in the parsing
+          path. Revisit if spreadsheet import/upload is ever added.
+        expires: 2027-01-21T00:00:00.000Z
+        created: 2026-07-22T02:57:29.459Z
+  SNYK-JS-XLSX-6252523:
+    - '*':
+        reason: >-
+          Not reachable: xlsx is used write-only
+          (aoa_to_sheet/book_new/writeFile in components/TestTracker.tsx). No
+          read/readFile/sheet_to_json call sites; both CVEs are in the parsing
+          path. Revisit if spreadsheet import/upload is ever added.
+        expires: 2027-01-21T00:00:00.000Z
+        created: 2026-07-22T02:57:30.399Z
+patch: {}

@@ -117,6 +117,22 @@ resource "aws_secretsmanager_secret_version" "slack_bot_token" {
   }
 }
 
+# --- Digest secret ---
+resource "aws_secretsmanager_secret" "digest_secret" {
+  name        = "${var.name_prefix}_digest_secret"
+  description = "Digest secret for ${var.app_name}"
+  kms_key_id  = aws_kms_key.morpheus.arn
+}
+
+resource "aws_secretsmanager_secret_version" "digest_secret" {
+  secret_id     = aws_secretsmanager_secret.digest_secret.id
+  secret_string = "REPLACE_ME"
+
+  lifecycle {
+    ignore_changes = [secret_string]
+  }
+}
+
 # --- Looker client ID ---
 resource "aws_secretsmanager_secret" "looker_client_id" {
   name        = "${var.name_prefix}_looker_client_id"

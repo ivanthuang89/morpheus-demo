@@ -83,6 +83,24 @@ resource "aws_secretsmanager_secret_version" "meta_access_token" {
   }
 }
 
+# --- Slack signing secret ---
+# Consumed by lib/slack-verify.ts to verify inbound Slack request signatures.
+# Value: Slack app → Basic Information → App Credentials → Signing Secret.
+resource "aws_secretsmanager_secret" "slack_signing_secret" {
+  name        = "${var.name_prefix}_slack_signing_secret"
+  description = "Slack request-signing secret for ${var.app_name}"
+  kms_key_id  = aws_kms_key.morpheus.arn
+}
+
+resource "aws_secretsmanager_secret_version" "slack_signing_secret" {
+  secret_id     = aws_secretsmanager_secret.slack_signing_secret.id
+  secret_string = "REPLACE_ME"
+
+  lifecycle {
+    ignore_changes = [secret_string]
+  }
+}
+
 # --- Slack bot token ---
 resource "aws_secretsmanager_secret" "slack_bot_token" {
   name        = "${var.name_prefix}_slack_bot_token"
@@ -92,6 +110,22 @@ resource "aws_secretsmanager_secret" "slack_bot_token" {
 
 resource "aws_secretsmanager_secret_version" "slack_bot_token" {
   secret_id     = aws_secretsmanager_secret.slack_bot_token.id
+  secret_string = "REPLACE_ME"
+
+  lifecycle {
+    ignore_changes = [secret_string]
+  }
+}
+
+# --- Digest secret ---
+resource "aws_secretsmanager_secret" "digest_secret" {
+  name        = "${var.name_prefix}_digest_secret"
+  description = "Digest secret for ${var.app_name}"
+  kms_key_id  = aws_kms_key.morpheus.arn
+}
+
+resource "aws_secretsmanager_secret_version" "digest_secret" {
+  secret_id     = aws_secretsmanager_secret.digest_secret.id
   secret_string = "REPLACE_ME"
 
   lifecycle {

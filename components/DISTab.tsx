@@ -1018,6 +1018,11 @@ ATTRIBUTION RULES — follow these without exception:
 1. When citing performance data, always specify whether it is from the selected issuer's own sends or from comparable sends by other issuers. Be explicit: "1440 ran 2 sends for Bouqs at 210% ROAS" is issuer-specific. "1440 delivered 411% for Timeplast, a comparable consumer brand" is a cross-issuer comparison. Never blend these without labeling which is which.
 2. When showing publisher send counts in any recommendation or analysis, always clarify the scope. Never show a raw send count without attribution. Write "2 sends for Bouqs" or "441 sends across all issuers" — not "441 sends" alone. If a count mixes issuer-specific and cross-issuer data, say so explicitly.`;
 
+// Hard cap on individual sends embedded in the planner's context — keeps the
+// system prompt small enough that a huge context doesn't stall the model's
+// prefill and trip Cloudflare's proxy timeout (524) before any tokens stream back.
+const MAX_AGENT_SEND_ROWS = 150;
+
 const PLANNER_STARTERS = [
   'Best publishers for an energy issuer',
   'What angles are working best this month?',
@@ -1170,10 +1175,10 @@ function filterRowsByQuery(
 
   const hasSignal = scored.some(s => s.score > 0);
   if (!hasSignal) {
-    // Generic query — fall back to 150 most recent
+    // Generic query — fall back to the most recent MAX_AGENT_SEND_ROWS sends
     return [...rows]
       .sort((a, b) => (parseDisDate(b.date)?.getTime() ?? 0) - (parseDisDate(a.date)?.getTime() ?? 0))
-      .slice(0, 150);
+      .slice(0, MAX_AGENT_SEND_ROWS);
   }
 
   scored.sort((a, b) =>
@@ -1181,7 +1186,7 @@ function filterRowsByQuery(
       ? b.score - a.score
       : (parseDisDate(b.row.date)?.getTime() ?? 0) - (parseDisDate(a.row.date)?.getTime() ?? 0)
   );
-  return scored.slice(0, 150).map(s => s.row);
+  return scored.slice(0, MAX_AGENT_SEND_ROWS).map(s => s.row);
 }
 
 function AgentsChatView({ rows, externalQuery, issuerName }: { rows: DisRow[]; externalQuery?: string; issuerName?: string }) {

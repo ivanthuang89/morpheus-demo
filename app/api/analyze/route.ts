@@ -15,6 +15,27 @@ export const maxDuration = 300; // 5 minutes — DIS analyze can take 2+ min wit
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
+// Agent calls (Planning Agent, matchmaker) build their own context server-side from
+// Google Sheets data. Those fetches sit in front of the Anthropic call and are the
+// actual reason a request can stall past Cloudflare's proxy timeout — cap them so a
+// slow/hung Sheets read degrades gracefully instead of hanging the whole request.
+const SHEETS_FETCH_TIMEOUT_MS = 20_000;
+const AGENT_STREAM_TIMEOUT_MS = 25_000;
+
+// Races a promise against a timeout, resolving to `null` (not rejecting) if the
+// timeout wins, so callers can fall back to "no data" instead of hanging.
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T | null> {
+  return Promise.race([
+    promise,
+    new Promise<null>(resolve => {
+      setTimeout(() => {
+        console.warn(`[analyze] ${label} exceeded ${ms}ms — continuing without it`);
+        resolve(null);
+      }, ms);
+    }),
+  ]);
+}
+
 // ── Module-level context cache ─────────────────────────────────────────────────
 interface ContextCache {
   ts: number;
@@ -27,6 +48,24 @@ interface ContextCache {
 }
 const contextCacheMap = new Map<string, ContextCache>();
 const CONTEXT_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+
+// DIS rows cache — same 5-minute pattern as contextCacheMap above. fetchDISRows()
+// takes no parameters (always the full cross-portfolio dataset), so there's a single
+// cache entry; a Map keeps it consistent with the other context caches in this file.
+const disResultCacheMap = new Map<string, { data: DisRow[]; ts: number }>();
+
+async function fetchDISRowsCached(): Promise<DisRow[] | null> {
+  const cacheKey = 'all';
+  const cached = disResultCacheMap.get(cacheKey);
+  if (cached && Date.now() - cached.ts < CONTEXT_CACHE_TTL) {
+    console.log('[analyze] disResult cache hit');
+    return cached.data;
+  }
+  console.log('[analyze] disResult cache miss — fetching');
+  const data = await withTimeout(fetchDISRows().catch(() => null), SHEETS_FETCH_TIMEOUT_MS, 'fetchDISRows');
+  if (data) disResultCacheMap.set(cacheKey, { data, ts: Date.now() });
+  return data;
+}
 
 /** Resolve any date range preset to explicit ISO YYYY-MM-DD start/end strings. */
 function computeEffectiveDates(
@@ -823,7 +862,7 @@ export async function POST(req: NextRequest) {
         portalId ? fetchGeoData(portalId) : Promise.resolve([]),
         // TODO: restore age affinity scoring when Age Match sheet connection is fixed.
         // portalId ? fetchAgeData(portalId) : Promise.resolve([]),
-        buildPartnershipsData(resolvedPartnershipsSheetId),
+        withTimeout(buildPartnershipsData(resolvedPartnershipsSheetId), SHEETS_FETCH_TIMEOUT_MS, 'buildPartnershipsData'),
         fetchContentAnalysisRows(accountName ?? '', publisher ?? '', effectiveStart, effectiveEnd),
       ]);
       if (lookerDailyResult.status === 'fulfilled') {
@@ -836,7 +875,7 @@ export async function POST(req: NextRequest) {
       // if (lookerAgeResult.status === 'fulfilled') {
       //   cachedAge = lookerAgeResult.value;
       // }
-      if (partnershipsResult.status === 'fulfilled') rawPartnershipRows = partnershipsResult.value;
+      if (partnershipsResult.status === 'fulfilled') rawPartnershipRows = partnershipsResult.value ?? [];
       if (caResult.status === 'fulfilled') contentAnalysisRows = caResult.value; // already sorted by ROAS, sliced to 25
       contextCacheMap.set(cacheKey, { ts: Date.now(), daily: dailyRows, geo: cachedGeo, partnerships: rawPartnershipRows, contentAnalysis: contentAnalysisRows });
     }
@@ -852,12 +891,14 @@ export async function POST(req: NextRequest) {
 
     // DIS data — Planning Agent calls use time-windowed monthly summaries; Paid Media keeps existing format
     const isAgentCall = !!systemPromptOverride;
-    const disRowLimit = isAgentCall ? 500 : 150;
+    // Never pass more than 150 rows to an agent, regardless of call type — a larger
+    // context stalls the model's prefill and risks a Cloudflare 524 before any tokens stream back.
+    const disRowLimit = 150;
 
     // CHANGE 1: detect time window from user message (agent calls only)
     const timeWindow = isAgentCall ? detectTimeWindow(messages ?? []) : null;
 
-    const disResult = await fetchDISRows().catch(() => null);
+    const disResult = await fetchDISRowsCached();
     let disContext = '';
     let disContextRows: { date: string }[] = [];
     let disContextCount = 0;
@@ -947,7 +988,7 @@ export async function POST(req: NextRequest) {
         // Planning Agent: filtered content repository organized by issuer
         let allCaRows: CaRow[] = [];
         try {
-          allCaRows = await fetchAllContentAnalysisRows();
+          allCaRows = await withTimeout(fetchAllContentAnalysisRows(), SHEETS_FETCH_TIMEOUT_MS, 'fetchAllContentAnalysisRows') ?? [];
         } catch (err) {
           console.error('[analyze] fetchAllContentAnalysisRows failed:', err);
         }
@@ -1071,19 +1112,24 @@ export async function POST(req: NextRequest) {
     const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, dateRangeContext, dataCoverageBlock, sheetsContext, geoContext, ageContext, dualPartnershipsContext, partnershipsContext, disContext, contentAnalysisContext, crossChannelBlock, clientContext, recommendedActionsBlock, criticalDataRulesBlock].filter(Boolean).join('');
 
     try {
-      const stream = await anthropic.messages.stream({
-        model: 'claude-sonnet-4-5',
-        max_tokens: isAgentCall ? 4000 : 1000,
-        system: systemPrompt,
-        messages: messages,
-      });
+      const stream = await anthropic.messages.stream(
+        {
+          model: 'claude-sonnet-4-5',
+          max_tokens: isAgentCall ? 4000 : 1000,
+          system: systemPrompt,
+          messages: messages,
+        },
+        isAgentCall ? { timeout: AGENT_STREAM_TIMEOUT_MS } : undefined,
+      );
 
       let controllerClosed = false;
+      let hasEnqueuedContent = false;
       const enc = new TextEncoder();
       const safeEnqueue = (controller: ReadableStreamDefaultController, text: string) => {
         if (controllerClosed) return;
         try {
           controller.enqueue(enc.encode(text));
+          hasEnqueuedContent = true;
         } catch (e) {
           const msg = (e as Error)?.message ?? '';
           if (msg.includes('Invalid state') || msg.includes('ERR_INVALID_STATE') || msg.includes('Controller is already closed')) {
@@ -1104,8 +1150,14 @@ export async function POST(req: NextRequest) {
             }
           } catch (streamError) {
             const msg = (streamError as Error)?.message ?? '';
+            const isTimeout = /timeout|timed out|ETIMEDOUT/i.test(msg);
             if (!msg.includes('Invalid state') && !msg.includes('ERR_INVALID_STATE')) {
               console.error('[analyze] stream error:', streamError);
+            }
+            // Give the user a readable message instead of an abrupt cutoff when the
+            // model never started responding — most commonly a huge/slow context.
+            if (isTimeout && !hasEnqueuedContent) {
+              safeEnqueue(controller, 'This request is taking longer than expected. Try narrowing your question (a specific publisher, issuer, or time period) and asking again.');
             }
           } finally {
             if (!controllerClosed) {

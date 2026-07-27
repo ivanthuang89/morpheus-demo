@@ -60,7 +60,26 @@
       "Bash(find /Users/ivanhuang/miso-tracker -maxdepth 2 -name \"middleware*\" -o -name \"_middleware*\" 2>/dev/null | grep -v node_modules)",
       "Bash(grep -n \"metricField\\\\|return 'funded\\\\|return 'pixel\\\\|total_funded\\\\|funded_count\" /Users/ivanhuang/miso-tracker/lib/sheets.ts)",
       "Bash(grep -rn \"emptyMetrics\\\\|SheetMetrics\\\\|pixelFundedDollars: 0\" /Users/ivanhuang/miso-tracker/lib/looker.ts 2>/dev/null | head -10 && grep -rn \"SheetMetrics\" /Users/ivanhuang/miso-tracker/app/api --include=\"*.ts\" -l 2>/dev/null)",
-      "Bash(git stash:*)"
+      "Bash(git stash:*)",
+      "Bash(cd ~/miso-tracker && caffeinate -d node scripts/analyze-pdfs.mjs)",
+      "Bash(git -C /Users/ivanhuang/miso-tracker diff --stat)",
+      "Bash(git -C /Users/ivanhuang/miso-tracker add components/SnapshotTab.tsx && git -C /Users/ivanhuang/miso-tracker commit -m \"$\\(cat <<'EOF'\nFix Funded $ and ROAS columns to respect Tag/Pixel toggle in SnapshotTab\n\nIn Pixel mode, Funded $ now shows pixelFundedDollars and ROAS uses\npixelFundedDollars / spend. Both Period Comparison and Channel Breakdown\ntables \\(including headers, data rows, and footer\\) are updated.\n\nCo-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>\nEOF\n\\)\")",
+      "Bash(git -C /Users/ivanhuang/miso-tracker push)",
+      "WebFetch(domain:run.userpilot.io)",
+      "WebFetch(domain:docs.userpilot.com)",
+      "WebFetch(domain:userpilot.com)",
+      "Bash(git -C /Users/ivanhuang/miso-tracker add app/layout.tsx components/UserpilotInit.tsx package.json package-lock.json && git -C /Users/ivanhuang/miso-tracker commit -m \"Fix Userpilot to use initialize\\(\\) per npm package API\" && git -C /Users/ivanhuang/miso-tracker push)",
+      "Bash(git -C /Users/ivanhuang/miso-tracker add next.config.ts && git -C /Users/ivanhuang/miso-tracker commit -m \"Add Userpilot and Google Fonts origins to CSP headers\" && git -C /Users/ivanhuang/miso-tracker push)",
+      "Bash(git -C /Users/ivanhuang/miso-tracker add components/PacingTab.tsx && git -C /Users/ivanhuang/miso-tracker commit -m \"Fix status filter in channel breakdown: apply to all channel types, add multi-select\" && git -C /Users/ivanhuang/miso-tracker push)",
+      "Bash(git -C /Users/ivanhuang/miso-tracker add components/UserpilotInit.tsx && git -C /Users/ivanhuang/miso-tracker commit -m \"Add Userpilot identify debug logging and username guard\" && git -C /Users/ivanhuang/miso-tracker push)",
+      "Bash(git -C /Users/ivanhuang/miso-tracker add app/api/me/route.ts components/UserpilotInit.tsx && git -C /Users/ivanhuang/miso-tracker commit -m \"Add email and created_at to Userpilot identify call\" && git -C /Users/ivanhuang/miso-tracker push)",
+      "Bash(git -C /Users/ivanhuang/miso-tracker add app/api/me/route.ts components/UserpilotInit.tsx && git -C /Users/ivanhuang/miso-tracker commit -m \"Read real user email from Cloudflare Access JWT for Userpilot identify\" && git -C /Users/ivanhuang/miso-tracker push)",
+      "Bash(git -C /Users/ivanhuang/miso-tracker add next.config.ts && git -C /Users/ivanhuang/miso-tracker commit -m \"Add wss://userpilot.io to CSP connect-src for WebSocket support\" && git -C /Users/ivanhuang/miso-tracker push)",
+      "Bash(git -C /Users/ivanhuang/miso-tracker add next.config.ts && git -C /Users/ivanhuang/miso-tracker commit -m \"Add media.userpilot.io to CSP for Userpilot widgets\" && git -C /Users/ivanhuang/miso-tracker push)",
+      "Bash(cd ~/miso-tracker && sed -i '' 's/e8efe9c76309cffd226cfc984de9d6f0/b4266f782d62fd4fa3617a17fa998338/' .env.local)",
+      "Bash(sleep 5 && curl -s http://localhost:3000/api/slack/command -o /dev/null -w \"%{http_code}\" 2>&1)",
+      "Bash(python3 *)",
+      "Bash(curl *)"
     ]
   }
 }

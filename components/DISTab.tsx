@@ -4145,31 +4145,12 @@ export default function DISTab({
     <div className="space-y-4">
 
       {/* Header */}
-      <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-5 py-4">
-        <div className="flex items-start justify-between gap-4 flex-wrap">
-          <div>
-            <h2 className="text-lg font-semibold text-white flex items-center gap-2">
-              <span className="w-2 h-2 bg-amber-400 rounded-full"></span>
-              Ad Network — Dynamic Inventory System
-            </h2>
-            <p className="text-sm text-zinc-500 mt-0.5">{data?.rows.length.toLocaleString('en-US')} sends · {(() => {
-                if (!data?.rows.length) return '2021–2024';
-                const years = data.rows.map(r => parseInt(r.year)).filter(y => !isNaN(y));
-                if (!years.length) return '2021–2024';
-                return `${Math.min(...years)}–${Math.max(...years)}`;
-              })()}{caStats ? ` · ${caStats.publishers} publishers` : ''}</p>
-            <p className="text-xs text-zinc-600 mt-0.5">
-              {view === 'library' && 'Research publishers before you buy'}
-              {view === 'matchmaker' && 'Dynamic Inventory System — match issuers to publishers or publishers to issuers'}
-              {view === 'content-repo' && 'Search 2,400+ placements by keyword, publisher, or issuer'}
-              {view === 'agents' && 'Chat with your Planning Agent — publisher intelligence, angle analysis, campaign planning'}
-            </p>
-          </div>
-          <span className="text-xs text-zinc-600 bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1.5 shrink-0">
-            Historical data only · Airtable integration pending
-          </span>
-        </div>
-      </div>
+      <h2 className="text-lg font-semibold text-white">
+        Publisher Hub - {view === 'library' ? 'Newsletter Library'
+          : view === 'matchmaker' ? 'Dynamic Inventory System'
+          : view === 'content-repo' ? 'Content Repository'
+          : 'Planning Agent'}
+      </h2>
 
       {/* Matchmaker view */}
       {view === 'matchmaker' && (

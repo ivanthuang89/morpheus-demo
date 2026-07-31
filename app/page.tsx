@@ -385,7 +385,14 @@ export default function Home() {
     else if (tab === 'dis') { setNavMode('dis'); setDisView('matchmaker'); }
     else if (tab === 'content-repo') { setNavMode('dis'); setDisView('content-repo'); }
     else if (tab === 'dis-agents') { setNavMode('dis'); setDisView('agents'); }
-    else if (tab === 'ad-network') { setNavMode('dis'); setDisView('ad-network'); }
+    else if (tab === 'ad-network') {
+      setNavMode('dis'); setDisView('ad-network');
+      // Deep-link the issuer dropdown — same ?account= convention Pacing/Overview read below.
+      if (account) {
+        const found = AD_ACCOUNTS.find(a => a.portalId === account || a.id === account);
+        if (found) { setHubAccountId(found.id); hubAccountInitialized.current = true; }
+      }
+    }
     else if (tab) {
       const tabMap: Record<string, Tab> = { overview: 'overview', pacing: 'pacing', agents: 'ivanbot' };
       const mapped = tabMap[tab];

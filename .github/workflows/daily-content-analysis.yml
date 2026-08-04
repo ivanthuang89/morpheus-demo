@@ -1,0 +1,50 @@
+name: Daily Content Analysis (Phase 1)
+
+on:
+  schedule:
+    # 0 9 * * * = 09:00 UTC = 1am PST (winter) / 2am PDT (summer) — off-peak either way.
+    - cron: '0 9 * * *'
+  workflow_dispatch:
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    # Generous enough for a normal day's new rows (each row costs ~10-15s: fetch +
+    # Claude + sheet write + a 5s pacing delay, plus a 60s break every 50 rows), but
+    # capped so a runaway backlog can't hang for hours. Progress is written to the
+    # sheet per-row and already-analyzed rows are skipped on the next run, so a
+    # timeout here just picks back up next run — never partial/corrupt.
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run phase 1 (new placements only — never the missing-data backfill)
+        run: node scripts/analyze-pdfs.mjs --skip-missing-data
+        env:
+          GOOGLE_SERVICE_ACCOUNT_EMAIL: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_EMAIL }}
+          GOOGLE_SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CONTENT_ANALYSIS_SHEET_ID: ${{ secrets.CONTENT_ANALYSIS_SHEET_ID }}
+
+      - name: Notify Slack on failure
+        if: failure()
+        run: |
+          curl -sf -X POST https://slack.com/api/chat.postMessage \
+            -H "Authorization: Bearer ${{ secrets.SLACK_BOT_TOKEN }}" \
+            -H "Content-Type: application/json" \
+            -d "$(cat <<EOF
+          {
+            "channel": "C0BFL3A1LPM",
+            "text": "Daily Content Analysis (Phase 1) failed — run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          }
+          EOF
+          )"

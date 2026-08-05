@@ -13,6 +13,7 @@ export const AD_ACCOUNTS: {
   partnershipsSheetId?: string;
   metaAid?: string;
   assetTrackerSheetId?: string;
+  slackChannelId?: string;
   keyDates: KeyDates;
 }[] = [
   {
@@ -23,6 +24,7 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '1lDCmBRzPCHq-6bdadSkni80La25FjfHkk9wGaKEDZOc', // Partnerships tab (Google Sheets)
     metaAid: '721860991558934',
     assetTrackerSheetId: '1U1eXV0DOoKQbo7XAMALOZT5o8niQU0EJXJ3YCcR5n5o',
+    slackChannelId: 'C035G7N0EBE',
     keyDates: { period1: '', period2: '', period3: '', endDate: '2026-05-15' },
   },
   {
@@ -33,6 +35,7 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '',
     metaAid: '756036956560992',
     assetTrackerSheetId: '1zoURfFTI5R3ZVG-a5sw4Xb3OlXXiQdzQw2gVoPkYjsI',
+    slackChannelId: 'C03C4800N83',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
@@ -42,6 +45,7 @@ export const AD_ACCOUNTS: {
     sheetId: '',
     partnershipsSheetId: '',
     assetTrackerSheetId: '',
+    slackChannelId: 'C076Y0SC50B',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
@@ -52,6 +56,7 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '',
     metaAid: '1379166696482351',
     assetTrackerSheetId: '1NsPc4jpOlq-VaK4v9Pt6qfHQ4mq6XpZDwS-7OHAVid8',
+    slackChannelId: 'C092EJ2N8EQ',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
@@ -62,6 +67,7 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '',
     metaAid: '1528957088423459',
     assetTrackerSheetId: '165-2tO8sPzAHXP1Iwax91ImmI73xKMwTpwTHgF_lkAQ',
+    slackChannelId: 'C099A3EP2M9',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
@@ -72,6 +78,7 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '',
     metaAid: '1158995806180125',
     assetTrackerSheetId: '1v7JiwE_rsLtawGMLXeHtLx6U8CeMD94jg91vGdmY4kk',
+    slackChannelId: 'C099BNXTA3V',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
@@ -82,6 +89,7 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '',
     metaAid: '6927619120750',
     assetTrackerSheetId: '1KOTSERgFKsxdu2OiJXSPXDuAT8kX745zQuBCQMZLY14',
+    slackChannelId: 'C091XAC6DT5',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
@@ -92,6 +100,7 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '',
     metaAid: '1146935147510633',
     assetTrackerSheetId: '1AFYZJdWz-j1MLetuFbi2GryaohW0D_LfM9d1NCcyaqM',
+    slackChannelId: 'C09RSPN85HV',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
@@ -101,6 +110,7 @@ export const AD_ACCOUNTS: {
     sheetId: '',
     partnershipsSheetId: '',
     assetTrackerSheetId: '',
+    slackChannelId: 'C09RLBHQ292',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
@@ -111,6 +121,7 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '',
     metaAid: '875387392141210',
     assetTrackerSheetId: '12Z-q0CcNuj5R2CO0spgthH4dBfnOO0VJzuqskNc2dI0',
+    slackChannelId: 'C0A66A5EQ8H',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
@@ -121,6 +132,7 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '',
     metaAid: '2030917414426365',
     assetTrackerSheetId: '16sde1Aqv_Ql7hhwI8ERiHgjniIHQhRKag-L3_Rm6Kug',
+    slackChannelId: 'C0A6PEHQD0R',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
@@ -130,6 +142,7 @@ export const AD_ACCOUNTS: {
     sheetId: '',
     partnershipsSheetId: '',
     assetTrackerSheetId: '12H7sAif17IIiKmbBa7ED_CyYI8VDEz42o4Psw56usnw',
+    slackChannelId: 'C0AHCRD7R2R',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
@@ -140,6 +153,7 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '',
     metaAid: '1612641049067837',
     assetTrackerSheetId: '1FWkRJEcoZiJtt7icuOrwyOOn0ODqKcL2-Z7h6yBcJ0k',
+    slackChannelId: 'C09FCV749RV',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
@@ -150,6 +164,7 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '',
     metaAid: '1599818314360746',
     assetTrackerSheetId: '1znnjRPuND5DFhnQkfXTqYv4x8kdq8GbduL0XiPyLDFM',
+    slackChannelId: 'C0A0CUF5KFX',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
@@ -160,6 +175,7 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '',
     metaAid: '23842542709750657',
     assetTrackerSheetId: '15Xl7SZ0-RcYH_dOlcBFUGe6tL90HOmjtYptIWuAHUUY',
+    slackChannelId: 'C07FR1GAALT',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
@@ -170,6 +186,7 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '',
     metaAid: '1609225439981813',
     assetTrackerSheetId: '1bAhLZSM3cw5b1H58bEmnkkLG-24AErQCoI6QRsard8I',
+    slackChannelId: 'C0A5X6MJYCE',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
@@ -180,6 +197,7 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '',
     metaAid: '167806837946805',
     assetTrackerSheetId: '1_SV0n9tOYgvurB3srEwGZpeFCcYXmcebjXJ3tPGmv7s',
+    slackChannelId: 'C039SEKUFB9',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
@@ -190,6 +208,7 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '',
     metaAid: '962699929739994',
     assetTrackerSheetId: '1w7tmhEcZUA-h1q6bUGd7MYgICGRMZtl1fA8P7yJrS98',
+    slackChannelId: 'C0AJ89G3N20',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
@@ -200,6 +219,7 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '',
     metaAid: '1262582319401405',
     assetTrackerSheetId: '1qb4UfyFqxSBbbbRbciwv5d_soDSb3GBxC4TYS1ITDf4',
+    slackChannelId: 'C0AJ7TT6630',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
@@ -210,6 +230,7 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '',
     metaAid: '1224201178881610',
     assetTrackerSheetId: '1dqkiiu0VOR5tFerSFnJF_jtO4FZa9P-SV5l4QxPyKj0',
+    slackChannelId: 'C0A3TH4JQCF',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
@@ -220,6 +241,7 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '',
     metaAid: '2522611294923151',
     assetTrackerSheetId: '1jFJ7G-hkkeHLPCF_VNF4uzOn_fgJ9xwvDALFyMHvHuc',
+    slackChannelId: 'C09TW7EFHLP',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
@@ -230,6 +252,7 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '',
     metaAid: '1120018059669439',
     assetTrackerSheetId: '1-Iu0H0VdgMmfttfklkyt0Zn7K44FFdETyb4xxLfYArs',
+    slackChannelId: 'C06VCBQ5Y2V',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
@@ -240,6 +263,7 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '',
     metaAid: '1013547630618146',
     assetTrackerSheetId: '117ySP9p0Cs9oT9RgdlB19b4E1OdNvZfAXArsTrHodNw',
+    slackChannelId: 'C08JG4QNF7S',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
@@ -250,6 +274,7 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '',
     metaAid: '1092594638788057',
     assetTrackerSheetId: '1myUEWxENvVDYksANgwm8uHkXve_uaRgDLNNnX4OFngs',
+    slackChannelId: 'C09EKF5EB7G',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
@@ -260,6 +285,7 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '',
     metaAid: '416286864316514',
     assetTrackerSheetId: '1ZrJm8xw7w7J2lgCOQ7VLxvSObZDDmoS_F3EQx-XgURU',
+    slackChannelId: 'C06V9BWL6CQ',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
@@ -270,6 +296,7 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '',
     metaAid: '835994180103440',
     assetTrackerSheetId: '10HuZoD_h2KqUTDDoPXl-DBUGDNtCD4nLkCf4ycF6edY',
+    slackChannelId: 'C05SDLW5NE6',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
@@ -280,6 +307,7 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '',
     metaAid: '4019235561675092',
     assetTrackerSheetId: '1VIajmEug4C3KlJjpu_hWJ83Irt-C_d2TulU_ZW4IDo4',
+    slackChannelId: 'C098SRB3T8W',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
@@ -290,6 +318,7 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '',
     metaAid: '2008137576742650',
     assetTrackerSheetId: '1H8tnwtVm4Sc6DRHUOZFXAnzV76JX5B_iWUKW1O-JH1k',
+    slackChannelId: 'C0A64TJB48N',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
@@ -300,6 +329,7 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '',
     metaAid: '1559150355732882',
     assetTrackerSheetId: '1EW5_i4-xNYz_NLpOAykZWwm9OBC_59DoNFyzO8oyk8Q',
+    slackChannelId: 'C0B0LS37S0N',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
@@ -310,6 +340,7 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '',
     metaAid: '1714693836634706',
     assetTrackerSheetId: '1k9MHUpGXg5xalo0yRo6UuNk3ernXWOxkIgcJrOeua8k',
+    slackChannelId: 'C0AQU604P08',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
   {
@@ -320,6 +351,7 @@ export const AD_ACCOUNTS: {
     partnershipsSheetId: '',
     metaAid: '2114746535710935',
     assetTrackerSheetId: '1K8bJmC9wRICFHgmsDgWN4sioK3BslQv9slgtXv1d_gU',
+    slackChannelId: 'C09CZ6E0MV5',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
 ];

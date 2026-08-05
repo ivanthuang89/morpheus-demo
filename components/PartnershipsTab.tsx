@@ -610,8 +610,8 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
 
       {/* Header */}
       <div>
-        <h2 className="text-lg font-semibold text-white">Ad Network</h2>
-        <p className="text-xs text-zinc-500 mt-0.5">Ad Network send performance and trends</p>
+        <h2 className="text-lg font-semibold text-white">Placement Performance</h2>
+        <p className="text-xs text-zinc-500 mt-0.5">Send performance and trends across all placements</p>
       </div>
 
       {/* Partnership Performance chart */}

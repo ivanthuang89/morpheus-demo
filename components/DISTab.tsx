@@ -1019,6 +1019,11 @@ ATTRIBUTION RULES — follow these without exception:
 1. When citing performance data, always specify whether it is from the selected issuer's own sends or from comparable sends by other issuers. Be explicit: "1440 ran 2 sends for Bouqs at 210% ROAS" is issuer-specific. "1440 delivered 411% for Timeplast, a comparable consumer brand" is a cross-issuer comparison. Never blend these without labeling which is which.
 2. When showing publisher send counts in any recommendation or analysis, always clarify the scope. Never show a raw send count without attribution. Write "2 sends for Bouqs" or "441 sends across all issuers" — not "441 sends" alone. If a count mixes issuer-specific and cross-issuer data, say so explicitly.`;
 
+// Hard cap on individual sends embedded in the planner's context — keeps the
+// system prompt small enough that a huge context doesn't stall the model's
+// prefill and trip Cloudflare's proxy timeout (524) before any tokens stream back.
+const MAX_AGENT_SEND_ROWS = 150;
+
 const PLANNER_STARTERS = [
   'Best publishers for an energy issuer',
   'What angles are working best this month?',
@@ -1171,10 +1176,10 @@ function filterRowsByQuery(
 
   const hasSignal = scored.some(s => s.score > 0);
   if (!hasSignal) {
-    // Generic query — fall back to 150 most recent
+    // Generic query — fall back to the most recent MAX_AGENT_SEND_ROWS sends
     return [...rows]
       .sort((a, b) => (parseDisDate(b.date)?.getTime() ?? 0) - (parseDisDate(a.date)?.getTime() ?? 0))
-      .slice(0, 150);
+      .slice(0, MAX_AGENT_SEND_ROWS);
   }
 
   scored.sort((a, b) =>
@@ -1182,7 +1187,7 @@ function filterRowsByQuery(
       ? b.score - a.score
       : (parseDisDate(b.row.date)?.getTime() ?? 0) - (parseDisDate(a.row.date)?.getTime() ?? 0)
   );
-  return scored.slice(0, 150).map(s => s.row);
+  return scored.slice(0, MAX_AGENT_SEND_ROWS).map(s => s.row);
 }
 
 function AgentsChatView({ rows, externalQuery, issuerName }: { rows: DisRow[]; externalQuery?: string; issuerName?: string }) {
@@ -4141,31 +4146,12 @@ export default function DISTab({
     <div className="space-y-4">
 
       {/* Header */}
-      <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-5 py-4">
-        <div className="flex items-start justify-between gap-4 flex-wrap">
-          <div>
-            <h2 className="text-lg font-semibold text-white flex items-center gap-2">
-              <span className="w-2 h-2 bg-amber-400 rounded-full"></span>
-              Ad Network — Dynamic Inventory System
-            </h2>
-            <p className="text-sm text-zinc-500 mt-0.5">{data?.rows.length.toLocaleString('en-US')} sends · {(() => {
-                if (!data?.rows.length) return '2021–2024';
-                const years = data.rows.map(r => parseInt(r.year)).filter(y => !isNaN(y));
-                if (!years.length) return '2021–2024';
-                return `${Math.min(...years)}–${Math.max(...years)}`;
-              })()}{caStats ? ` · ${caStats.publishers} publishers` : ''}</p>
-            <p className="text-xs text-zinc-600 mt-0.5">
-              {view === 'library' && 'Research publishers before you buy'}
-              {view === 'matchmaker' && 'Dynamic Inventory System — match issuers to publishers or publishers to issuers'}
-              {view === 'content-repo' && 'Search 2,400+ placements by keyword, publisher, or issuer'}
-              {view === 'agents' && 'Chat with your Planning Agent — publisher intelligence, angle analysis, campaign planning'}
-            </p>
-          </div>
-          <span className="text-xs text-zinc-600 bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1.5 shrink-0">
-            Historical data only · Airtable integration pending
-          </span>
-        </div>
-      </div>
+      <h2 className="text-lg font-semibold text-white">
+        Publisher Hub - {view === 'library' ? 'Newsletter Library'
+          : view === 'matchmaker' ? 'Dynamic Inventory System'
+          : view === 'content-repo' ? 'Content Repository'
+          : 'Planning Agent'}
+      </h2>
 
       {/* Matchmaker view */}
       {view === 'matchmaker' && (

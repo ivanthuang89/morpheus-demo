@@ -1,0 +1,35 @@
+name: Frontieras Daily Digest
+
+on:
+  schedule:
+    # 0 15 * * * = 15:00 UTC = 8am PST (winter). During PDT (roughly mid-March to
+    # early November) this fires at 9am PT instead, since PT's UTC offset shifts
+    # but the cron doesn't. Change to '0 16 * * *' if you'd rather it fire at
+    # 8am PT during PDT (and 7am during PST) — pick whichever season matters more,
+    # cron can't track DST on its own.
+    - cron: '0 15 * * *'
+  workflow_dispatch:
+
+jobs:
+  send-digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Frontieras daily digest
+        run: node scripts/frontieras-daily-digest.mjs
+        env:
+          LOOKER_CLIENT_ID: ${{ secrets.LOOKER_CLIENT_ID }}
+          LOOKER_CLIENT_SECRET: ${{ secrets.LOOKER_CLIENT_SECRET }}
+          LOOKER_BASE_URL: ${{ secrets.LOOKER_BASE_URL }}
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}

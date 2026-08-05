@@ -21,21 +21,24 @@ import DISTab, { type DISView } from '@/components/DISTab';
 import OverviewTab from '@/components/OverviewTab';
 
 type NavMode = 'morpheus' | 'dis';
-type Tab = 'overview' | 'pacing' | 'partnerships' | 'ivanbot';
+type Tab = 'overview' | 'pacing' | 'ivanbot';
 type PacingSubView = 'cross-channel' | 'meta-ads-tracker' | 'snapshot';
+// Publisher Hub view — DISView plus the Placement Performance tab, which moved here from
+// Paid Media and no longer inherits its issuer from the Portfolio Overview context.
+type PubHubView = DISView | 'ad-network';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'overview',     label: 'Overview' },
   { id: 'pacing',       label: 'Pacing' },
-  { id: 'partnerships', label: 'Ad Network' },
   { id: 'ivanbot',      label: 'Agents' },
 ];
 
-const DIS_TABS: { id: DISView; label: string }[] = [
+const DIS_TABS: { id: PubHubView; label: string }[] = [
   { id: 'library',        label: 'Newsletter Library' },
-  { id: 'matchmaker',     label: 'Dynamic Inventory System' },
+  { id: 'matchmaker',     label: 'DIS' },
   { id: 'content-repo',   label: 'Content Repository' },
   { id: 'agents',         label: 'Planning Agent' },
+  { id: 'ad-network',     label: 'Placement Performance' },
 ];
 
 const DATE_OPTIONS = [
@@ -295,7 +298,7 @@ function KeyDateCountdown({ accountId }: { accountId: string }) {
 
 export default function Home() {
   const [navMode, setNavMode] = useState<NavMode>('morpheus');
-  const [disView, setDisView] = useState<DISView>(() => { if (typeof window === 'undefined') return 'library'; const t = new URLSearchParams(window.location.search).get('tab'); if (t === 'dis') return 'matchmaker'; if (t === 'content-repo') return 'content-repo'; if (t === 'dis-agents') return 'agents'; return 'library'; });
+  const [disView, setDisView] = useState<PubHubView>(() => { if (typeof window === 'undefined') return 'library'; const t = new URLSearchParams(window.location.search).get('tab'); if (t === 'dis') return 'matchmaker'; if (t === 'content-repo') return 'content-repo'; if (t === 'dis-agents') return 'agents'; if (t === 'ad-network') return 'ad-network'; return 'library'; });
   const [disLibraryResetKey, setDisLibraryResetKey] = useState(0);
   const [disInitialPublisher, setDisInitialPublisher] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>('overview');
@@ -317,6 +320,18 @@ export default function Home() {
   // ── Global account selector ────────────────────────────────────────────────
   const [selectedAccountId, setSelectedAccountId] = useState<string>(AD_ACCOUNTS[0].id);
   const [accountContextActive, setAccountContextActive] = useState(false);
+
+  // ── Publisher Hub Placement Performance issuer selector — local to the hub, no longer
+  // inherited from the Portfolio Overview account context. Defaults once to the
+  // Portfolio Overview selection (if any) the first time the tab is opened.
+  const [hubAccountId, setHubAccountId] = useState<string | null>(null);
+  const hubAccountInitialized = useRef(false);
+  useEffect(() => {
+    if (navMode === 'dis' && disView === 'ad-network' && !hubAccountInitialized.current) {
+      hubAccountInitialized.current = true;
+      if (accountContextActive) setHubAccountId(selectedAccountId);
+    }
+  }, [navMode, disView]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleAccountChange = (accountId: string) => {
     setSelectedAccountId(accountId);
@@ -370,8 +385,16 @@ export default function Home() {
     else if (tab === 'dis') { setNavMode('dis'); setDisView('matchmaker'); }
     else if (tab === 'content-repo') { setNavMode('dis'); setDisView('content-repo'); }
     else if (tab === 'dis-agents') { setNavMode('dis'); setDisView('agents'); }
+    else if (tab === 'ad-network') {
+      setNavMode('dis'); setDisView('ad-network');
+      // Deep-link the issuer dropdown — same ?account= convention Pacing/Overview read below.
+      if (account) {
+        const found = AD_ACCOUNTS.find(a => a.portalId === account || a.id === account);
+        if (found) { setHubAccountId(found.id); hubAccountInitialized.current = true; }
+      }
+    }
     else if (tab) {
-      const tabMap: Record<string, Tab> = { overview: 'overview', pacing: 'pacing', partnerships: 'partnerships', agents: 'ivanbot' };
+      const tabMap: Record<string, Tab> = { overview: 'overview', pacing: 'pacing', agents: 'ivanbot' };
       const mapped = tabMap[tab];
       if (mapped) { setActiveTab(mapped); setAccountContextActive(mapped !== 'overview'); }
     }
@@ -411,11 +434,11 @@ export default function Home() {
     let viewKey = '';
 
     if (navMode === 'dis') {
-      const disTabMap: Record<DISView, string> = { library: 'newsletter', matchmaker: 'dis', 'content-repo': 'content-repo', agents: 'dis-agents' };
+      const disTabMap: Record<PubHubView, string> = { library: 'newsletter', matchmaker: 'dis', 'content-repo': 'content-repo', agents: 'dis-agents', 'ad-network': 'ad-network' };
       viewKey = disTabMap[disView];
       params.set('tab', viewKey);
     } else if (activeTab !== 'overview') {
-      const tabUrlMap: Record<Tab, string> = { overview: 'overview', pacing: 'pacing', partnerships: 'partnerships', ivanbot: 'agents' };
+      const tabUrlMap: Record<Tab, string> = { overview: 'overview', pacing: 'pacing', ivanbot: 'agents' };
       viewKey = tabUrlMap[activeTab];
       params.set('tab', viewKey);
       const portalId = AD_ACCOUNTS.find(a => a.id === selectedAccountId)?.portalId;
@@ -566,9 +589,9 @@ export default function Home() {
               <div className="w-px bg-zinc-800 self-stretch mx-3" />
             </div>
 
-            {/* Center: Tabs — morpheus or Ad Network */}
+            {/* Center: Tabs — morpheus or Publisher Hub */}
             <nav className="flex-1 flex items-center min-w-0">
-              <div className={`flex items-center ${navMode === 'dis' ? 'overflow-x-auto' : ''}`}>
+              <div className="flex items-center">
                 {navMode === 'morpheus' ? (
                   TABS.map(tab => {
                     const disabled = tab.id !== 'overview' && !accountContextActive;
@@ -600,7 +623,7 @@ export default function Home() {
                       key={tab.id}
                       onClick={() => { setDisView(tab.id); if (tab.id === 'library') setDisLibraryResetKey(k => k + 1); }}
                       onMouseDown={e => e.preventDefault()}
-                      className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+                      className={`px-2.5 py-1.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
                         disView === tab.id
                           ? 'text-white bg-zinc-800'
                           : 'text-zinc-500 hover:text-zinc-300'
@@ -613,7 +636,7 @@ export default function Home() {
               </div>
             </nav>
 
-            {/* Right: Controls — hidden in DIS mode */}
+            {/* Right: Controls — hidden in DIS mode; Placement Performance's date range moved into its own control row */}
             <div className="flex items-center gap-1.5 shrink-0">
               {navMode === 'morpheus' && (
                 <>
@@ -626,7 +649,6 @@ export default function Home() {
                     setCustomStart={handleSetCustomStart}
                     setCustomEnd={handleSetCustomEnd}
                   />
-
 
                   {/* Meta data loading indicator */}
                   {metaLoading && (
@@ -682,7 +704,7 @@ export default function Home() {
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
 
         {/* DIS mode */}
-        {navMode === 'dis' && (
+        {navMode === 'dis' && disView !== 'ad-network' && (
           <DISTab
             view={disView}
             onViewChange={setDisView}
@@ -692,6 +714,55 @@ export default function Home() {
             onDeepStateChange={onDeepStateChange}
             initialDeepParams={initialDeepParams}
           />
+        )}
+
+        {/* Placement Performance — moved into Publisher Hub; issuer is chosen locally via the
+            dropdown below since this tab no longer inherits it from Portfolio Overview */}
+        {navMode === 'dis' && disView === 'ad-network' && (
+          <div className="space-y-4">
+            <h2 className="text-lg font-semibold text-white">Publisher Hub - Placement Performance</h2>
+
+            {/* Control strip — issuer + date range, styled like the app's other left-aligned
+                boxed filter rows (e.g. DISTab's Library/Content Repository filter strips) */}
+            <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-5 py-3 flex items-center gap-3 flex-wrap">
+              <div className="flex items-center gap-2">
+                <label className="text-xs font-medium text-zinc-500 whitespace-nowrap">Issuer</label>
+                <select
+                  value={hubAccountId ?? ''}
+                  onChange={e => setHubAccountId(e.target.value || null)}
+                  className="bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-300 focus:outline-none focus:border-cyan-500 cursor-pointer"
+                >
+                  <option value="" disabled>Select an issuer</option>
+                  {accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+                </select>
+              </div>
+              <DateRangePill
+                dateRange={dateRange}
+                customStart={customStart}
+                customEnd={customEnd}
+                setDateRange={handleSetDateRange}
+                setCustomStart={handleSetCustomStart}
+                setCustomEnd={handleSetCustomEnd}
+              />
+            </div>
+            {hubAccountId ? (
+              <PartnershipsTab
+                dateRange={dateRange}
+                customStart={customStart}
+                customEnd={customEnd}
+                accountId={hubAccountId}
+                accountName={accounts.find(a => a.id === hubAccountId)?.name ?? ''}
+                onOpenPublisherInDIS={(pub) => {
+                  setDisInitialPublisher(pub);
+                  setDisView('library');
+                }}
+              />
+            ) : (
+              <div className="flex items-center justify-center py-20">
+                <p className="text-sm text-zinc-500">Select an issuer to view Placement Performance data.</p>
+              </div>
+            )}
+          </div>
         )}
 
         {/* Overview tab */}
@@ -764,7 +835,7 @@ export default function Home() {
                 customEnd={customEnd}
                 accountId={selectedAccountId}
                 accountName={appData.accountName ?? AD_ACCOUNTS.find(a => a.id === selectedAccountId)?.name ?? ''}
-                onNavigateToPartnerships={() => setActiveTab('partnerships')}
+                onNavigateToPartnerships={() => { setNavMode('dis'); setDisView('ad-network'); }}
                 onDeepStateChange={onDeepStateChange}
                 initialDeepParams={initialDeepParams}
               />
@@ -787,20 +858,6 @@ export default function Home() {
               <SnapshotTab sheetsData={sheetsData} stateRef={snapshotStateRef} />
             </div>
           </>
-        )}
-        {navMode === 'morpheus' && activeTab === 'partnerships' && (
-          <PartnershipsTab
-            dateRange={dateRange}
-            customStart={customStart}
-            customEnd={customEnd}
-            accountId={selectedAccountId}
-            accountName={appData.accountName ?? AD_ACCOUNTS.find(a => a.id === selectedAccountId)?.name ?? ''}
-            onOpenPublisherInDIS={(pub) => {
-              setDisInitialPublisher(pub);
-              setDisView('library');
-              setNavMode('dis');
-            }}
-          />
         )}
         {navMode === 'morpheus' && activeTab === 'ivanbot' && (
           <IvanBot

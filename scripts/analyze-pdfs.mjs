@@ -21,7 +21,7 @@ import Anthropic from '@anthropic-ai/sdk';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname  = path.dirname(__filename);
 
-// ── Load .env.local ───────────────────────────────────────────────────────────
+// ── Load .env.local (optional — CI sets these as real env vars instead) ─────
 
 function loadEnv() {
   const envPath = path.join(__dirname, '..', '.env.local');
@@ -36,9 +36,12 @@ function loadEnv() {
       const val = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, '');
       if (!process.env[key]) process.env[key] = val;
     }
-  } catch {
-    console.error('✗ Could not read .env.local — make sure it exists at the project root');
-    process.exit(1);
+  } catch (err) {
+    if (err.code !== 'ENOENT') {
+      console.error('✗ Could not read .env.local:', err.message);
+      process.exit(1);
+    }
+    console.log('[env] No .env.local found — using process.env directly (expected in CI)');
   }
 }
 
@@ -482,6 +485,8 @@ Find the sponsored placement and return ONLY the full verbatim text of that plac
 // ── Main ──────────────────────────────────────────────────────────────────────
 
 async function main() {
+  const skipPhase2 = process.argv.includes('--skip-missing-data');
+
   console.log('📋  PDF Analysis Pipeline — Local Mode');
   console.log('    Reading sheets…\n');
 
@@ -601,7 +606,9 @@ async function main() {
   }
 
   // ── Phase 2: Fill missing ROAS and placement text ────────────────────────────
-  if (missingData.length > 0) {
+  if (skipPhase2 && missingData.length > 0) {
+    console.log(`\nSkipping phase 2 (missing-data backfill). ${missingData.length} rows have gaps; run without the flag to fill them.`);
+  } else if (!skipPhase2 && missingData.length > 0) {
     console.log(`\n── Phase 2: Filling missing ROAS/placement text (${missingData.length} rows) ──\n`);
 
     for (let i = 0; i < missingData.length; i++) {

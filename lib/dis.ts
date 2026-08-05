@@ -122,9 +122,10 @@ export function buildDISIssuerContext(rows: DisRow[], issuerName: string, limit 
     .sort((a, b) => parseDisDate(b.date) - parseDisDate(a.date))
     .slice(0, limit);
 
-  const lines = sorted.map(r =>
-    `  [${r.date}] ${r.publisher} | Spend: $${Math.round(r.spend)} | Funded: ${r.funded} | Funded ROAS: ${Math.round(r.fundedRoas)}%`
-  );
+  const lines = sorted.map(r => {
+    const startRate = r.traffic > 0 ? Math.round((r.starts / r.traffic) * 100) : 0;
+    return `  [${r.date}] ${r.publisher} | Spend: $${Math.round(r.spend)} | Funded: ${r.funded} | Funded ROAS: ${Math.round(r.fundedRoas)}% | Traffic: ${r.traffic} | Starts: ${r.starts} (${startRate}% start rate)`;
+  });
 
   return `\n\nDIS NEWSLETTER DATA — ${issuerName} (${rows.length} total sends, showing most recent ${sorted.length}):\n${lines.join('\n')}`;
 }

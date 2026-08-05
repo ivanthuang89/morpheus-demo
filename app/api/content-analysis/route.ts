@@ -23,6 +23,7 @@ export interface ContentAnalysisRow {
   tone: string;
   pdfUrl: string;
   placementText: string;
+  headline: string; // col M — real verbatim headline; empty for rows written before this field existed
 }
 
 export async function GET() {
@@ -43,7 +44,7 @@ export async function GET() {
       const sheets = google.sheets({ version: 'v4', auth });
       const res = await sheets.spreadsheets.values.get({
         spreadsheetId: sheetId,
-        range: 'Content Analysis!A:L',
+        range: 'Content Analysis!A:M',
       });
 
       const rows = (res.data.values ?? []).slice(1);
@@ -68,6 +69,7 @@ export async function GET() {
           roasConfirmed: false,
           pdfUrl: r[10]?.toString().trim() ?? '',
           placementText: r[11]?.toString().trim() ?? '',
+          headline: r[12]?.toString().trim() ?? '',
         }));
     } catch (sheetsError) {
       console.error('[content-analysis] sheets fetch error:', sheetsError);

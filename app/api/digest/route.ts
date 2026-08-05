@@ -45,7 +45,7 @@ async function fetchContentAnalysisRows(): Promise<ContentAnalysisRow[]> {
   const sheets = google.sheets({ version: 'v4', auth });
   const res = await sheets.spreadsheets.values.get({
     spreadsheetId: sheetId,
-    range: 'Content Analysis!A:L',
+    range: 'Content Analysis!A:M',
   });
   const SKIP = new Set(['unavailable', 'analysis_failed', '']);
   return (res.data.values ?? []).slice(1)
@@ -68,6 +68,7 @@ async function fetchContentAnalysisRows(): Promise<ContentAnalysisRow[]> {
       tone: r[9]?.toString().trim() ?? '',
       pdfUrl: r[10]?.toString().trim() ?? '',
       placementText: r[11]?.toString().trim() ?? '',
+      headline: r[12]?.toString().trim() ?? '',
     }));
 }
 

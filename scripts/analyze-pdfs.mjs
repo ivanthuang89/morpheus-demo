@@ -293,9 +293,10 @@ Find the sponsored placement and extract:
 4. tone: Exactly one of: urgency | educational | social-proof | FOMO | curiosity
 5. converted: ${converted} (pre-determined from ROAS data — do not change)
 6. placementText: The full verbatim text of the sponsored placement as it appears in the newsletter
+7. headline: The exact headline / subject line of the sponsored placement, verbatim, as it literally appears — distinct from the one-sentence angle summary above. Do not paraphrase or summarize it.
 
 Return ONLY valid JSON, no markdown fences:
-{"angle":"...","proofPoints":"...","ctaFraming":"...","tone":"...","converted":${converted},"placementText":"..."}`;
+{"angle":"...","proofPoints":"...","ctaFraming":"...","tone":"...","converted":${converted},"placementText":"...","headline":"..."}`;
 }
 
 async function callClaude(messageContent) {
@@ -371,45 +372,47 @@ function sheetsClient() {
 async function writeNewRow(data) {
   await sheetsClient().spreadsheets.values.append({
     spreadsheetId: CONTENT_ANALYSIS_SHEET_ID,
-    range: 'Content Analysis!A:L',
+    range: 'Content Analysis!A:M',
     valueInputOption: 'RAW',
     requestBody: { values: [[
       data.date, data.publisher, data.issuer, data.placement, data.roas,
       data.converted, data.angle, data.proofPoints, data.ctaFraming, data.tone,
-      data.pdfUrl, data.placementText,
+      data.pdfUrl, data.placementText, data.headline ?? '',
     ]] },
   });
 }
 
 async function updateRowInPlace(sheetRow, data) {
-  // Writes the full row A:L so ROAS, placement, and all analysis fields are complete
+  // Writes the full row A:M so ROAS, placement, and all analysis fields are complete
   await sheetsClient().spreadsheets.values.update({
     spreadsheetId: CONTENT_ANALYSIS_SHEET_ID,
-    range: `Content Analysis!A${sheetRow}:L${sheetRow}`,
+    range: `Content Analysis!A${sheetRow}:M${sheetRow}`,
     valueInputOption: 'RAW',
     requestBody: { values: [[
       data.date, data.publisher, data.issuer, data.placement, data.roas,
       data.converted, data.angle, data.proofPoints, data.ctaFraming,
-      data.tone, data.pdfUrl, data.placementText,
+      data.tone, data.pdfUrl, data.placementText, data.headline ?? '',
     ]] },
   });
 }
 
 async function writeUnavailable(item, reason) {
+  // No Claude call happened (fetch failed) — column M (headline) left empty.
   await sheetsClient().spreadsheets.values.append({
     spreadsheetId: CONTENT_ANALYSIS_SHEET_ID,
-    range: 'Content Analysis!A:L',
+    range: 'Content Analysis!A:M',
     valueInputOption: 'RAW',
     requestBody: { values: [[
       item.date, item.publisher, item.issuer, '', '', '',
-      'unavailable', '', '', '', item.pdfUrl, reason,
+      'unavailable', '', '', '', item.pdfUrl, reason, '',
     ]] },
   });
 }
 
 async function writeAnalysisFailed(item, reason) {
   if (item.sheetRow) {
-    // Reprocess mode: update the existing row's reason in-place
+    // Reprocess mode: update the existing row's reason in-place — only G:J,
+    // does not touch placementText/headline columns.
     await sheetsClient().spreadsheets.values.update({
       spreadsheetId: CONTENT_ANALYSIS_SHEET_ID,
       range: `Content Analysis!G${item.sheetRow}:J${item.sheetRow}`,
@@ -417,14 +420,15 @@ async function writeAnalysisFailed(item, reason) {
       requestBody: { values: [['analysis_failed', '', '', reason.slice(0, 200)]] },
     });
   } else {
-    // New row: append so it's marked and won't be retried as "unprocessed"
+    // New row: append so it's marked and won't be retried as "unprocessed".
+    // No Claude analysis succeeded — column M (headline) left empty.
     await sheetsClient().spreadsheets.values.append({
       spreadsheetId: CONTENT_ANALYSIS_SHEET_ID,
-      range: 'Content Analysis!A:L',
+      range: 'Content Analysis!A:M',
       valueInputOption: 'RAW',
       requestBody: { values: [[
         item.date, item.publisher, item.issuer, '', '', '',
-        'analysis_failed', '', '', reason.slice(0, 200), item.pdfUrl, '',
+        'analysis_failed', '', '', reason.slice(0, 200), item.pdfUrl, '', '',
       ]] },
     });
   }
@@ -590,6 +594,7 @@ async function main() {
       tone:        analysis.tone,
       pdfUrl:      item.pdfUrl,
       placementText,
+      headline:    analysis.headline ?? '',
     };
 
     if (item.mode === 'reprocess' && item.sheetRow) {

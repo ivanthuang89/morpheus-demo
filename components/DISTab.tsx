@@ -598,6 +598,58 @@ function roasRepoColor(roas: number) {
   return 'text-red-400';
 }
 
+// ── Headline derivation for old rows (no dedicated `headline` field) ────────────
+// Rows written before the `headline` field existed only have the verbatim
+// `placementText`, usually (not always) starting with the real headline — a
+// sponsor tag or category label sometimes comes first instead.
+const HEADLINE_ERROR_PATTERNS = [
+  /^error:/i,
+  /^unable to locate/i,
+  /^i cannot locate/i,
+  /^sponsored content not found/i,
+  /^could not (?:find|locate)/i,
+];
+
+const HEADLINE_SKIP_OPENERS = [
+  'presented by',
+  'sponsored by',
+  'in partnership with',
+  "advertiser's note",
+  'from our partners',
+  'sponsored',
+];
+
+function stripHeadlineMarkdown(line: string): string {
+  return line.replace(/^#+\s*/, '').trim();
+}
+
+// A real headline reads short and punchy. If placementText has no internal
+// newline structure, splitting on '\n' can return the entire run-on body as
+// "line 1" — this length guard catches that and falls back to the angle
+// summary (a clean AI-written sentence) instead of showing a paragraph as a title.
+const MAX_DERIVED_HEADLINE_LENGTH = 90;
+
+function deriveHeadlineFromPlacementText(placementText: string, angle: string): string {
+  const text = (placementText || '').trim();
+  if (!text) return angle || '—';
+  if (HEADLINE_ERROR_PATTERNS.some(re => re.test(text))) return angle || '—';
+
+  const lines = text.split('\n').map(stripHeadlineMarkdown).filter(l => l.length > 0);
+  for (const line of lines) {
+    const lower = line.toLowerCase();
+    if (HEADLINE_SKIP_OPENERS.some(opener => lower.startsWith(opener))) continue;
+    if (line.length > MAX_DERIVED_HEADLINE_LENGTH) return angle || '—';
+    return line;
+  }
+  return angle || '—';
+}
+
+// Real `headline` field (new rows) takes priority; derive from placementText for old rows.
+function resolveCardHeadline(row: { headline?: string; placementText: string; angle: string }): string {
+  if (row.headline && row.headline.trim()) return row.headline.trim();
+  return deriveHeadlineFromPlacementText(row.placementText, row.angle);
+}
+
 function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRows }: {
   caStats: { placements: number; publishers: number; issuers: number; yearRange: string } | null;
   onDeepStateChange?: DeepStateCallback;
@@ -919,6 +971,8 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
                 const isExp = expanded.has(key);
                 const text = row.placementText;
                 const truncated = text.length > 200 ? text.slice(0, 200) + '…' : text;
+                const headline = resolveCardHeadline(row);
+                const showAngleSubtitle = !!row.angle && row.angle !== headline;
 
                 return (
                   <div
@@ -937,8 +991,14 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
                         </p>
                         {/* Headline */}
                         <p className="text-sm font-medium text-zinc-100 leading-snug">
-                          <RepoHighlight text={row.angle || '—'} query={keyword} />
+                          <RepoHighlight text={headline} query={keyword} />
                         </p>
+                        {/* Angle summary — secondary context, only shown when distinct from the headline */}
+                        {showAngleSubtitle && (
+                          <p className="text-[11px] text-zinc-500 italic mt-0.5 leading-snug">
+                            <RepoHighlight text={row.angle} query={keyword} />
+                          </p>
+                        )}
                         {/* Placement text */}
                         {text && (
                           <div className="mt-1.5">
@@ -996,7 +1056,7 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
 
 // ── Ad Network Planner (Agents chat) ─────────────────────────────────────────
 
-const DIS_AGENT_SYSTEM_PROMPT = `You are the Ad Network Planner for DealMaker Reach — senior partnerships strategist, direct and specific. You have access to 5,900+ historical newsletter sends, publisher performance data, content analysis, and angle intelligence across all DealMaker Reach issuers and publishers.
+const DIS_AGENT_SYSTEM_PROMPT = `You are the Ad Network Planner for DealMaker Reach — senior partnerships strategist, direct and specific. You have access to 5,900+ historical newsletter sends, publisher performance data (spend, funded revenue, ROAS, traffic, starts, and start rate — starts divided by traffic), content analysis, and angle intelligence across all DealMaker Reach issuers and publishers.
 
 ROAS benchmarks you always use: ≥150% Scale, 100–149% Good, 50–99% Monitor, <50% Cut. Never describe ROAS below 100% as strong or solid. Never hedge or soften a weak number — call it what it is and move to the recommendation.
 
@@ -1243,7 +1303,8 @@ function AgentsChatView({ rows, externalQuery, issuerName }: { rows: DisRow[]; e
       const angle = ca?.angle ? ` | angle: ${ca.angle}` : '';
       const text = ca?.placementText ? ` | "${ca.placementText.slice(0, 200)}"` : '';
       const roas = r.spend > 0 ? Math.round((r.fundedDollars / r.spend) * 100) : 0;
-      return `${r.date} | ${r.publisher} | ${r.client || '—'} | ${r.placement.slice(0, 60)} | ${roas}% ROAS | $${Math.round(r.spend)} spend | ${r.funded} funded${angle}${text}`;
+      const startRate = r.traffic > 0 ? Math.round((r.starts / r.traffic) * 100) : 0;
+      return `${r.date} | ${r.publisher} | ${r.client || '—'} | ${r.placement.slice(0, 60)} | ${roas}% ROAS | $${Math.round(r.spend)} spend | ${r.funded} funded | ${r.traffic} traffic | ${r.starts} starts (${startRate}% start rate)${angle}${text}`;
     });
 
     const context = `${DIS_AGENT_SYSTEM_PROMPT}\n\nCONTEXT WINDOW: ${relevantRows.length} sends selected for this query across all issuers and publishers.\n\nRECENT SENDS:\n${lines.join('\n')}`;

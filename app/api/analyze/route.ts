@@ -549,6 +549,7 @@ function buildNewsletterAgentContext(
   const MN = ['January','February','March','April','May','June','July','August','September','October','November','December'];
   const fmtMoney = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
   const blendedRoas = (fd: number, sp: number) => sp > 0 ? Math.round(fd / sp * 100) : 0;
+  const startRateOf = (st: number, tr: number) => tr > 0 ? Math.round(st / tr * 100) : 0;
 
   // FIX 3: list ALL publishers/issuers with at least one send, sorted by spend descending
   type PubEntry = { sends: number; spend: number; fundedDollars: number };
@@ -561,6 +562,7 @@ function buildNewsletterAgentContext(
 
   type MonthBucket = {
     year: number; month: number; sends: number; spend: number; funded: number; fundedDollars: number;
+    traffic: number; starts: number;
     pubMap: Map<string, PubEntry>; issuerMap: Map<string, PubEntry>;
   };
   const monthMap = new Map<string, MonthBucket>();
@@ -569,9 +571,10 @@ function buildNewsletterAgentContext(
     const d = parseDateStr(r.date) ?? (r.date ? new Date(r.date) : null);
     if (!d) continue;
     const key = `${d.getFullYear()}-${String(d.getMonth()).padStart(2, '0')}`;
-    if (!monthMap.has(key)) monthMap.set(key, { year: d.getFullYear(), month: d.getMonth(), sends: 0, spend: 0, funded: 0, fundedDollars: 0, pubMap: new Map(), issuerMap: new Map() });
+    if (!monthMap.has(key)) monthMap.set(key, { year: d.getFullYear(), month: d.getMonth(), sends: 0, spend: 0, funded: 0, fundedDollars: 0, traffic: 0, starts: 0, pubMap: new Map(), issuerMap: new Map() });
     const m = monthMap.get(key)!;
     m.sends++; m.spend += r.spend; m.funded += r.funded; m.fundedDollars += r.fundedDollars;
+    m.traffic += r.traffic; m.starts += r.starts;
     if (r.publisher) {
       const p = m.pubMap.get(r.publisher) ?? { sends: 0, spend: 0, fundedDollars: 0 };
       p.sends++; p.spend += r.spend; p.fundedDollars += r.fundedDollars; m.pubMap.set(r.publisher, p);
@@ -586,7 +589,7 @@ function buildNewsletterAgentContext(
   const summaryLines = sortedMonths.map(([, m]) => {
     // FIX 4: log per-month publisher coverage
     console.log(`[analyze] monthly summary ${MN[m.month].slice(0, 3)} ${m.year}: ${m.sends} sends, ${m.pubMap.size} publishers`);
-    return `${MN[m.month]} ${m.year}: ${m.sends} sends · ${fmtMoney(m.spend)} spend · ${m.funded} funded investors · ${blendedRoas(m.fundedDollars, m.spend)}% blended ROAS\nPublishers (${m.pubMap.size}, by spend): ${allBySpend(m.pubMap)}\nIssuers (${m.issuerMap.size}, by spend): ${allBySpend(m.issuerMap)}`;
+    return `${MN[m.month]} ${m.year}: ${m.sends} sends · ${fmtMoney(m.spend)} spend · ${m.funded} funded investors · ${blendedRoas(m.fundedDollars, m.spend)}% blended ROAS · ${m.traffic} traffic · ${m.starts} starts (${startRateOf(m.starts, m.traffic)}% start rate)\nPublishers (${m.pubMap.size}, by spend): ${allBySpend(m.pubMap)}\nIssuers (${m.issuerMap.size}, by spend): ${allBySpend(m.issuerMap)}`;
   });
 
   const top25 = [...filtered]

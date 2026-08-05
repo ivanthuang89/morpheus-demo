@@ -8,6 +8,13 @@ export const maxDuration = 60;
 // Channels that are subtotals — exclude from top-channel calculation
 const SUBTOTAL_CHANNELS = new Set(['Totals', 'Prospecting', 'Retargeting']);
 
+// Base URL for internal API calls. Deliberately NOT derived from the incoming
+// request: `new URL(req.url).origin` reflects the Host header, which the caller
+// controls, so a spoofed Host would redirect our own /api/sheets fetch to an
+// attacker's server and feed fabricated pacing data into the digest posted to
+// Slack under the trusted bot identity.
+const APP_BASE_URL = process.env.NEXT_PUBLIC_APP_URL ?? `http://127.0.0.1:${process.env.PORT ?? 3000}`;
+
 // "7/9/26" → Date object for range comparisons
 function parseAppDate(d: string): Date | null {
   const parts = d.split('/');
@@ -35,7 +42,10 @@ interface ChannelTotals {
 }
 
 function sumChannels(rows: SheetRow[]): Record<string, ChannelTotals> {
-  const totals: Record<string, ChannelTotals> = {};
+  // Null-prototype: channel names come from the sheet, and a channel literally
+  // named "__proto__" would otherwise make the `!totals[ch]` guard below read
+  // Object.prototype as truthy and accumulate onto it.
+  const totals: Record<string, ChannelTotals> = Object.create(null);
   for (const row of rows) {
     for (const [ch, m] of Object.entries(row.channels)) {
       if (SUBTOTAL_CHANNELS.has(ch)) continue;
@@ -72,7 +82,6 @@ interface DigestResult {
 
 async function buildAndSendDigest(
   account: (typeof AD_ACCOUNTS)[number],
-  origin: string,
   botToken: string,
 ): Promise<DigestResult> {
   if (!account.slackChannelId) {
@@ -95,7 +104,7 @@ async function buildAndSendDigest(
 
   let daily: SheetRow[] = [];
   try {
-    const res = await fetch(`${origin}/api/sheets?accountId=${account.id}`, {
+    const res = await fetch(`${APP_BASE_URL}/api/sheets?accountId=${encodeURIComponent(account.id)}`, {
       signal: AbortSignal.timeout(30_000),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -237,8 +246,6 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  const origin = new URL(req.url).origin;
-
   let targets = AD_ACCOUNTS.filter(a => a.slackChannelId);
   if (accountId) {
     const account = AD_ACCOUNTS.find(a => a.id === accountId);
@@ -255,7 +262,7 @@ export async function POST(req: NextRequest) {
 
   const results: DigestResult[] = [];
   for (const account of targets) {
-    results.push(await buildAndSendDigest(account, origin, botToken));
+    results.push(await buildAndSendDigest(account, botToken));
   }
 
   const sent = results.filter(r => r.ok).length;

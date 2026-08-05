@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { PartnershipRow } from '@/lib/sheets';
 import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
+import { safeExternalUrl } from '@/lib/safe-url';
 import { Line } from 'react-chartjs-2';
 import {
   Chart as ChartJS,
@@ -147,7 +148,7 @@ function ArticlePreview({ caRow, headline }: { caRow: ContentAnalysisRow; headli
             <p className="text-xs font-normal text-zinc-400 leading-relaxed">{expanded ? text : truncated}</p>
             {expanded && caRow.pdfUrl && (
               <a
-                href={caRow.pdfUrl}
+                href={safeExternalUrl(caRow.pdfUrl)}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={e => e.stopPropagation()}

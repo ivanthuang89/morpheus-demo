@@ -5,13 +5,12 @@ import type { AccountCardState } from './OverviewTab';
 import type { SheetRow, PartnershipRow } from '@/lib/sheets';
 import type { AssetItem } from '@/app/api/asset-tracker/route';
 import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
+import { safeExternalUrl } from '@/lib/safe-url';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 const fmtC = (n: number) => '$' + Math.round(n).toLocaleString('en-US');
 const fmtP = (n: number) => n.toFixed(0) + '%';
-
-function isUrl(s: string) { return /^https?:\/\//.test(s.trim()); }
 
 function escHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -913,7 +912,7 @@ Example rewrites for Next Steps:
                       <tbody>
                         {filteredPartnerships.slice(0, 20).filter((_, i) => !deletedAdNetworkIdxs.has(i)).map((p, i) => {
                           const caRow = lookupCaRow(p);
-                          const pdfUrl = caRow?.pdfUrl || p.previewUrl || '';
+                          const pdfUrl = safeExternalUrl(caRow?.pdfUrl || p.previewUrl);
                           const origIdx = filteredPartnerships.indexOf(p);
                           return (
                             <tr key={i} className="deletable-row">
@@ -979,15 +978,17 @@ Example rewrites for Next Steps:
                       </tr>
                     </thead>
                     <tbody>
-                      {assets.map((a, i) => (
+                      {assets.map((a, i) => {
+                        const itemUrl = safeExternalUrl(a.item);
+                        return (
                         <tr key={i}>
                           <td className="field-editable" contentEditable suppressContentEditableWarning>
-                            {isUrl(a.item)
+                            {itemUrl
                               ? <>
-                                  <a href={a.item} target="_blank" rel="noreferrer" className="review-link">Review Link</a>
+                                  <a href={itemUrl} target="_blank" rel="noreferrer" className="review-link">Review Link</a>
                                   <button
                                     contentEditable={false}
-                                    onMouseDown={e => { e.preventDefault(); window.open(a.item, '_blank', 'noreferrer'); }}
+                                    onMouseDown={e => { e.preventDefault(); window.open(itemUrl, '_blank', 'noreferrer'); }}
                                     title="Open link"
                                     style={{ marginLeft: 6, fontSize: 10, padding: '1px 5px', borderRadius: 3, border: '1px solid #2563eb', background: 'transparent', color: '#2563eb', cursor: 'pointer', verticalAlign: 'middle' }}
                                   >↗</button>
@@ -997,7 +998,8 @@ Example rewrites for Next Steps:
                           <td className="field-editable" style={{ color: '#6b7280', fontSize: 12 }} contentEditable suppressContentEditableWarning>{a.category || '—'}</td>
                           <td className="field-editable" style={{ whiteSpace: 'nowrap', fontSize: 12 }} contentEditable suppressContentEditableWarning>{a.dueDate || '—'}</td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

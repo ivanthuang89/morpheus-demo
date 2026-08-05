@@ -802,7 +802,8 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
     const channelName = pendingChannelRef.current;
     pendingChannelRef.current = '';
     const filteredDaily = filterByDateRange(data.daily ?? [], dateRange, customStart, customEnd);
-    const agg: Record<string, { spend: number; fundedDollars: number; funded: number; pixelFundedDollars: number; starts: number; tofu: number; traffic: number }> = {};
+    // Null-prototype — see the note on channelData below.
+    const agg: Record<string, { spend: number; fundedDollars: number; funded: number; pixelFundedDollars: number; starts: number; tofu: number; traffic: number }> = Object.create(null);
     for (const r of filteredDaily) {
       for (const [ch, m] of Object.entries(r.channels ?? {})) {
         if (!agg[ch]) agg[ch] = { spend: 0, fundedDollars: 0, funded: 0, pixelFundedDollars: 0, starts: 0, tofu: 0, traffic: 0 };
@@ -919,7 +920,10 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
 
   // Channel aggregates
   const filteredDaily = filterByDateRange(data.daily ?? [], dateRange, customStart, customEnd);
-  const channelData: Record<string, { spend: number; fundedDollars: number; funded: number; pixelFundedDollars: number; starts: number; tofu: number; traffic: number }> = {};
+  // Null-prototype: channel names come from the sheet, and a channel literally
+  // named "__proto__" would otherwise make the `!channelData[ch]` guard below
+  // read Object.prototype as truthy and accumulate onto it.
+  const channelData: Record<string, { spend: number; fundedDollars: number; funded: number; pixelFundedDollars: number; starts: number; tofu: number; traffic: number }> = Object.create(null);
   for (const r of filteredDaily) {
     for (const [ch, m] of Object.entries(r.channels ?? {})) {
       if (!channelData[ch]) channelData[ch] = { spend: 0, fundedDollars: 0, funded: 0, pixelFundedDollars: 0, starts: 0, tofu: 0, traffic: 0 };

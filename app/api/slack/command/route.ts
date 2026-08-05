@@ -6,6 +6,13 @@ import type { SheetRow } from '@/lib/sheets';
 // Channels that are subtotals — exclude from top-channel calculation
 const SUBTOTAL_CHANNELS = new Set(['Totals', 'Prospecting', 'Retargeting']);
 
+// Base URL for internal API calls. Deliberately NOT derived from the incoming
+// request: `new URL(req.url).origin` reflects the Host header, which the caller
+// controls, so a spoofed Host would redirect our own /api/sheets fetch to an
+// attacker's server and feed fabricated pacing data into a Slack message posted
+// under the trusted bot identity.
+const APP_BASE_URL = process.env.NEXT_PUBLIC_APP_URL ?? `http://127.0.0.1:${process.env.PORT ?? 3000}`;
+
 // "2026-07-09" → "7/9/26" (matches format returned by Looker daily rows)
 function isoToAppDate(iso: string): string {
   const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -38,7 +45,7 @@ async function postToSlack(responseUrl: string, body: object): Promise<void> {
   }
 }
 
-async function handleCommand(commandText: string, responseUrl: string, origin: string): Promise<void> {
+async function handleCommand(commandText: string, responseUrl: string): Promise<void> {
   const parts = commandText.trim().split(/\s+/);
   const action = parts[0]?.toLowerCase() ?? '';
   const issuerQuery = parts.slice(1).join(' ').trim();
@@ -87,7 +94,7 @@ async function handleCommand(commandText: string, responseUrl: string, origin: s
   // Fetch pacing data via internal API
   let daily: SheetRow[] = [];
   try {
-    const res = await fetch(`${origin}/api/sheets?accountId=${account.id}`, {
+    const res = await fetch(`${APP_BASE_URL}/api/sheets?accountId=${encodeURIComponent(account.id)}`, {
       signal: AbortSignal.timeout(30_000),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -125,7 +132,10 @@ async function handleCommand(commandText: string, responseUrl: string, origin: s
   const roas = totalSpend > 0 ? totalFundedDollars / totalSpend : 0;
 
   // Top channel by ROAS — min $100 spend, exclude subtotals
-  const channelTotals: Record<string, { spend: number; fundedDollars: number }> = {};
+  // Null-prototype: channel names come from the sheet, and a channel literally
+  // named "__proto__" would otherwise make the `!channelTotals[ch]` guard below
+  // read Object.prototype as truthy and accumulate onto it.
+  const channelTotals: Record<string, { spend: number; fundedDollars: number }> = Object.create(null);
   for (const row of rows) {
     for (const [ch, m] of Object.entries(row.channels)) {
       if (SUBTOTAL_CHANNELS.has(ch)) continue;
@@ -191,11 +201,10 @@ export async function POST(req: NextRequest) {
     const params = new URLSearchParams(rawBody);
     const commandText = params.get('text') ?? '';
     const responseUrl  = params.get('response_url') ?? '';
-    const origin = new URL(req.url).origin;
 
     after(async () => {
       console.log(`[slack/command] handling: "${commandText}"`);
-      await handleCommand(commandText, responseUrl, origin);
+      await handleCommand(commandText, responseUrl);
     });
 
     return new Response(

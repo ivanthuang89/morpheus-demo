@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import type { DisRow } from '@/lib/dis';
+import { safeExternalUrl } from '@/lib/safe-url';
 import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
 import { Line } from 'react-chartjs-2';
 import {
@@ -945,7 +946,7 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
                             <p className="text-xs text-zinc-400 leading-relaxed"><RepoHighlight text={isExp ? text : truncated} query={keyword} /></p>
                             {isExp && row.pdfUrl && (
                               <a
-                                href={row.pdfUrl}
+                                href={safeExternalUrl(row.pdfUrl)}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 onClick={e => e.stopPropagation()}
@@ -1527,7 +1528,7 @@ function DisArticlePreview({ caRow }: { caRow: ContentAnalysisRow }) {
             <p className="text-xs font-normal text-zinc-400 leading-relaxed">{expanded ? text : truncated}</p>
             {expanded && caRow.pdfUrl && (
               <a
-                href={caRow.pdfUrl}
+                href={safeExternalUrl(caRow.pdfUrl)}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={e => e.stopPropagation()}
@@ -1878,7 +1879,7 @@ function CreativeIntelligenceView({ rows, disRows }: { rows: ContentAnalysisRow[
                                                   )}
                                                   {r.pdfUrl && (
                                                     <a
-                                                      href={r.pdfUrl}
+                                                      href={safeExternalUrl(r.pdfUrl)}
                                                       target="_blank"
                                                       rel="noopener noreferrer"
                                                       onClick={e => e.stopPropagation()}
@@ -1905,7 +1906,7 @@ function CreativeIntelligenceView({ rows, disRows }: { rows: ContentAnalysisRow[
                                           <td className="px-4 py-2 text-center">
                                             {r.pdfUrl && !text && (
                                               <a
-                                                href={r.pdfUrl}
+                                                href={safeExternalUrl(r.pdfUrl)}
                                                 target="_blank"
                                                 rel="noopener noreferrer"
                                                 onClick={e => e.stopPropagation()}

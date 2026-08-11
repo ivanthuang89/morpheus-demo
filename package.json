@@ -12,6 +12,7 @@
     "@anthropic-ai/sdk": "^0.78.0",
     "@types/pdfkit": "^0.17.6",
     "chart.js": "^4.5.1",
+    "docx": "^9.7.1",
     "googleapis": "^171.4.0",
     "lucide-react": "^0.577.0",
     "mammoth": "^1.12.0",

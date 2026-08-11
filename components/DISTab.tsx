@@ -672,6 +672,9 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
   const [repoCustomStart, setRepoCustomStart] = useState('');
   const [repoCustomEnd, setRepoCustomEnd] = useState('');
   const [repoSortOrder, setRepoSortOrder] = useState<'newest' | 'oldest' | 'roas_desc' | 'roas_asc'>('newest');
+  const [exportingDoc, setExportingDoc] = useState(false);
+  const [exportError, setExportError] = useState('');
+  const [exportFilename, setExportFilename] = useState('');
 
   // Refs for URL restore (immutable after mount — store target values from URL)
   const refPlacement = useRef('');
@@ -816,6 +819,45 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
 
   function clearFilters() { setPubFilter(''); setPlacementFilter(''); setPlacementSearch(''); setIssuerFilter(''); setKeyword(''); }
 
+  async function exportReviewDoc() {
+    setExportingDoc(true);
+    setExportError('');
+    setExportFilename('');
+    try {
+      const res = await fetch('/api/content-review-doc', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pubFilter, issuerFilter, placementFilter, placementSearch, keyword,
+          repoDateFilter, repoCustomStart, repoCustomEnd, repoSortOrder,
+        }),
+      });
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        throw new Error(json.error || `Export failed (${res.status})`);
+      }
+      const disposition = res.headers.get('Content-Disposition') ?? '';
+      const match = disposition.match(/filename="([^"]+)"/);
+      const filename = match ? match[1] : 'send-review.docx';
+
+      const blob = await res.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objectUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(objectUrl);
+
+      setExportFilename(filename);
+    } catch (err) {
+      setExportError((err as Error).message || 'Export failed');
+    } finally {
+      setExportingDoc(false);
+    }
+  }
+
   if (!loaded) {
     return (
       <div className="space-y-3">
@@ -894,14 +936,31 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
             <option value="roas_asc">ROAS: Low to High</option>
           </select>
         </div>
-        <div className="flex items-center justify-between gap-2 mb-3">
+        <div className="flex items-center justify-between gap-2 mb-1">
           <span className="text-xs text-zinc-600">
             Showing {Math.min(shown.length, filtered.length).toLocaleString()} of {filtered.length.toLocaleString()} placements
           </span>
-          {isFiltering && (
-            <button onClick={clearFilters} className="text-xs text-zinc-500 hover:text-zinc-300 underline underline-offset-2 transition-colors">Clear filters</button>
-          )}
+          <div className="flex items-center gap-3">
+            {isFiltering && (
+              <button onClick={clearFilters} className="text-xs text-zinc-500 hover:text-zinc-300 underline underline-offset-2 transition-colors">Clear filters</button>
+            )}
+            <button
+              onClick={exportReviewDoc}
+              disabled={exportingDoc || filtered.length === 0}
+              className="text-xs px-2.5 py-1 rounded-md font-medium transition-colors bg-zinc-800 border border-zinc-700 text-zinc-300 hover:text-white hover:border-zinc-500 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {exportingDoc ? 'Preparing download…' : 'Export review doc'}
+            </button>
+          </div>
         </div>
+        {(exportError || exportFilename) && (
+          <div className="flex items-center justify-end mb-3">
+            {exportError && <span className="text-xs text-red-400">{exportError}</span>}
+            {!exportError && exportFilename && (
+              <span className="text-xs text-emerald-400">Downloaded {exportFilename}</span>
+            )}
+          </div>
+        )}
         <div className="flex gap-3 flex-wrap">
           <SearchableSelect
             options={publishers}

@@ -1,4 +1,4 @@
-import { Document, Packer, Paragraph, TextRun, HeadingLevel } from 'docx';
+import { Document, Packer, Paragraph, TextRun, HeadingLevel, BorderStyle } from 'docx';
 import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
 import type { DisRow } from './dis';
 
@@ -205,37 +205,34 @@ export function matchDisRows(rows: ContentAnalysisRow[], disRows: DisRow[]): Map
 }
 
 // ── .docx generation ─────────────────────────────────────────────────────────
-// Local file, no Google Docs/Drive API involved. One paragraph-per-line,
-// mirroring the same per-send structure the Google-Docs version used.
+// Local file, no Google Docs/Drive API involved. Per-send hierarchy, in order:
+//   1. Send heading (date · publisher · issuer · placement) — top-level header
+//   2. Real headline — prominent subheading, bold + large, distinct from body
+//   3. Performance line — muted secondary detail
+//   4. Full copy — indented so it visually reads as a set-apart block
+//   5. Angle/proof/CTA/tone — smallest, most muted metadata
+// A top divider on each send heading separates sends when scrolling.
 
 export interface ContentReviewSend {
   row: ContentAnalysisRow;
   disRow: DisRow | null;
 }
 
+const MUTED_COLOR = '555555';
 const LABEL_COLOR = '444444';
+const DIVIDER_COLOR = 'D0D0D0';
 
 // Splits on embedded newlines (real copy is often multi-paragraph) and turns
 // each line into its own run separated by an explicit line break, so the
 // full text reflows inside a single Word paragraph instead of losing breaks.
-function textRunsWithBreaks(text: string): TextRun[] {
+function textRunsWithBreaks(text: string, opts: { color?: string } = {}): TextRun[] {
   const lines = (text || '—').split('\n');
   const runs: TextRun[] = [];
   lines.forEach((line, i) => {
     if (i > 0) runs.push(new TextRun({ text: '', break: 1 }));
-    runs.push(new TextRun({ text: line }));
+    runs.push(new TextRun({ text: line, color: opts.color }));
   });
   return runs;
-}
-
-function labeledParagraph(label: string, valueRuns: TextRun[]): Paragraph {
-  return new Paragraph({
-    spacing: { after: 80 },
-    children: [
-      new TextRun({ text: label, bold: true, color: LABEL_COLOR }),
-      ...valueRuns,
-    ],
-  });
 }
 
 export async function buildReviewDocx(sends: ContentReviewSend[], meta: { filtersSummary: string; generatedAt: string }): Promise<Buffer> {
@@ -279,15 +276,44 @@ export async function buildReviewDocx(sends: ContentReviewSend[], meta: { filter
     const metaLine = [row.angle, row.proofPoints, row.ctaFraming, row.tone].map(v => v || '—').join(' · ');
 
     children.push(
+      // 1. Send heading — top-level header, divider above separates it from the previous send
       new Paragraph({
         heading: HeadingLevel.HEADING_3,
-        spacing: { before: 240, after: 120 },
+        spacing: { before: 60, after: 120 },
+        border: { top: { style: BorderStyle.SINGLE, size: 4, color: DIVIDER_COLOR, space: 16 } },
         children: [new TextRun({ text: headingParts.join(' · ') })],
       }),
-      labeledParagraph('Performance: ', [new TextRun({ text: perfParts.join(' · ') })]),
-      labeledParagraph('Headline: ', [new TextRun({ text: headline || '—' })]),
-      labeledParagraph('Copy: ', textRunsWithBreaks(row.placementText)),
-      labeledParagraph('Angle / Proof Points / CTA / Tone: ', [new TextRun({ text: metaLine })]),
+      // 2. Real headline — prominent subheading, bold + large, its own visual weight
+      new Paragraph({
+        spacing: { after: 160 },
+        children: [new TextRun({ text: headline || '—', bold: true, size: 28 })],
+      }),
+      // 3. Performance line — muted secondary detail
+      new Paragraph({
+        spacing: { after: 200 },
+        children: [
+          new TextRun({ text: 'Performance: ', bold: true, size: 20, color: LABEL_COLOR }),
+          new TextRun({ text: perfParts.join(' · '), size: 20, color: MUTED_COLOR }),
+        ],
+      }),
+      // 4. Full copy — indented so it reads as a distinct, set-apart block
+      new Paragraph({
+        spacing: { after: 60 },
+        children: [new TextRun({ text: 'Copy', bold: true, color: LABEL_COLOR })],
+      }),
+      new Paragraph({
+        indent: { left: 360 },
+        spacing: { after: 240 },
+        children: textRunsWithBreaks(row.placementText),
+      }),
+      // 5. Metadata — smallest, most muted
+      new Paragraph({
+        spacing: { after: 320 },
+        children: [
+          new TextRun({ text: 'Angle / Proof Points / CTA / Tone: ', bold: true, size: 18, color: '777777' }),
+          new TextRun({ text: metaLine, size: 18, color: '888888' }),
+        ],
+      }),
     );
   }
 

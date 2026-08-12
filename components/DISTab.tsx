@@ -675,6 +675,7 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
   const [exportingDoc, setExportingDoc] = useState(false);
   const [exportError, setExportError] = useState('');
   const [exportFilename, setExportFilename] = useState('');
+  const [showExportConfirm, setShowExportConfirm] = useState(false);
 
   // Refs for URL restore (immutable after mount — store target values from URL)
   const refPlacement = useRef('');
@@ -759,6 +760,24 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
   }, [issuers, placementFilter, issuerFilter]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const isFiltering = pubFilter || issuerFilter || placementFilter || placementSearch.trim() || keyword.trim();
+
+  // Plain-language summary of active filters for the export confirmation modal —
+  // only the ones actually set, plus time range which always shows (falls back to "All Time").
+  const exportFilterLines = useMemo(() => {
+    const lines: { label: string; value: string }[] = [];
+    if (pubFilter) lines.push({ label: 'Publisher', value: pubFilter });
+    if (issuerFilter) lines.push({ label: 'Issuer / category', value: issuerFilter });
+    if (placementFilter) lines.push({ label: 'Placement', value: placementFilter });
+    if (placementSearch.trim()) lines.push({ label: 'Placement includes', value: `"${placementSearch.trim()}"` });
+    if (keyword.trim()) lines.push({ label: 'Keyword', value: `"${keyword.trim()}"` });
+    const timeRange = repoDateFilter === 'all'
+      ? 'All Time'
+      : repoDateFilter === 'custom'
+      ? `${repoCustomStart || '…'} to ${repoCustomEnd || '…'}`
+      : repoDateFilter;
+    lines.push({ label: 'Time range', value: timeRange });
+    return lines;
+  }, [pubFilter, issuerFilter, placementFilter, placementSearch, keyword, repoDateFilter, repoCustomStart, repoCustomEnd]);
 
   const dateFilteredRows = useMemo(() => {
     if (repoDateFilter === 'all') return allRows;
@@ -924,34 +943,38 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
               />
             </>
           )}
-          <select
-            value={repoSortOrder}
-            onChange={e => setRepoSortOrder(e.target.value as typeof repoSortOrder)}
-            className="ml-auto text-xs px-2.5 py-1 rounded-md bg-zinc-800 border border-zinc-700 text-zinc-400 focus:outline-none focus:border-zinc-500 cursor-pointer"
-            style={{ colorScheme: 'dark' }}
-          >
-            <option value="newest">Newest First</option>
-            <option value="oldest">Oldest First</option>
-            <option value="roas_desc">ROAS: High to Low</option>
-            <option value="roas_asc">ROAS: Low to High</option>
-          </select>
+          <div className="ml-auto flex items-center gap-2">
+            <select
+              value={repoSortOrder}
+              onChange={e => setRepoSortOrder(e.target.value as typeof repoSortOrder)}
+              className="text-xs px-2.5 py-1 rounded-md bg-zinc-800 border border-zinc-700 text-zinc-400 focus:outline-none focus:border-zinc-500 cursor-pointer"
+              style={{ colorScheme: 'dark' }}
+            >
+              <option value="newest">Newest First</option>
+              <option value="oldest">Oldest First</option>
+              <option value="roas_desc">ROAS: High to Low</option>
+              <option value="roas_asc">ROAS: Low to High</option>
+            </select>
+            {/* Styling copied exactly from OverviewTab.tsx's "Generate Report" button */}
+            <button
+              onClick={() => setShowExportConfirm(true)}
+              disabled={exportingDoc || filtered.length === 0}
+              className="text-xs px-2.5 py-1 rounded font-semibold text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              style={{ background: '#0891b2', whiteSpace: 'nowrap' }}
+              onMouseOver={e => { if (!exportingDoc && filtered.length > 0) e.currentTarget.style.background = '#0e7490'; }}
+              onMouseOut={e => (e.currentTarget.style.background = '#0891b2')}
+            >
+              {exportingDoc ? 'Preparing download…' : 'Export review doc'}
+            </button>
+          </div>
         </div>
         <div className="flex items-center justify-between gap-2 mb-1">
           <span className="text-xs text-zinc-600">
             Showing {Math.min(shown.length, filtered.length).toLocaleString()} of {filtered.length.toLocaleString()} placements
           </span>
-          <div className="flex items-center gap-3">
-            {isFiltering && (
-              <button onClick={clearFilters} className="text-xs text-zinc-500 hover:text-zinc-300 underline underline-offset-2 transition-colors">Clear filters</button>
-            )}
-            <button
-              onClick={exportReviewDoc}
-              disabled={exportingDoc || filtered.length === 0}
-              className="text-xs px-2.5 py-1 rounded-md font-medium transition-colors bg-zinc-800 border border-zinc-700 text-zinc-300 hover:text-white hover:border-zinc-500 disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {exportingDoc ? 'Preparing download…' : 'Export review doc'}
-            </button>
-          </div>
+          {isFiltering && (
+            <button onClick={clearFilters} className="text-xs text-zinc-500 hover:text-zinc-300 underline underline-offset-2 transition-colors">Clear filters</button>
+          )}
         </div>
         {(exportError || exportFilename) && (
           <div className="flex items-center justify-end mb-3">
@@ -1109,6 +1132,46 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
           </>
         )}
       </div>}
+
+      {showExportConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={() => setShowExportConfirm(false)}>
+          <div className="bg-zinc-900 border border-zinc-700 rounded-2xl shadow-2xl w-full max-w-md mx-4" onClick={e => e.stopPropagation()}>
+            <div className="px-5 py-4 border-b border-zinc-800">
+              <p className="text-sm font-semibold text-white">Export review doc?</p>
+            </div>
+            <div className="px-5 py-4 space-y-3">
+              <div className="space-y-1.5">
+                {exportFilterLines.map(l => (
+                  <div key={l.label} className="flex items-baseline justify-between gap-3 text-xs">
+                    <span className="text-zinc-500">{l.label}</span>
+                    <span className="text-zinc-200 text-right truncate">{l.value}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="pt-2 border-t border-zinc-800 text-sm text-zinc-300">
+                <span className="text-white font-semibold">{filtered.length.toLocaleString()}</span> send{filtered.length === 1 ? '' : 's'} will be included in the doc.
+              </div>
+            </div>
+            <div className="px-5 py-4 border-t border-zinc-800 flex items-center justify-end gap-2">
+              <button
+                onClick={() => setShowExportConfirm(false)}
+                className="text-xs px-3 py-1.5 rounded-md font-medium text-zinc-400 hover:text-zinc-200 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => { setShowExportConfirm(false); exportReviewDoc(); }}
+                className="text-xs px-3 py-1.5 rounded font-semibold text-white transition-colors"
+                style={{ background: '#0891b2' }}
+                onMouseOver={e => (e.currentTarget.style.background = '#0e7490')}
+                onMouseOut={e => (e.currentTarget.style.background = '#0891b2')}
+              >
+                Export
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
     </div>
   );

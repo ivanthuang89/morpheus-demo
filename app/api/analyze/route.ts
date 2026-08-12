@@ -362,7 +362,7 @@ async function fetchAllContentAnalysisRows(): Promise<CaRow[]> {
   return rows;
 }
 
-function buildAgentContentContext(caRows: CaRow[], disRows: DisRow[]): string {
+function buildAgentContentContext(caRows: CaRow[], disRows: DisRow[], opts: { issuerScoped: boolean } = { issuerScoped: true }): string {
   if (caRows.length === 0) return '';
 
   const toISO = (s: string): string => {
@@ -424,7 +424,15 @@ function buildAgentContentContext(caRows: CaRow[], disRows: DisRow[]): string {
     sections.push(`${issuer.toUpperCase()}:\n${lines.join('\n\n')}`);
   }
 
-  return `\n\nCONTENT REPOSITORY — Creative Intelligence by Issuer:\n\n${sections.join('\n\n---\n\n')}`;
+  // No issuer was resolved for this query — this is a cross-issuer top-performer
+  // sample, not content scoped to whichever issuer the user is asking about.
+  // Say so explicitly so the model never passes off another issuer's content as
+  // the queried issuer's just because both happen to appear in the same context.
+  const scopeNote = opts.issuerScoped
+    ? ''
+    : `\n\nNOTE: No specific issuer was resolved for this query, so the sends below are the top performers across ALL issuers in the repository (${[...byIssuer.keys()].sort().join(', ')}) — this is NOT scoped to one issuer. Each section below is labeled with its own issuer. Never present one issuer's headlines, angles, or copy as if they belong to a different issuer, even if the user's question names a specific issuer.`;
+
+  return `\n\nCONTENT REPOSITORY — Creative Intelligence by Issuer:${scopeNote}\n\n${sections.join('\n\n---\n\n')}`;
 }
 
 function buildContentAnalysisContext(rows: CaRow[]): string {
@@ -1018,8 +1026,15 @@ export async function POST(req: NextRequest) {
             if (!issuerFilter && !pubFilter) {
               filtered = [...filtered].sort((a, b) => b.roas - a.roas).slice(0, 100);
             }
-            // Hard cap
-            if (filtered.length > CA_ROW_CAP) filtered = [...filtered].slice(0, CA_ROW_CAP);
+            // Hard cap — the sheet is in chronological ASCENDING order, so sort
+            // newest-first before truncating. Otherwise an issuer/publisher with
+            // more than CA_ROW_CAP rows silently loses its most recent content
+            // (the oldest rows survive the slice instead of the newest).
+            if (filtered.length > CA_ROW_CAP) {
+              filtered = [...filtered]
+                .sort((a, b) => (parseDateStr(b.date)?.getTime() ?? 0) - (parseDateStr(a.date)?.getTime() ?? 0))
+                .slice(0, CA_ROW_CAP);
+            }
             // Fallback: if filtering produced nothing, use top 50 by ROAS
             if (filtered.length === 0) {
               filtered = [...allCaRows].sort((a, b) => b.roas - a.roas).slice(0, 50);
@@ -1029,7 +1044,8 @@ export async function POST(req: NextRequest) {
             filtered = [...allCaRows].sort((a, b) => b.roas - a.roas).slice(0, 50);
           }
           try {
-            contentAnalysisContext = buildAgentContentContext(filtered, disResult);
+            const issuerScoped = !!(accountName ?? '').trim();
+            contentAnalysisContext = buildAgentContentContext(filtered, disResult, { issuerScoped });
             const byIssuer = new Map<string, number>();
             for (const r of filtered) byIssuer.set(r.issuer, (byIssuer.get(r.issuer) ?? 0) + 1);
             const issuerLog = [...byIssuer.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}: ${v}`).join(', ');

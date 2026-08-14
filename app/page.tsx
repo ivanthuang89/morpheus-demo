@@ -297,7 +297,7 @@ function KeyDateCountdown({ accountId }: { accountId: string }) {
 }
 
 export default function Home() {
-  const [navMode, setNavMode] = useState<NavMode>('morpheus');
+  const [navMode, setNavMode] = useState<NavMode>('dis');
   const [disView, setDisView] = useState<PubHubView>(() => { if (typeof window === 'undefined') return 'library'; const t = new URLSearchParams(window.location.search).get('tab'); if (t === 'dis') return 'matchmaker'; if (t === 'content-repo') return 'content-repo'; if (t === 'dis-agents') return 'agents'; if (t === 'ad-network') return 'ad-network'; return 'library'; });
   const [disLibraryResetKey, setDisLibraryResetKey] = useState(0);
   const [disInitialPublisher, setDisInitialPublisher] = useState<string | null>(null);
@@ -396,7 +396,7 @@ export default function Home() {
     else if (tab) {
       const tabMap: Record<string, Tab> = { overview: 'overview', pacing: 'pacing', agents: 'ivanbot' };
       const mapped = tabMap[tab];
-      if (mapped) { setActiveTab(mapped); setAccountContextActive(mapped !== 'overview'); }
+      if (mapped) { setNavMode('morpheus'); setActiveTab(mapped); setAccountContextActive(mapped !== 'overview'); }
     }
 
     if (account) {
@@ -564,17 +564,6 @@ export default function Home() {
               <div className="w-px bg-zinc-800 self-stretch mx-3" />
               <div className="flex items-center gap-1.5 bg-zinc-900 border border-zinc-700 rounded-xl p-1.5">
                 <button
-                  onClick={() => setNavMode('morpheus')}
-                  onMouseDown={e => e.preventDefault()}
-                  className={`px-5 py-2 text-xs font-bold rounded-lg transition-all whitespace-nowrap ${
-                    navMode === 'morpheus'
-                      ? 'bg-cyan-500 text-zinc-950 shadow'
-                      : 'bg-zinc-800 text-zinc-500 hover:text-zinc-300'
-                  }`}
-                >
-                  Paid Media
-                </button>
-                <button
                   onClick={() => setNavMode('dis')}
                   onMouseDown={e => e.preventDefault()}
                   className={`px-5 py-2 text-xs font-bold rounded-lg transition-all whitespace-nowrap ${
@@ -584,6 +573,17 @@ export default function Home() {
                   }`}
                 >
                   Publisher Hub
+                </button>
+                <button
+                  onClick={() => setNavMode('morpheus')}
+                  onMouseDown={e => e.preventDefault()}
+                  className={`px-5 py-2 text-xs font-bold rounded-lg transition-all whitespace-nowrap ${
+                    navMode === 'morpheus'
+                      ? 'bg-cyan-500 text-zinc-950 shadow'
+                      : 'bg-zinc-800 text-zinc-500 hover:text-zinc-300'
+                  }`}
+                >
+                  Paid Media
                 </button>
               </div>
               <div className="w-px bg-zinc-800 self-stretch mx-3" />

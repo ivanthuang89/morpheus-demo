@@ -851,7 +851,7 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          pubFilter, issuerFilter, placementFilter, placementSearch, keyword,
+          pubFilter, issuerFilter, placementFilter, placementSearch, keyword, sendTypeFilter,
           repoDateFilter, repoCustomStart, repoCustomEnd, repoSortOrder,
         }),
       });

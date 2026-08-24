@@ -14,6 +14,7 @@ export const maxDuration = 120;
 
 const DATE_FILTERS = new Set(['all', '2025', '2026', 'custom']);
 const SORT_ORDERS = new Set(['newest', 'oldest', 'roas_desc', 'roas_asc']);
+const SEND_TYPE_FILTERS = new Set(['all', 'split', 'standard']);
 
 function str(v: unknown): string {
   return typeof v === 'string' ? v : '';
@@ -33,6 +34,7 @@ export async function POST(req: NextRequest) {
       placementFilter: str(body.placementFilter),
       placementSearch: str(body.placementSearch),
       keyword: str(body.keyword),
+      sendTypeFilter: SEND_TYPE_FILTERS.has(body.sendTypeFilter) ? body.sendTypeFilter : 'all',
       repoDateFilter: DATE_FILTERS.has(body.repoDateFilter) ? body.repoDateFilter : 'all',
       repoCustomStart: str(body.repoCustomStart),
       repoCustomEnd: str(body.repoCustomEnd),

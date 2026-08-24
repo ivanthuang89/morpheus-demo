@@ -535,6 +535,81 @@ export async function fetchNewsletterData(portalId?: string): Promise<LookerNews
   return mapped;
 }
 
+export interface LookerVariantRow {
+  isoDate:         string;
+  date:            string;
+  client:          string;  // portal_name
+  publisher:       string;
+  placement:       string;
+  variantRecordId: string;
+  variantLabel:    string;
+  headline:        string;
+  spend:           number;
+  fundedRoas:      number;  // % — same funded_to_spend_ratio*100 formula as fetchNewsletterData, so variant and placement ROAS stay comparable
+}
+
+// Module-level cache — this query runs ~3x slower than fetchNewsletterData despite
+// returning far fewer rows (variant_record_id appears to force a materially more
+// expensive Looker query plan), so re-running it on every Content Repository load was
+// the dominant source of that page's lag (~5.7s of a ~9.6s request). TTL matches the
+// content-analysis route's own 10-minute cache — no benefit to outliving the thing that
+// calls it, and no benefit to expiring sooner than that outer cache does anyway.
+let variantCache: { data: LookerVariantRow[]; ts: number } | null = null;
+const VARIANT_CACHE_TTL = 10 * 60 * 1000; // 10 minutes
+
+// Cross-portfolio, variant-grain pull used to resolve per-variant ROAS for split (A/B)
+// sends — e.g. the Content Repository's ROAS cross-reference. Rows with no real
+// variant_record_id are dropped: they're the unassigned/legacy bucket (always zero in
+// every sample checked) and aren't useful as a variant-match candidate.
+export async function fetchNewsletterVariantData(): Promise<LookerVariantRow[]> {
+  if (variantCache && Date.now() - variantCache.ts < VARIANT_CACHE_TTL) {
+    console.log(`[looker] fetchNewsletterVariantData: cache hit (${variantCache.data.length} rows)`);
+    return variantCache.data;
+  }
+
+  const fields = [
+    'int_partnership_metrics.flight_date',
+    'int_partnership_metrics.portal_name',
+    'int_partnership_metrics.publisher',
+    'int_partnership_metrics.placement',
+    'int_partnership_metrics.variant_record_id',
+    'int_partnership_metrics.variant_label',
+    'int_partnership_metrics.headline',
+    'int_partnership_metrics.total_cost',
+    'int_partnership_metrics.funded_to_spend_ratio',
+  ];
+
+  // Deliberately NOT queryLookerExplorePaginated: pulling variant_record_id/headline
+  // with no portal_id filter and full pagination was observed to run away past 750,000
+  // rows / 150+ Looker API pages before being killed — whatever's behind that (lost
+  // aggregation without a portal dimension present, most likely), a single capped query
+  // is the same tradeoff fetchNewsletterData already makes safely in production today.
+  const rows = await queryLookerExplore('marketing_performance', 'partnership_metrics', fields, {}, 5000);
+  console.log(`[looker] fetchNewsletterVariantData: ${rows.length} raw rows (all portals, capped at 5000)`);
+
+  const mapped = rows
+    .filter(r => r['int_partnership_metrics.flight_date'] && r['int_partnership_metrics.variant_record_id'])
+    .map(r => {
+      const iso = String(r['int_partnership_metrics.flight_date'] ?? '');
+      return {
+        isoDate:         iso,
+        date:            isoToAppDate(iso),
+        client:          String(r['int_partnership_metrics.portal_name'] ?? ''),
+        publisher:       String(r['int_partnership_metrics.publisher'] ?? ''),
+        placement:       String(r['int_partnership_metrics.placement'] ?? ''),
+        variantRecordId: String(r['int_partnership_metrics.variant_record_id']),
+        variantLabel:    String(r['int_partnership_metrics.variant_label'] ?? ''),
+        headline:        String(r['int_partnership_metrics.headline'] ?? ''),
+        spend:           n(r['int_partnership_metrics.total_cost']),
+        fundedRoas:      n(r['int_partnership_metrics.funded_to_spend_ratio']) * 100,
+      };
+    });
+
+  console.log(`[looker] fetchNewsletterVariantData: ${mapped.length} rows with a real variant_record_id`);
+  variantCache = { data: mapped, ts: Date.now() };
+  return mapped;
+}
+
 // ── Partnerships ───────────────────────────────────────────────────────────────
 
 export async function fetchPartnershipsData(portalId?: string): Promise<PartnershipRow[]> {

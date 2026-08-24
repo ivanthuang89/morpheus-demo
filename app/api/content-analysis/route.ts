@@ -30,6 +30,12 @@ export interface ContentAnalysisRow {
   // headline didn't confidently resolve to one of them. variantLabel is only set when it did.
   isSplit: boolean;
   variantLabel: string;
+  // Grouping identity for split sends — shared by every variant of the same underlying
+  // Looker placement (date + publisher + Looker's placement name), so the UI can cluster
+  // them even though the sheet's own `placement` text differs per variant (e.g. "Daily
+  // Brew Primary - Half Send A" vs "- Half Send B"). Empty when isSplit is false.
+  groupKey: string;
+  groupPlacement: string; // Looker's canonical placement name, for the group header
 }
 
 // Word-overlap similarity for matching a Content Analysis headline (col M) to a Looker
@@ -67,9 +73,17 @@ const VARIANT_MATCH_MARGIN = 0.2; // top candidate must clear the runner-up by t
 // clears the similarity threshold, or two candidates are too close to call — ambiguous
 // is exactly the case that must NOT guess, per the "don't show a wrong per-variant
 // number" requirement.
-function matchVariant(rowHeadline: string, candidates: LookerVariantRow[]): LookerVariantRow | null {
-  if (!rowHeadline.trim() || candidates.length === 0) return null;
-  const scored = candidates
+// `claimed` excludes variant_record_ids already awarded to an earlier sheet row in this
+// same pass. Needed because the Content Analysis sheet sometimes has the same headline
+// copy-pasted across two sibling variant rows (a data-entry issue, not something this
+// function can correct) — without this, both rows would confidently "match" the same
+// single real Looker variant and display identical (and for one of them, wrong) ROAS.
+// The first row in sheet order claims it; the second gets no confident match and falls
+// back to the placement-level ROAS rather than showing a duplicated, unearned number.
+function matchVariant(rowHeadline: string, candidates: LookerVariantRow[], claimed: Set<string>): LookerVariantRow | null {
+  const available = candidates.filter(v => !claimed.has(v.variantRecordId));
+  if (!rowHeadline.trim() || available.length === 0) return null;
+  const scored = available
     .map(v => ({ v, score: headlineSimilarity(rowHeadline, v.headline) }))
     .sort((a, b) => b.score - a.score);
   const top = scored[0];
@@ -127,6 +141,8 @@ export async function getContentAnalysisRows(): Promise<ContentAnalysisRow[]> {
         headline: r[12]?.toString().trim() ?? '',
         isSplit: false,
         variantLabel: '',
+        groupKey: '',
+        groupPlacement: '',
       }));
   } catch (sheetsError) {
     console.error('[content-analysis] sheets fetch error:', sheetsError);
@@ -180,6 +196,10 @@ export async function getContentAnalysisRows(): Promise<ContentAnalysisRow[]> {
 
     let matched = 0;
     let variantMatched = 0;
+    // Global across the whole pass (not per date/publisher window) — Looker's
+    // variant_record_id values are unique identifiers, so once a row claims one,
+    // no other row anywhere should be allowed to claim it too.
+    const claimedVariantIds = new Set<string>();
     for (const row of data) {
       const sheetDate = parseSheetDate(row.date);
       if (!sheetDate) continue;
@@ -212,6 +232,19 @@ export async function getContentAnalysisRows(): Promise<ContentAnalysisRow[]> {
         }
       }
 
+      // Disambiguate by placement when the same publisher ran MULTIPLE different split
+      // placements for this issuer on the same day (e.g. Morning Brew running both
+      // "Daily Brew Primary" and "Daily Brew Secondary 2" splits on 8/22) — without this,
+      // variantCandidates mixes both placements' variants together (the lookup key above
+      // is date+publisher only, no placement), and two unrelated sheet rows can resolve
+      // to the same Looker variant record. Narrow to candidates whose Looker placement
+      // name is a substring of this row's own sheet placement text; only apply the
+      // narrowing when it actually yields a match, so rows where the sheet's placement
+      // text doesn't share a prefix with Looker's naming keep today's broader behavior.
+      const placementLower = row.placement.toLowerCase();
+      const placementScoped = variantCandidates.filter(v => placementLower.includes(v.placement.toLowerCase()));
+      if (placementScoped.length > 0) variantCandidates = placementScoped;
+
       // Split-test flag — true whenever this placement has more than one distinct
       // variant in Looker, independent of whether THIS row's headline confidently
       // resolved to one of them. Reuses variantCandidates already gathered above —
@@ -219,16 +252,28 @@ export async function getContentAnalysisRows(): Promise<ContentAnalysisRow[]> {
       const distinctVariantIds = new Set(variantCandidates.map(v => v.variantRecordId));
       row.isSplit = distinctVariantIds.size > 1;
 
+      // Grouping key — built from the candidate's own Looker isoDate/placement (not the
+      // sheet's row.date/row.placement, which can differ slightly per variant — e.g. a
+      // ±1 day sheet/Looker date mismatch, or "- Half Send A" vs "- Half Send B" suffixes
+      // in the sheet's placement text) so every variant of the same send lands on the
+      // exact same key even when their own recorded fields diverge cosmetically.
+      if (row.isSplit) {
+        const anchor = variantCandidates[0];
+        row.groupKey = `${anchor.isoDate}|${pubLower}|${anchor.placement.toLowerCase()}`;
+        row.groupPlacement = anchor.placement;
+      }
+
       // Variant-level match first — each card gets its OWN apportioned ROAS, not the
       // blended placement total. Only applies when the row's headline uniquely
       // resolves to one variant; anything ambiguous (or non-split, where there's no
       // variant candidate at all) falls through to the placement-level match below,
       // which is unaffected and behaves exactly as it did before this change.
-      const variant = matchVariant(row.headline, variantCandidates);
+      const variant = matchVariant(row.headline, variantCandidates, claimedVariantIds);
       if (variant) {
         row.roas = variant.fundedRoas;
         row.roasConfirmed = true;
         row.variantLabel = variant.variantLabel;
+        claimedVariantIds.add(variant.variantRecordId);
         matched++;
         variantMatched++;
         continue;

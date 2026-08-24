@@ -71,6 +71,8 @@ async function fetchContentAnalysisRows(): Promise<ContentAnalysisRow[]> {
       headline: r[12]?.toString().trim() ?? '',
       isSplit: false,
       variantLabel: '',
+      groupKey: '',
+      groupPlacement: '',
     }));
 }
 

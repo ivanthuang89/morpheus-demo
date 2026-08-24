@@ -651,6 +651,168 @@ function resolveCardHeadline(row: { headline?: string; placementText: string; an
   return deriveHeadlineFromPlacementText(row.placementText, row.angle);
 }
 
+// Grouping unit for the Content Repository send list — a single ungrouped card, or a
+// cluster of variants that all share one split-tested send (same groupKey).
+type RepoDisplayItem =
+  | { kind: 'single'; row: ContentAnalysisRow }
+  | { kind: 'group'; key: string; rows: ContentAnalysisRow[] };
+
+// One card's content (headline, angle, expandable placement text, ROAS). Used for
+// standalone (non-split, or singleton-group) cards — full meta line, truncated preview.
+function RepoRowBody({ row, isExpanded, keyword }: {
+  row: ContentAnalysisRow;
+  isExpanded: boolean;
+  keyword: string;
+}) {
+  const text = row.placementText;
+  const truncated = text.length > 200 ? text.slice(0, 200) + '…' : text;
+  const headline = resolveCardHeadline(row);
+  const showAngleSubtitle = !!row.angle && row.angle !== headline;
+
+  return (
+    <div className="flex items-start gap-4">
+      <div className="flex-1 min-w-0">
+        {/* Meta line */}
+        <p className="text-[11px] text-zinc-500 mb-0.5">
+          <span className="text-zinc-300 font-medium">{row.publisher}</span>
+          {row.issuer && <><span className="mx-1.5 text-zinc-700">·</span><span>{row.issuer}</span></>}
+          {row.placement && <><span className="mx-1.5 text-zinc-700">·</span><span>{row.placement}</span></>}
+          {row.isSplit && (
+            // Same pill treatment Placement Performance uses to mark A/B variants —
+            // keeps the two surfaces visually consistent. Only reached for a split send
+            // whose group ended up with just one sheet row (see groupedFiltered) — a
+            // genuine multi-row group renders via RepoVariantRow below instead.
+            <span
+              className="ml-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-violet-500/15 text-violet-300 border border-violet-500/30"
+              title={row.variantLabel ? `Split-tested — ${row.variantLabel}` : 'Split-tested (A/B) send'}
+            >
+              {row.variantLabel || 'A/B'}
+            </span>
+          )}
+          {row.date && <><span className="mx-1.5 text-zinc-700">·</span><span>{row.date}</span></>}
+        </p>
+        {/* Headline */}
+        <p className="text-sm font-medium text-zinc-100 leading-snug">
+          <RepoHighlight text={headline} query={keyword} />
+        </p>
+        {/* Angle summary — secondary context, only shown when distinct from the headline */}
+        {showAngleSubtitle && (
+          <p className="text-[11px] text-zinc-500 italic mt-0.5 leading-snug">
+            <RepoHighlight text={row.angle} query={keyword} />
+          </p>
+        )}
+        {/* Placement text */}
+        {text && (
+          <div className="mt-1.5">
+            <p className="text-xs text-zinc-400 leading-relaxed"><RepoHighlight text={isExpanded ? text : truncated} query={keyword} /></p>
+            {isExpanded && row.pdfUrl && (
+              <a
+                href={safeExternalUrl(row.pdfUrl)}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={e => e.stopPropagation()}
+                className="inline-flex items-center gap-1 mt-2"
+                style={{ fontSize: 11, fontWeight: 700, color: 'white', background: '#00897B', borderRadius: 4, padding: '4px 8px', textDecoration: 'none', transition: 'background 150ms' }}
+                onMouseEnter={e => (e.currentTarget.style.background = '#00695C')}
+                onMouseLeave={e => (e.currentTarget.style.background = '#00897B')}
+              >
+                ↗ View PDF
+              </a>
+            )}
+          </div>
+        )}
+      </div>
+      {/* ROAS */}
+      {row.roas > 0 ? (
+        <span className={`text-sm font-semibold tabular-nums shrink-0 ${roasRepoColor(row.roas)}`}>
+          {Math.round(row.roas)}%
+        </span>
+      ) : row.roasConfirmed ? (
+        <span className="text-sm font-semibold tabular-nums shrink-0 text-red-400" title="Ran but no funded investors — 0% ROAS.">0%</span>
+      ) : (
+        <span className="text-sm font-semibold tabular-nums shrink-0 text-zinc-600" title="No ROAS data available for this send.">—</span>
+      )}
+    </div>
+  );
+}
+
+// "Variation A" → "A", "Variation B" → "B" — the common case from Looker's variant_label.
+// Falls back to the raw label (or "?") for anything that doesn't match that pattern,
+// rather than guessing at a shorter form that could be wrong.
+function shortVariantLabel(label: string): string {
+  const m = label.trim().match(/([A-Za-z0-9])$/);
+  return m ? m[1].toUpperCase() : (label.trim() || '?');
+}
+
+// One row inside a split-send comparison group — compact, column-aligned so ROAS reads
+// as a vertical stack across variants. No body paragraph by default; click expands the
+// full placementText. `isWinner` bolds and marks the higher-ROAS variant in the group.
+function RepoVariantRow({ row, isWinner, isExpanded, onToggle, keyword }: {
+  row: ContentAnalysisRow;
+  isWinner: boolean;
+  isExpanded: boolean;
+  onToggle: () => void;
+  keyword: string;
+}) {
+  const headline = resolveCardHeadline(row);
+  const showAngleSubtitle = !!row.angle && row.angle !== headline;
+  const text = row.placementText;
+
+  return (
+    <div className="cursor-pointer" onClick={onToggle}>
+      <div className="flex items-center gap-3">
+        <span
+          className="shrink-0 w-6 h-6 flex items-center justify-center text-[11px] font-bold rounded-full bg-violet-500/15 text-violet-300 border border-violet-500/30"
+          title={row.variantLabel || 'Variant'}
+        >
+          {shortVariantLabel(row.variantLabel)}
+        </span>
+        <div className="flex-1 min-w-0">
+          <p className="text-sm font-medium text-zinc-100 leading-snug truncate">
+            <RepoHighlight text={headline} query={keyword} />
+          </p>
+          {showAngleSubtitle && (
+            <p className="text-[11px] text-zinc-500 italic mt-0.5 truncate">
+              <RepoHighlight text={row.angle} query={keyword} />
+            </p>
+          )}
+        </div>
+        <div className="shrink-0 flex items-center gap-1.5">
+          {isWinner && <span className="text-[10px] font-semibold text-emerald-400 uppercase tracking-wide">Winner</span>}
+          {row.roas > 0 ? (
+            <span className={`font-mono tabular-nums ${roasRepoColor(row.roas)} ${isWinner ? 'text-base font-bold' : 'text-sm font-semibold'}`}>
+              {Math.round(row.roas)}%
+            </span>
+          ) : row.roasConfirmed ? (
+            <span className="text-sm font-semibold tabular-nums text-red-400" title="Ran but no funded investors — 0% ROAS.">0%</span>
+          ) : (
+            <span className="text-sm font-semibold tabular-nums text-zinc-600" title="No ROAS data available for this send.">—</span>
+          )}
+        </div>
+      </div>
+      {isExpanded && text && (
+        <div className="mt-2 ml-9">
+          <p className="text-xs text-zinc-400 leading-relaxed"><RepoHighlight text={text} query={keyword} /></p>
+          {row.pdfUrl && (
+            <a
+              href={safeExternalUrl(row.pdfUrl)}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={e => e.stopPropagation()}
+              className="inline-flex items-center gap-1 mt-2"
+              style={{ fontSize: 11, fontWeight: 700, color: 'white', background: '#00897B', borderRadius: 4, padding: '4px 8px', textDecoration: 'none', transition: 'background 150ms' }}
+              onMouseEnter={e => (e.currentTarget.style.background = '#00695C')}
+              onMouseLeave={e => (e.currentTarget.style.background = '#00897B')}
+            >
+              ↗ View PDF
+            </a>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRows }: {
   caStats: { placements: number; publishers: number; issuers: number; yearRange: string } | null;
   onDeepStateChange?: DeepStateCallback;
@@ -834,7 +996,59 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
   // Reset page on filter change
   useEffect(() => { setPage(1); }, [pubFilter, placementFilter, placementSearch, issuerFilter, sendTypeFilter, keyword, repoDateFilter, repoCustomStart, repoCustomEnd, repoSortOrder]);
 
-  const shown = filtered.slice(0, page * REPO_PAGE);
+  // Clusters variants of the same split send together — reuses groupKey/isSplit already
+  // computed server-side from the variant-grain Looker data, no extra work here beyond
+  // bucketing. A group is inserted at the position of its FIRST-encountered variant in
+  // the already-sorted `filtered` list, so siblings always land adjacent regardless of
+  // where their own sort position would otherwise put them.
+  const groupedFiltered = useMemo(() => {
+    const groups = new Map<string, { kind: 'group'; key: string; rows: ContentAnalysisRow[] }>();
+    const display: RepoDisplayItem[] = [];
+    for (const row of filtered) {
+      if (row.isSplit && row.groupKey) {
+        let g = groups.get(row.groupKey);
+        if (!g) {
+          g = { kind: 'group', key: row.groupKey, rows: [] };
+          groups.set(row.groupKey, g);
+          display.push(g);
+        }
+        g.rows.push(row);
+      } else {
+        display.push({ kind: 'single', row });
+      }
+    }
+    // Order variants within each group consistently (Variation A before B before C…)
+    for (const item of display) {
+      if (item.kind === 'group') {
+        item.rows.sort((a, b) => (a.variantLabel || '').localeCompare(b.variantLabel || '', undefined, { numeric: true }));
+      }
+    }
+    // A "group" with only one sheet row (e.g. the sibling variant's PDF was never
+    // captured) has nothing to compare against — render it as a normal single card
+    // instead of comparison chrome around a single item. Comparison treatment only
+    // kicks in with 2+ variants to actually compare.
+    return display.map(item => item.kind === 'group' && item.rows.length === 1
+      ? { kind: 'single' as const, row: item.rows[0] }
+      : item
+    );
+  }, [filtered]);
+
+  // Paginate over display units (singles + groups) rather than raw rows, but size the
+  // page in raw-row terms so "Load more" behaves the same as before — a group is only
+  // ever pulled in whole, never split across the page boundary.
+  const shownDisplay = useMemo(() => {
+    const limit = page * REPO_PAGE;
+    const out: RepoDisplayItem[] = [];
+    let count = 0;
+    for (const item of groupedFiltered) {
+      if (count >= limit) break;
+      out.push(item);
+      count += item.kind === 'group' ? item.rows.length : 1;
+    }
+    return out;
+  }, [groupedFiltered, page]);
+
+  const shownRowCount = shownDisplay.reduce((n, item) => n + (item.kind === 'group' ? item.rows.length : 1), 0);
 
   function toggleExpand(key: string) {
     setExpanded(prev => { const n = new Set(prev); n.has(key) ? n.delete(key) : n.add(key); return n; });
@@ -974,7 +1188,7 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
         </div>
         <div className="flex items-center justify-between gap-2 mb-1">
           <span className="text-xs text-zinc-600">
-            Showing {Math.min(shown.length, filtered.length).toLocaleString()} of {filtered.length.toLocaleString()} placements
+            Showing {Math.min(shownRowCount, filtered.length).toLocaleString()} of {filtered.length.toLocaleString()} placements
           </span>
           {isFiltering && (
             <button onClick={clearFilters} className="text-xs text-zinc-500 hover:text-zinc-300 underline underline-offset-2 transition-colors">Clear filters</button>
@@ -1063,93 +1277,80 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
         ) : (
           <>
             <div className="divide-y divide-zinc-800/60">
-              {shown.map((row, i) => {
-                const key = `${row.pdfUrl}-${i}`;
-                const isExp = expanded.has(key);
-                const text = row.placementText;
-                const truncated = text.length > 200 ? text.slice(0, 200) + '…' : text;
-                const headline = resolveCardHeadline(row);
-                const showAngleSubtitle = !!row.angle && row.angle !== headline;
+              {shownDisplay.map((item, i) => {
+                if (item.kind === 'single') {
+                  const row = item.row;
+                  const key = `single-${i}-${row.pdfUrl}`;
+                  const isExp = expanded.has(key);
+                  return (
+                    <div
+                      key={key}
+                      className="px-5 py-3.5 cursor-pointer hover:bg-zinc-800/30 transition-colors"
+                      onClick={() => toggleExpand(key)}
+                    >
+                      <RepoRowBody row={row} isExpanded={isExp} keyword={keyword} />
+                    </div>
+                  );
+                }
+
+                // Grouped split send — a bounded comparison unit, not a list of cards.
+                // Header identifies the send once; variants are tight, column-aligned
+                // rows underneath so ROAS reads as a single vertical stack.
+                const first = item.rows[0];
+                const confirmedRows = item.rows.filter(r => r.roasConfirmed);
+                const maxRoas = confirmedRows.length > 1 ? Math.max(...confirmedRows.map(r => r.roas)) : null;
+                // No winner on an exact tie — don't attribute a win the data doesn't support.
+                const winnerCount = maxRoas !== null ? confirmedRows.filter(r => r.roas === maxRoas).length : 0;
 
                 return (
-                  <div
-                    key={key}
-                    className="px-5 py-3.5 cursor-pointer hover:bg-zinc-800/30 transition-colors"
-                    onClick={() => toggleExpand(key)}
-                  >
-                    <div className="flex items-start gap-4">
-                      <div className="flex-1 min-w-0">
-                        {/* Meta line */}
-                        <p className="text-[11px] text-zinc-500 mb-0.5">
-                          <span className="text-zinc-300 font-medium">{row.publisher}</span>
-                          {row.issuer && <><span className="mx-1.5 text-zinc-700">·</span><span>{row.issuer}</span></>}
-                          {row.placement && <><span className="mx-1.5 text-zinc-700">·</span><span>{row.placement}</span></>}
-                          {row.isSplit && (
-                            // Same pill treatment Placement Performance uses to mark A/B variants —
-                            // keeps the two surfaces visually consistent.
-                            <span
-                              className="ml-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-violet-500/15 text-violet-300 border border-violet-500/30"
-                              title={row.variantLabel ? `Split-tested — ${row.variantLabel}` : 'Split-tested (A/B) send'}
-                            >
-                              {row.variantLabel || 'A/B'}
-                            </span>
-                          )}
-                          {row.date && <><span className="mx-1.5 text-zinc-700">·</span><span>{row.date}</span></>}
-                        </p>
-                        {/* Headline */}
-                        <p className="text-sm font-medium text-zinc-100 leading-snug">
-                          <RepoHighlight text={headline} query={keyword} />
-                        </p>
-                        {/* Angle summary — secondary context, only shown when distinct from the headline */}
-                        {showAngleSubtitle && (
-                          <p className="text-[11px] text-zinc-500 italic mt-0.5 leading-snug">
-                            <RepoHighlight text={row.angle} query={keyword} />
-                          </p>
-                        )}
-                        {/* Placement text */}
-                        {text && (
-                          <div className="mt-1.5">
-                            <p className="text-xs text-zinc-400 leading-relaxed"><RepoHighlight text={isExp ? text : truncated} query={keyword} /></p>
-                            {isExp && row.pdfUrl && (
-                              <a
-                                href={safeExternalUrl(row.pdfUrl)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                onClick={e => e.stopPropagation()}
-                                className="inline-flex items-center gap-1 mt-2"
-                                style={{ fontSize: 11, fontWeight: 700, color: 'white', background: '#00897B', borderRadius: 4, padding: '4px 8px', textDecoration: 'none', transition: 'background 150ms' }}
-                                onMouseEnter={e => (e.currentTarget.style.background = '#00695C')}
-                                onMouseLeave={e => (e.currentTarget.style.background = '#00897B')}
-                              >
-                                ↗ View PDF
-                              </a>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                      {/* ROAS */}
-                      {row.roas > 0 ? (
-                        <span className={`text-sm font-semibold tabular-nums shrink-0 ${roasRepoColor(row.roas)}`}>
-                          {Math.round(row.roas)}%
+                  <div key={item.key} className="px-5 py-3.5">
+                    <div className="rounded-lg border border-zinc-700/70 bg-zinc-800/40 p-4">
+                      {/* Group header — one slim row identifying the send */}
+                      <div className="flex items-center gap-1.5 flex-wrap mb-3 pb-2.5 border-b border-zinc-700/50">
+                        <span className="text-xs font-semibold text-zinc-300">{first.publisher}</span>
+                        {first.issuer && <><span className="text-zinc-700">·</span><span className="text-xs text-zinc-500">{first.issuer}</span></>}
+                        <span className="text-zinc-700">·</span>
+                        <span className="text-xs text-zinc-400">{first.groupPlacement || first.placement}</span>
+                        <span className="text-zinc-700">·</span>
+                        <span className="text-xs text-zinc-500">{first.date}</span>
+                        <span
+                          className="ml-auto text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-violet-500/15 text-violet-300 border border-violet-500/30"
+                          title="Split-tested (A/B) send"
+                        >
+                          {item.rows.length} variant{item.rows.length === 1 ? '' : 's'}
                         </span>
-                      ) : row.roasConfirmed ? (
-                        <span className="text-sm font-semibold tabular-nums shrink-0 text-red-400" title="Ran but no funded investors — 0% ROAS.">0%</span>
-                      ) : (
-                        <span className="text-sm font-semibold tabular-nums shrink-0 text-zinc-600" title="No ROAS data available for this send.">—</span>
-                      )}
+                      </div>
+                      {/* Variant comparison rows — column-aligned, not full cards */}
+                      <div className="space-y-2.5">
+                        {item.rows.map((row, vi) => {
+                          const key = `group-${i}-${vi}-${row.pdfUrl}`;
+                          const isExp = expanded.has(key);
+                          const isWinner = winnerCount === 1 && row.roasConfirmed && row.roas === maxRoas;
+                          return (
+                            <RepoVariantRow
+                              key={key}
+                              row={row}
+                              isWinner={isWinner}
+                              isExpanded={isExp}
+                              onToggle={() => toggleExpand(key)}
+                              keyword={keyword}
+                            />
+                          );
+                        })}
+                      </div>
                     </div>
                   </div>
                 );
               })}
             </div>
 
-            {shown.length < filtered.length && (
+            {shownRowCount < filtered.length && (
               <div className="px-5 py-3 border-t border-zinc-800">
                 <button
                   onClick={e => { e.stopPropagation(); setPage(p => p + 1); }}
                   className="text-xs text-zinc-500 hover:text-zinc-300 transition-colors"
                 >
-                  Load more — {filtered.length - shown.length} remaining
+                  Load more — {filtered.length - shownRowCount} remaining
                 </button>
               </div>
             )}

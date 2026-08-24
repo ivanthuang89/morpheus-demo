@@ -61,9 +61,17 @@ function getAuth(scopes) {
     return new google.auth.JWT({ email: sa.client_email, key: sa.private_key, scopes });
   }
   const email = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;
-  const key = process.env.GOOGLE_SERVICE_ACCOUNT_KEY?.replace(/\\n/g, '\n');
+  // Base64-encoded PEM avoids GitHub Actions secret paste mangling \n into literal
+  // \\n sequences the decoder can't parse. Falls back to the raw KEY var unchanged
+  // so local .env.local runs (which don't hit that paste issue) keep working as-is.
+  // The B64 secret was made from the .env.local value, which itself stores literal
+  // \n escapes (not real newlines) — so the decoded string still has them and needs
+  // the same unescape pass before it's a valid PEM.
+  const key = process.env.GOOGLE_SERVICE_ACCOUNT_KEY_B64
+    ? Buffer.from(process.env.GOOGLE_SERVICE_ACCOUNT_KEY_B64, 'base64').toString('utf8').replace(/\\n/g, '\n')
+    : process.env.GOOGLE_SERVICE_ACCOUNT_KEY?.replace(/\\n/g, '\n');
   if (!email || !key) {
-    console.error('✗ Missing GOOGLE_SERVICE_ACCOUNT_JSON (or EMAIL+KEY pair) in .env.local');
+    console.error('✗ Missing GOOGLE_SERVICE_ACCOUNT_JSON (or EMAIL+KEY/KEY_B64 pair) in .env.local');
     process.exit(1);
   }
   return new google.auth.JWT({ email, key, scopes });

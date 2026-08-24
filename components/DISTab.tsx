@@ -672,6 +672,7 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
   const [repoCustomStart, setRepoCustomStart] = useState('');
   const [repoCustomEnd, setRepoCustomEnd] = useState('');
   const [repoSortOrder, setRepoSortOrder] = useState<'newest' | 'oldest' | 'roas_desc' | 'roas_asc'>('newest');
+  const [sendTypeFilter, setSendTypeFilter] = useState<'all' | 'split' | 'standard'>('all');
   const [exportingDoc, setExportingDoc] = useState(false);
   const [exportError, setExportError] = useState('');
   const [exportFilename, setExportFilename] = useState('');
@@ -759,7 +760,7 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
     hasRestoredRef.current = true;
   }, [issuers, placementFilter, issuerFilter]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const isFiltering = pubFilter || issuerFilter || placementFilter || placementSearch.trim() || keyword.trim();
+  const isFiltering = pubFilter || issuerFilter || placementFilter || placementSearch.trim() || keyword.trim() || sendTypeFilter !== 'all';
 
   // Plain-language summary of active filters for the export confirmation modal —
   // only the ones actually set, plus time range which always shows (falls back to "All Time").
@@ -770,6 +771,7 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
     if (placementFilter) lines.push({ label: 'Placement', value: placementFilter });
     if (placementSearch.trim()) lines.push({ label: 'Placement includes', value: `"${placementSearch.trim()}"` });
     if (keyword.trim()) lines.push({ label: 'Keyword', value: `"${keyword.trim()}"` });
+    if (sendTypeFilter !== 'all') lines.push({ label: 'Send type', value: sendTypeFilter === 'split' ? 'Split / A/B tests only' : 'Standard sends only' });
     const timeRange = repoDateFilter === 'all'
       ? 'All Time'
       : repoDateFilter === 'custom'
@@ -777,7 +779,7 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
       : repoDateFilter;
     lines.push({ label: 'Time range', value: timeRange });
     return lines;
-  }, [pubFilter, issuerFilter, placementFilter, placementSearch, keyword, repoDateFilter, repoCustomStart, repoCustomEnd]);
+  }, [pubFilter, issuerFilter, placementFilter, placementSearch, keyword, sendTypeFilter, repoDateFilter, repoCustomStart, repoCustomEnd]);
 
   const dateFilteredRows = useMemo(() => {
     if (repoDateFilter === 'all') return allRows;
@@ -806,6 +808,8 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
     if (placementFilter) out = out.filter(r => normalizePlacement(r.placement) === placementFilter);
     if (placementSearch.trim()) { const psq = placementSearch.trim().toLowerCase(); out = out.filter(r => (r.placement ?? '').toLowerCase().includes(psq)); }
     if (issuerFilter) out = out.filter(r => r.issuer === issuerFilter);
+    if (sendTypeFilter === 'split') out = out.filter(r => r.isSplit);
+    else if (sendTypeFilter === 'standard') out = out.filter(r => !r.isSplit);
     if (q) out = out.filter(r =>
       r.placementText.toLowerCase().includes(q) ||
       r.angle.toLowerCase().includes(q) ||
@@ -825,10 +829,10 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
       const bTime = parseDisDate(b.date)?.getTime() ?? 0;
       return repoSortOrder === 'newest' ? bTime - aTime : aTime - bTime;
     });
-  }, [dateFilteredRows, pubFilter, placementFilter, placementSearch, issuerFilter, keyword, repoSortOrder]);
+  }, [dateFilteredRows, pubFilter, placementFilter, placementSearch, issuerFilter, sendTypeFilter, keyword, repoSortOrder]);
 
   // Reset page on filter change
-  useEffect(() => { setPage(1); }, [pubFilter, placementFilter, placementSearch, issuerFilter, keyword, repoDateFilter, repoCustomStart, repoCustomEnd, repoSortOrder]);
+  useEffect(() => { setPage(1); }, [pubFilter, placementFilter, placementSearch, issuerFilter, sendTypeFilter, keyword, repoDateFilter, repoCustomStart, repoCustomEnd, repoSortOrder]);
 
   const shown = filtered.slice(0, page * REPO_PAGE);
 
@@ -836,7 +840,7 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
     setExpanded(prev => { const n = new Set(prev); n.has(key) ? n.delete(key) : n.add(key); return n; });
   }
 
-  function clearFilters() { setPubFilter(''); setPlacementFilter(''); setPlacementSearch(''); setIssuerFilter(''); setKeyword(''); }
+  function clearFilters() { setPubFilter(''); setPlacementFilter(''); setPlacementSearch(''); setIssuerFilter(''); setKeyword(''); setSendTypeFilter('all'); }
 
   async function exportReviewDoc() {
     setExportingDoc(true);
@@ -1021,6 +1025,16 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
             placeholder="Search issuers…"
             className="min-w-[180px] flex-1"
           />
+          <select
+            value={sendTypeFilter}
+            onChange={e => setSendTypeFilter(e.target.value as typeof sendTypeFilter)}
+            className="min-w-[180px] flex-1 bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-2 text-sm text-zinc-200 focus:outline-none focus:border-cyan-500 cursor-pointer"
+            style={{ colorScheme: 'dark' }}
+          >
+            <option value="all">All sends</option>
+            <option value="split">Split / A/B tests only</option>
+            <option value="standard">Standard sends only</option>
+          </select>
           <div className="relative flex-1 min-w-[200px]">
             <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-500 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
@@ -1070,6 +1084,16 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
                           <span className="text-zinc-300 font-medium">{row.publisher}</span>
                           {row.issuer && <><span className="mx-1.5 text-zinc-700">·</span><span>{row.issuer}</span></>}
                           {row.placement && <><span className="mx-1.5 text-zinc-700">·</span><span>{row.placement}</span></>}
+                          {row.isSplit && (
+                            // Same pill treatment Placement Performance uses to mark A/B variants —
+                            // keeps the two surfaces visually consistent.
+                            <span
+                              className="ml-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-violet-500/15 text-violet-300 border border-violet-500/30"
+                              title={row.variantLabel ? `Split-tested — ${row.variantLabel}` : 'Split-tested (A/B) send'}
+                            >
+                              {row.variantLabel || 'A/B'}
+                            </span>
+                          )}
                           {row.date && <><span className="mx-1.5 text-zinc-700">·</span><span>{row.date}</span></>}
                         </p>
                         {/* Headline */}

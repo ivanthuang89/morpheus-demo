@@ -69,6 +69,8 @@ async function fetchContentAnalysisRows(): Promise<ContentAnalysisRow[]> {
       pdfUrl: r[10]?.toString().trim() ?? '',
       placementText: r[11]?.toString().trim() ?? '',
       headline: r[12]?.toString().trim() ?? '',
+      isSplit: false,
+      variantLabel: '',
     }));
 }
 

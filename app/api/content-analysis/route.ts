@@ -24,6 +24,12 @@ export interface ContentAnalysisRow {
   pdfUrl: string;
   placementText: string;
   headline: string; // col M — real verbatim headline; empty for rows written before this field existed
+  // Split-test (A/B) metadata — derived from the same variant-grain Looker data already
+  // fetched for ROAS matching below, no extra query. isSplit is true whenever this card's
+  // placement has >1 distinct variant_record_id in Looker, even if this specific row's
+  // headline didn't confidently resolve to one of them. variantLabel is only set when it did.
+  isSplit: boolean;
+  variantLabel: string;
 }
 
 // Word-overlap similarity for matching a Content Analysis headline (col M) to a Looker
@@ -119,6 +125,8 @@ export async function getContentAnalysisRows(): Promise<ContentAnalysisRow[]> {
         pdfUrl: r[10]?.toString().trim() ?? '',
         placementText: r[11]?.toString().trim() ?? '',
         headline: r[12]?.toString().trim() ?? '',
+        isSplit: false,
+        variantLabel: '',
       }));
   } catch (sheetsError) {
     console.error('[content-analysis] sheets fetch error:', sheetsError);
@@ -204,6 +212,13 @@ export async function getContentAnalysisRows(): Promise<ContentAnalysisRow[]> {
         }
       }
 
+      // Split-test flag — true whenever this placement has more than one distinct
+      // variant in Looker, independent of whether THIS row's headline confidently
+      // resolved to one of them. Reuses variantCandidates already gathered above —
+      // no extra Looker query.
+      const distinctVariantIds = new Set(variantCandidates.map(v => v.variantRecordId));
+      row.isSplit = distinctVariantIds.size > 1;
+
       // Variant-level match first — each card gets its OWN apportioned ROAS, not the
       // blended placement total. Only applies when the row's headline uniquely
       // resolves to one variant; anything ambiguous (or non-split, where there's no
@@ -213,6 +228,7 @@ export async function getContentAnalysisRows(): Promise<ContentAnalysisRow[]> {
       if (variant) {
         row.roas = variant.fundedRoas;
         row.roasConfirmed = true;
+        row.variantLabel = variant.variantLabel;
         matched++;
         variantMatched++;
         continue;

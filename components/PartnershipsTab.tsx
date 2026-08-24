@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { PartnershipRow } from '@/lib/sheets';
+import { PartnershipRow, PartnershipVariant } from '@/lib/sheets';
 import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
 import { safeExternalUrl } from '@/lib/safe-url';
 import { Line } from 'react-chartjs-2';
@@ -172,6 +172,51 @@ function ArticlePreview({ caRow, headline }: { caRow: ContentAnalysisRow; headli
       ) : (
         <span className="text-sm font-semibold tabular-nums shrink-0 text-zinc-600" title="No ROAS data available for this send.">—</span>
       )}
+    </div>
+  );
+}
+
+// Per-variant breakdown for a split-tested (A/B) send. Metrics are apportioned by the
+// explore — these rows sum to the parent placement's totals shown on the collapsed row.
+function VariantBreakdown({ variants }: { variants: PartnershipVariant[] }) {
+  const roasClr = (roas: number) => roas >= 150 ? '#22C55E' : roas >= 100 ? '#F59E0B' : '#EF4444';
+  return (
+    <div>
+      <p className="text-[11px] font-medium text-violet-300 uppercase tracking-wide mb-2">
+        Split test — {variants.length} variants
+      </p>
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="text-zinc-500 border-b border-zinc-800">
+              <th className="text-left py-1.5 pr-3 font-medium">Variant</th>
+              <th className="text-left py-1.5 pr-3 font-medium">Headline</th>
+              <th className="text-right py-1.5 pr-3 font-medium">Spend</th>
+              <th className="text-right py-1.5 pr-3 font-medium">Traffic</th>
+              <th className="text-right py-1.5 pr-3 font-medium">Starts</th>
+              <th className="text-right py-1.5 pr-3 font-medium">TOFU $</th>
+              <th className="text-right py-1.5 pr-3 font-medium">Funded</th>
+              <th className="text-right py-1.5 pr-3 font-medium">Funded $</th>
+              <th className="text-right py-1.5 font-medium">ROAS</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-800/60">
+            {variants.map(v => (
+              <tr key={v.variantRecordId}>
+                <td className="py-1.5 pr-3 text-zinc-300 font-medium whitespace-nowrap">{v.variantLabel || v.variantRecordId}</td>
+                <td className="py-1.5 pr-3 text-zinc-400 max-w-[280px] truncate" title={v.headline}>{v.headline || '—'}</td>
+                <td className="py-1.5 pr-3 text-right font-mono text-zinc-300">{fmtC(v.spend)}</td>
+                <td className="py-1.5 pr-3 text-right font-mono text-zinc-400">{v.traffic > 0 ? fmtN(v.traffic) : '—'}</td>
+                <td className="py-1.5 pr-3 text-right font-mono text-zinc-400">{v.starts > 0 ? fmtN(v.starts) : '—'}</td>
+                <td className="py-1.5 pr-3 text-right font-mono text-zinc-400">{v.tofuAmount > 0 ? fmtC(v.tofuAmount) : '—'}</td>
+                <td className="py-1.5 pr-3 text-right font-mono text-zinc-400">{v.funded > 0 ? fmtN(v.funded) : '—'}</td>
+                <td className="py-1.5 pr-3 text-right font-mono text-zinc-300">{fmtC(v.fundedDollars)}</td>
+                <td className="py-1.5 text-right font-mono font-semibold" style={{ color: roasClr(v.roas) }}>{fmtP(v.roas)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -440,6 +485,7 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
   const totalTraffic    = filtered.reduce((s, r) => s + (r.traffic ?? 0), 0);
   const totalStarts     = filtered.reduce((s, r) => s + (r.starts ?? 0), 0);
   const totalTofuAmount = filtered.reduce((s, r) => s + (r.tofuAmount ?? 0), 0);
+  const totalFundedCount = filtered.reduce((s, r) => s + (r.funded ?? 0), 0);
   const overallRoas     = totalSpend > 0 ? (totalFunded / totalSpend) * 100 : 0;
 
   // Publisher aggregates — used for grouped Send Log view and Top Publishers sidebar
@@ -666,6 +712,11 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
                 <div className={card}><p style={lbl}>ROAS</p><p style={{ fontSize: valFS(v), fontWeight: 700, color: roasColor, lineHeight: 1.1 }}>{v}</p></div>
               ); })()}
             </div>
+            <div className="grid grid-cols-3 gap-2">
+              {(() => { const v = fmtN(totalFundedCount); return (
+                <div className={`${card} col-span-3`}><p style={lbl}>Total # of Funded Investments</p><p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1 }}>{v}</p></div>
+              ); })()}
+            </div>
           </div>
         );
       })()}
@@ -862,7 +913,17 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
                               <div className="truncate"><Highlight text={row.publisher} query={logSearch} /></div>
                             </td>
                             <td className="px-3 py-3 text-zinc-400 overflow-hidden">
-                              <div className="truncate"><Highlight text={row.placement} query={logSearch} /></div>
+                              <div className="truncate flex items-center gap-1.5">
+                                <Highlight text={row.placement} query={logSearch} />
+                                {row.variants && row.variants.length > 1 && (
+                                  <span
+                                    className="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-violet-500/15 text-violet-300 border border-violet-500/30"
+                                    title={`Split-tested — ${row.variants.length} variants`}
+                                  >
+                                    {row.variants.length === 2 ? 'A/B' : `${row.variants.length}V`}
+                                  </span>
+                                )}
+                              </div>
                             </td>
                             <td className="px-3 py-3 text-center font-mono text-zinc-200">{fmtC(row.spend)}</td>
                             <td className="px-3 py-3 text-center font-mono text-zinc-300">{(row.traffic ?? 0) > 0 ? fmtN(row.traffic!) : '—'}</td>
@@ -881,7 +942,10 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
                           {isOpen && (
                             <tr className="border-b border-zinc-800">
                               <td colSpan={12} className="p-0">
-                                <div className="px-5 py-4" style={{ backgroundColor: '#0f1a24' }}>
+                                <div className="px-5 py-4 space-y-4" style={{ backgroundColor: '#0f1a24' }}>
+                                  {row.variants && row.variants.length > 1 && (
+                                    <VariantBreakdown variants={row.variants} />
+                                  )}
                                   {caRow ? (
                                     <ArticlePreview caRow={caRow} headline={row.headline} />
                                   ) : (

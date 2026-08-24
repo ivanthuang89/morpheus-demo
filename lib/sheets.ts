@@ -265,6 +265,22 @@ function parseRows(rawRows: string[][]): SheetRow[] {
   return results;
 }
 
+// One row per variant_record_id for a split-tested (A/B) send. Metrics are apportioned
+// from int_partnership_metrics — variant rows sum to the parent PartnershipRow's totals.
+export interface PartnershipVariant {
+  variantRecordId: string;
+  variantLabel: string;
+  headline: string;
+  spend: number;
+  traffic: number;
+  starts: number;
+  tofuAmount: number;
+  tofuCount: number;
+  funded: number;
+  fundedDollars: number;
+  roas: number;
+}
+
 export interface PartnershipRow {
   date: string;
   dateEnd?: string;
@@ -280,8 +296,12 @@ export interface PartnershipRow {
   starts?: number;
   tofuAmount?: number;
   tofuCount?: number;
+  funded?: number; // count of funded investments (int_partnership_metrics.total_funded_count)
   // Set when funded_count > 0 but ROAS cannot be reliably computed — never show as 0%
   roasDataIncomplete?: boolean;
+  // Present only when this send was split-tested (>1 distinct variant_record_id).
+  // Additive metadata only — never used to compute this row's own totals above.
+  variants?: PartnershipVariant[];
 }
 
 const partnershipsCaches = new Map<string, { data: PartnershipRow[]; ts: number }>();

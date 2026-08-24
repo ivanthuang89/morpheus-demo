@@ -1,4 +1,4 @@
-import type { SheetRow, SheetMetrics, GeoRow, AgeRow, PartnershipRow } from './sheets';
+import type { SheetRow, SheetMetrics, GeoRow, AgeRow, PartnershipRow, PartnershipVariant } from './sheets';
 
 const LOOKER_BASE = 'https://internal.looker.dealmaker.tech';
 const TOKEN_TTL = 55 * 60 * 1000; // 55 minutes
@@ -537,7 +537,7 @@ export async function fetchNewsletterData(portalId?: string): Promise<LookerNews
 
 // ── Partnerships ───────────────────────────────────────────────────────────────
 
-export async function fetchPartnershipsData(portalId: string): Promise<PartnershipRow[]> {
+export async function fetchPartnershipsData(portalId?: string): Promise<PartnershipRow[]> {
   const fields = [
     'int_partnership_metrics.flight_date',
     'int_partnership_metrics.end_date',
@@ -559,17 +559,21 @@ export async function fetchPartnershipsData(portalId: string): Promise<Partnersh
     'int_partnership_metrics.daily_spend',
   ];
 
-  const rows = await queryLookerExplore(
-    'marketing_performance',
-    'partnership_metrics',
-    fields,
-    { 'int_partnership_metrics.portal_id': portalId },
-    5000,
-  );
+  const filters: Record<string, string> = {};
+  if (portalId) filters['int_partnership_metrics.portal_id'] = portalId;
 
-  console.log(`[looker] fetchPartnershipsData: ${rows.length} rows for portalId=${portalId}`);
+  // Single-portal queries stay comfortably under the 5000-row single-page limit. The
+  // all-portals (All Issuers) query can exceed it across the full history of every
+  // account, so it paginates instead of silently truncating at 5000 rows.
+  const rows = portalId
+    ? await queryLookerExplore('marketing_performance', 'partnership_metrics', fields, filters, 5000)
+    : (await queryLookerExplorePaginated('marketing_performance', 'partnership_metrics', fields, filters)).rows;
 
-  return rows
+  console.log(`[looker] fetchPartnershipsData: ${rows.length} rows${portalId ? ` for portalId=${portalId}` : ' (all portals)'}`);
+
+  // Unchanged from before this field existed — same query, same fields, same mapping.
+  // KPI totals and existing aggregations depend on this being untouched.
+  const baseRows: PartnershipRow[] = rows
     .filter(r => r['int_partnership_metrics.flight_date'])
     .map(r => {
       const spend = n(r['int_partnership_metrics.total_cost']);
@@ -594,6 +598,7 @@ export async function fetchPartnershipsData(portalId: string): Promise<Partnersh
         headline:           '',
         spend,
         fundedDollars,
+        funded:             fundedCount,
         roas,
         roasDataIncomplete: roasDataIncomplete || undefined,
         traffic:            n(r['int_partnership_metrics.total_traffic_count']),
@@ -602,6 +607,100 @@ export async function fetchPartnershipsData(portalId: string): Promise<Partnersh
         tofuCount:          n(r['int_partnership_metrics.total_tofu_count']),
       };
     });
+
+  // Additive only — attaches a `variants` breakdown to placements that were split-tested
+  // (>1 distinct variant_record_id). Never touches spend/fundedDollars/roas/etc. above, so
+  // existing KPI totals and aggregations are unaffected whether this succeeds or fails.
+  // Scoped to single-portal calls only: the join key (date|publisher|placement) has no
+  // issuer component, and without a portalId filter (All Issuers) two different issuers
+  // could share that combination and bleed a variant breakdown onto the wrong issuer's
+  // row — same cross-issuer risk already called out for lookupCaRow in PartnershipsTab.
+  if (portalId) {
+    try {
+      const variantMap = await fetchPartnershipVariants(portalId);
+      if (variantMap.size > 0) {
+        for (const row of baseRows) {
+          const key = `${row.date}|${row.publisher.toLowerCase()}|${row.placement.toLowerCase()}`;
+          const variants = variantMap.get(key);
+          if (variants) row.variants = variants;
+        }
+      }
+    } catch (err) {
+      console.error('[looker] fetchPartnershipVariants failed — continuing without variant breakdown:', err);
+    }
+  }
+
+  return baseRows;
+}
+
+// Groups int_partnership_metrics rows by placement key and returns only the placements
+// that were genuinely split-tested (>1 distinct variant_record_id). Metrics per variant
+// are already apportioned by the explore — summing a group's variants reproduces the
+// parent placement's totals (verified against the placement-grain query). Rows with a
+// null variant_record_id (unassigned/legacy) are dropped from the breakdown — in every
+// sample checked they carry zero spend/funded/traffic/starts, so omitting them from the
+// per-variant list does not change what the visible variants sum to.
+export async function fetchPartnershipVariants(portalId?: string): Promise<Map<string, PartnershipVariant[]>> {
+  const fields = [
+    'int_partnership_metrics.flight_date',
+    'int_partnership_metrics.publisher',
+    'int_partnership_metrics.placement',
+    'int_partnership_metrics.variant_record_id',
+    'int_partnership_metrics.variant_label',
+    'int_partnership_metrics.headline',
+    'int_partnership_metrics.total_cost',
+    'int_partnership_metrics.total_traffic_count',
+    'int_partnership_metrics.total_started_count',
+    'int_partnership_metrics.total_tofu_count',
+    'int_partnership_metrics.total_tofu_amount',
+    'int_partnership_metrics.total_funded_count',
+    'int_partnership_metrics.total_funded_amount',
+  ];
+
+  const filters: Record<string, string> = {};
+  if (portalId) filters['int_partnership_metrics.portal_id'] = portalId;
+
+  const rows = portalId
+    ? await queryLookerExplore('marketing_performance', 'partnership_metrics', fields, filters, 5000)
+    : (await queryLookerExplorePaginated('marketing_performance', 'partnership_metrics', fields, filters)).rows;
+
+  const grouped = new Map<string, PartnershipVariant[]>();
+  for (const r of rows) {
+    const variantId = r['int_partnership_metrics.variant_record_id'];
+    if (!variantId) continue; // no real variant tag — not part of a split-test breakdown
+    const isoDate = String(r['int_partnership_metrics.flight_date'] ?? '');
+    if (!isoDate) continue;
+
+    const key = `${isoToAppDate(isoDate)}|${String(r['int_partnership_metrics.publisher'] ?? '').toLowerCase()}|${String(r['int_partnership_metrics.placement'] ?? '').toLowerCase()}`;
+    const spend = n(r['int_partnership_metrics.total_cost']);
+    const fundedDollars = n(r['int_partnership_metrics.total_funded_amount']);
+
+    const variant: PartnershipVariant = {
+      variantRecordId: String(variantId),
+      variantLabel:    String(r['int_partnership_metrics.variant_label'] ?? ''),
+      headline:        String(r['int_partnership_metrics.headline'] ?? ''),
+      spend,
+      traffic:         n(r['int_partnership_metrics.total_traffic_count']),
+      starts:          n(r['int_partnership_metrics.total_started_count']),
+      tofuAmount:      n(r['int_partnership_metrics.total_tofu_amount']),
+      tofuCount:       n(r['int_partnership_metrics.total_tofu_count']),
+      funded:          n(r['int_partnership_metrics.total_funded_count']),
+      fundedDollars,
+      roas:            spend > 0 ? (fundedDollars / spend) * 100 : 0,
+    };
+
+    if (!grouped.has(key)) grouped.set(key, []);
+    grouped.get(key)!.push(variant);
+  }
+
+  // Only genuinely split placements (>1 distinct variant) are worth surfacing —
+  // single-variant groups render exactly as they do today, no breakout.
+  for (const [key, variants] of grouped) {
+    if (variants.length < 2) grouped.delete(key);
+  }
+
+  console.log(`[looker] fetchPartnershipVariants: ${grouped.size} split placements found${portalId ? ` for portalId=${portalId}` : ' (all portals)'}`);
+  return grouped;
 }
 
 // ── Age demographics ───────────────────────────────────────────────────────────

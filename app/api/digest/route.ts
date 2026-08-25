@@ -71,8 +71,13 @@ async function fetchContentAnalysisRows(): Promise<ContentAnalysisRow[]> {
       headline: r[12]?.toString().trim() ?? '',
       isSplit: false,
       variantLabel: '',
+      variantCount: 0,
       groupKey: '',
       groupPlacement: '',
+      spend: 0,
+      fundedDollars: 0,
+      tofuDollars: 0,
+      funded: 0,
     }));
 }
 

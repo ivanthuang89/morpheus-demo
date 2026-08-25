@@ -119,7 +119,10 @@ function SkeletonCard() {
 // TODO: restore Content Intelligence when headline data is available. The AI agent handles content analysis instead.
 // const insightsCache: Record<string, string> = {};
 
-const DEFAULT_COL_WIDTHS: Record<string, number> = { date: 96, publisher: 144, placement: 144, spend: 88, traffic: 80, starts: 72, cpStart: 104, tofu: 88, cpTofu: 104, funded: 88, roas: 80 };
+// Widths sized for label + inline sort arrow at text-label size without wrapping — several of
+// these (traffic/starts/cpStart/tofu/cpTofu/funded) were previously sized for the label alone,
+// which pushed the arrow onto its own line once ↕/↑/↓ needed room too.
+const DEFAULT_COL_WIDTHS: Record<string, number> = { date: 96, publisher: 144, placement: 144, spend: 96, traffic: 96, starts: 88, cpStart: 128, tofu: 104, cpTofu: 128, funded: 104, roas: 88 };
 
 function ptIsWeekly(dateRange: string, customStart: string, customEnd: string): boolean {
   if (dateRange === 'ytd') return true;
@@ -806,46 +809,46 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
                 <table className="w-full text-body" style={{ minWidth: '1100px', tableLayout: 'fixed' }}>
                   <thead>
                     <tr className="bg-surface-raised border-b border-border text-text-secondary font-medium">
-                      <th onClick={() => handleLogSort('date')} style={{ width: colWidths.date, position: 'relative' }} className="text-left px-4 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none">
-                        Date {logSortArrow('date')}
+                      <th onClick={() => handleLogSort('date')} style={{ width: colWidths.date, position: 'relative' }} className="text-left px-4 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none whitespace-nowrap">
+                        <span className="inline-flex items-center whitespace-nowrap">Date {logSortArrow('date')}</span>
                         <div onMouseDown={e => startResize('date', e)} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
                       </th>
-                      <th style={{ width: colWidths.publisher, position: 'relative' }} className="text-left px-3 py-2.5 text-label uppercase select-none">Publisher
+                      <th style={{ width: colWidths.publisher, position: 'relative' }} className="text-left px-3 py-2.5 text-label uppercase select-none whitespace-nowrap">Publisher
                         <div onMouseDown={e => startResize('publisher', e)} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
                       </th>
-                      <th style={{ width: colWidths.placement, position: 'relative' }} className="text-left px-3 py-2.5 text-label uppercase select-none">Placement
+                      <th style={{ width: colWidths.placement, position: 'relative' }} className="text-left px-3 py-2.5 text-label uppercase select-none whitespace-nowrap" title="Placement name — hover any truncated row value below for the full text">Placement
                         <div onMouseDown={e => startResize('placement', e)} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
                       </th>
-                      <th onClick={() => handleLogSort('spend')} style={{ width: colWidths.spend, position: 'relative' }} className="text-center px-3 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none">
-                        Spend {logSortArrow('spend')}
+                      <th onClick={() => handleLogSort('spend')} style={{ width: colWidths.spend, position: 'relative' }} className="text-center px-3 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none whitespace-nowrap">
+                        <span className="inline-flex items-center whitespace-nowrap">Spend {logSortArrow('spend')}</span>
                         <div onMouseDown={e => { e.stopPropagation(); startResize('spend', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
                       </th>
-                      <th onClick={() => handleLogSort('traffic')} style={{ width: colWidths.traffic, position: 'relative' }} className="text-center px-3 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none">
-                        Traffic {logSortArrow('traffic')}
+                      <th onClick={() => handleLogSort('traffic')} style={{ width: colWidths.traffic, position: 'relative' }} className="text-center px-3 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none whitespace-nowrap">
+                        <span className="inline-flex items-center whitespace-nowrap">Traffic {logSortArrow('traffic')}</span>
                         <div onMouseDown={e => { e.stopPropagation(); startResize('traffic', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
                       </th>
-                      <th onClick={() => handleLogSort('starts')} style={{ width: colWidths.starts, position: 'relative' }} className="text-center px-3 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none">
-                        Starts {logSortArrow('starts')}
+                      <th onClick={() => handleLogSort('starts')} style={{ width: colWidths.starts, position: 'relative' }} className="text-center px-3 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none whitespace-nowrap">
+                        <span className="inline-flex items-center whitespace-nowrap">Starts {logSortArrow('starts')}</span>
                         <div onMouseDown={e => { e.stopPropagation(); startResize('starts', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
                       </th>
-                      <th onClick={() => handleLogSort('cpStart')} style={{ width: colWidths.cpStart, position: 'relative' }} className="text-center px-3 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none">
-                        Cost/Start {logSortArrow('cpStart')}
+                      <th onClick={() => handleLogSort('cpStart')} style={{ width: colWidths.cpStart, position: 'relative' }} className="text-center px-3 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none whitespace-nowrap">
+                        <span className="inline-flex items-center whitespace-nowrap">Cost/Start {logSortArrow('cpStart')}</span>
                         <div onMouseDown={e => { e.stopPropagation(); startResize('cpStart', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
                       </th>
-                      <th onClick={() => handleLogSort('tofu')} style={{ width: colWidths.tofu, position: 'relative' }} className="text-center px-3 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none">
-                        TOFU $ {logSortArrow('tofu')}
+                      <th onClick={() => handleLogSort('tofu')} style={{ width: colWidths.tofu, position: 'relative' }} className="text-center px-3 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none whitespace-nowrap">
+                        <span className="inline-flex items-center whitespace-nowrap">TOFU $ {logSortArrow('tofu')}</span>
                         <div onMouseDown={e => { e.stopPropagation(); startResize('tofu', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
                       </th>
-                      <th onClick={() => handleLogSort('cpTofu')} style={{ width: colWidths.cpTofu, position: 'relative' }} className="text-center px-3 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none">
-                        Cost/TOFU {logSortArrow('cpTofu')}
+                      <th onClick={() => handleLogSort('cpTofu')} style={{ width: colWidths.cpTofu, position: 'relative' }} className="text-center px-3 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none whitespace-nowrap">
+                        <span className="inline-flex items-center whitespace-nowrap">Cost/TOFU {logSortArrow('cpTofu')}</span>
                         <div onMouseDown={e => { e.stopPropagation(); startResize('cpTofu', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
                       </th>
-                      <th onClick={() => handleLogSort('funded')} style={{ width: colWidths.funded, position: 'relative' }} className="text-center px-3 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none">
-                        Funded $ {logSortArrow('funded')}
+                      <th onClick={() => handleLogSort('funded')} style={{ width: colWidths.funded, position: 'relative' }} className="text-center px-3 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none whitespace-nowrap">
+                        <span className="inline-flex items-center whitespace-nowrap">Funded $ {logSortArrow('funded')}</span>
                         <div onMouseDown={e => { e.stopPropagation(); startResize('funded', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
                       </th>
-                      <th onClick={() => handleLogSort('roas')} style={{ width: colWidths.roas, position: 'relative' }} className="text-center px-3 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none">
-                        ROAS {logSortArrow('roas')}
+                      <th onClick={() => handleLogSort('roas')} style={{ width: colWidths.roas, position: 'relative' }} className="text-center px-3 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none whitespace-nowrap">
+                        <span className="inline-flex items-center whitespace-nowrap">ROAS {logSortArrow('roas')}</span>
                         <div onMouseDown={e => { e.stopPropagation(); startResize('roas', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
                       </th>
                       <th style={{ width: 32 }} className="px-2 py-2.5" />
@@ -871,7 +874,7 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
                               <div className="truncate"><Highlight text={row.publisher} query={logSearch} /></div>
                             </td>
                             <td className="px-3 py-3 text-text-secondary overflow-hidden">
-                              <div className="truncate flex items-center gap-1.5">
+                              <div className="truncate flex items-center gap-1.5" title={row.placement}>
                                 <Highlight text={row.placement} query={logSearch} />
                                 {row.variants && row.variants.length > 1 && (
                                   <span

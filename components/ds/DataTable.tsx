@@ -68,16 +68,21 @@ export default function DataTable<T>({
                     key={col.key}
                     style={col.width ? { width: col.width } : undefined}
                     onClick={col.sortable && onSortChange ? () => onSortChange(col.key) : undefined}
-                    className={`px-3 py-2.5 text-label text-text-secondary uppercase ${alignClassFor(col)} ${
+                    className={`px-3 py-2.5 text-label text-text-secondary uppercase whitespace-nowrap ${alignClassFor(col)} ${
                       col.sortable ? 'cursor-pointer select-none hover:text-text' : ''
                     }`}
                   >
-                    {col.header}
-                    {col.sortable && (
-                      <span className="ml-1 text-text-tertiary">
-                        {isSorted ? (sort!.direction === 'asc' ? '↑' : '↓') : '↕'}
-                      </span>
-                    )}
+                    {/* inline-flex + whitespace-nowrap keeps the label and its sort arrow on
+                        one line always — a bare text+span pair can wrap the arrow onto its
+                        own line on narrow/tight-width columns. */}
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                      <span>{col.header}</span>
+                      {col.sortable && (
+                        <span className="text-text-tertiary shrink-0">
+                          {isSorted ? (sort!.direction === 'asc' ? '↑' : '↓') : '↕'}
+                        </span>
+                      )}
+                    </span>
                   </th>
                 );
               })}

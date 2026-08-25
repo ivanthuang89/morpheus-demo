@@ -1,5 +1,6 @@
-// Publisher Hub design system — Stage 2 components. Not wired into any tab
-// yet (Stage 3). All consume the Stage 1 tokens in app/globals.css.
+// Publisher Hub design system — Stage 2 components, consuming the Stage 1
+// tokens in app/globals.css. Adopted per-tab in Stage 3 (Placement
+// Performance, Content Repository).
 
 export { default as Card } from './Card';
 export type { CardProps } from './Card';
@@ -26,3 +27,6 @@ export { default as VariantGroup } from './VariantGroup';
 export type { VariantGroupProps, VariantGroupItem } from './VariantGroup';
 
 export { roasColor } from './roas';
+
+export { default as StatRail } from './StatRail';
+export type { StatRailProps, StatRailStats } from './StatRail';

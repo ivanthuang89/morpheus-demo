@@ -546,6 +546,12 @@ export interface LookerVariantRow {
   headline:        string;
   spend:           number;
   fundedRoas:      number;  // % — same funded_to_spend_ratio*100 formula as fetchNewsletterData, so variant and placement ROAS stay comparable
+  traffic:         number;
+  starts:          number;
+  tofuCount:       number;
+  tofuDollars:     number;
+  funded:          number;
+  fundedDollars:   number;
 }
 
 // Module-level cache — this query runs ~3x slower than fetchNewsletterData despite
@@ -557,10 +563,14 @@ export interface LookerVariantRow {
 let variantCache: { data: LookerVariantRow[]; ts: number } | null = null;
 const VARIANT_CACHE_TTL = 10 * 60 * 1000; // 10 minutes
 
-// Cross-portfolio, variant-grain pull used to resolve per-variant ROAS for split (A/B)
-// sends — e.g. the Content Repository's ROAS cross-reference. Rows with no real
-// variant_record_id are dropped: they're the unassigned/legacy bucket (always zero in
-// every sample checked) and aren't useful as a variant-match candidate.
+// Cross-portfolio, variant-grain pull used to resolve per-variant ROAS AND the fuller
+// stat set (spend, traffic, starts, TOFU, funded) for split (A/B) sends — the Content
+// Repository's cross-reference and its per-variant stat rail. Field list mirrors
+// fetchPartnershipVariants below (same explore, same measures), kept as a separate
+// function because this one is cross-portfolio/unfiltered and single-page-capped (see
+// the runaway-pagination note on the query below), where that one is scoped per portal.
+// Rows with no real variant_record_id are dropped: they're the unassigned/legacy bucket
+// (always zero in every sample checked) and aren't useful as a variant-match candidate.
 export async function fetchNewsletterVariantData(): Promise<LookerVariantRow[]> {
   if (variantCache && Date.now() - variantCache.ts < VARIANT_CACHE_TTL) {
     console.log(`[looker] fetchNewsletterVariantData: cache hit (${variantCache.data.length} rows)`);
@@ -577,6 +587,12 @@ export async function fetchNewsletterVariantData(): Promise<LookerVariantRow[]> 
     'int_partnership_metrics.headline',
     'int_partnership_metrics.total_cost',
     'int_partnership_metrics.funded_to_spend_ratio',
+    'int_partnership_metrics.total_traffic_count',
+    'int_partnership_metrics.total_started_count',
+    'int_partnership_metrics.total_tofu_count',
+    'int_partnership_metrics.total_tofu_amount',
+    'int_partnership_metrics.total_funded_count',
+    'int_partnership_metrics.total_funded_amount',
   ];
 
   // Deliberately NOT queryLookerExplorePaginated: pulling variant_record_id/headline
@@ -602,6 +618,12 @@ export async function fetchNewsletterVariantData(): Promise<LookerVariantRow[]> 
         headline:        String(r['int_partnership_metrics.headline'] ?? ''),
         spend:           n(r['int_partnership_metrics.total_cost']),
         fundedRoas:      n(r['int_partnership_metrics.funded_to_spend_ratio']) * 100,
+        traffic:         n(r['int_partnership_metrics.total_traffic_count']),
+        starts:          n(r['int_partnership_metrics.total_started_count']),
+        tofuCount:       n(r['int_partnership_metrics.total_tofu_count']),
+        tofuDollars:     n(r['int_partnership_metrics.total_tofu_amount']),
+        funded:          n(r['int_partnership_metrics.total_funded_count']),
+        fundedDollars:   n(r['int_partnership_metrics.total_funded_amount']),
       };
     });
 

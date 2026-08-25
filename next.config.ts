@@ -2,6 +2,13 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: 'standalone',
+  // Pins the dev-server root explicitly — without this, Turbopack's root
+  // auto-detection walks up from cwd looking for lockfiles and can land on a
+  // stray one in the parent directory, silently serving from the wrong root
+  // (every route 404s, including static pages) instead of this project.
+  turbopack: {
+    root: __dirname,
+  },
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: '**.fbcdn.net' },

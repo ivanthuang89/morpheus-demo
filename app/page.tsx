@@ -299,6 +299,14 @@ function KeyDateCountdown({ accountId }: { accountId: string }) {
 export default function Home() {
   const [navMode, setNavMode] = useState<NavMode>('dis');
   const [disView, setDisView] = useState<PubHubView>(() => { if (typeof window === 'undefined') return 'library'; const t = new URLSearchParams(window.location.search).get('tab'); if (t === 'dis') return 'matchmaker'; if (t === 'content-repo') return 'content-repo'; if (t === 'dis-agents') return 'agents'; if (t === 'ad-network') return 'ad-network'; return 'library'; });
+  // DISTab's own `view` prop only knows about its 4 internal sub-tabs, not 'ad-network'
+  // (that one renders as DISTab's sibling, not inside it — see the two CSS-hidden blocks
+  // below). DISTab stays mounted even while Placement Performance is active, so it still
+  // needs SOME valid view while disView is 'ad-network' — this tracks whichever of its own
+  // sub-tabs was last active, so coming back lands where you left off instead of snapping
+  // to a hardcoded default.
+  const lastDisSubViewRef = useRef<DISView>(disView === 'ad-network' ? 'library' : disView);
+  if (disView !== 'ad-network') lastDisSubViewRef.current = disView;
   const [disLibraryResetKey, setDisLibraryResetKey] = useState(0);
   const [disInitialPublisher, setDisInitialPublisher] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>('overview');
@@ -703,23 +711,32 @@ export default function Home() {
       {/* Main Content */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
 
-        {/* DIS mode */}
-        {navMode === 'dis' && disView !== 'ad-network' && (
-          <DISTab
-            view={disView}
-            onViewChange={setDisView}
-            initialPublisher={disInitialPublisher}
-            onInitialPublisherConsumed={() => setDisInitialPublisher(null)}
-            libraryResetKey={disLibraryResetKey}
-            onDeepStateChange={onDeepStateChange}
-            initialDeepParams={initialDeepParams}
-          />
+        {/* DIS mode — kept mounted across ALL Publisher Hub sub-tabs (including while
+            Placement Performance is active below) and hidden with CSS instead of
+            conditionally unmounted. Unmounting on every tab switch was resetting each
+            view's own state (filters, scroll, expanded rows) and re-triggering their
+            fetches from scratch on every return visit — see the matching fix inside
+            DISTab.tsx for Library/Matchmaker/Content Repository specifically. */}
+        {navMode === 'dis' && (
+          <div className={disView === 'ad-network' ? 'hidden' : ''}>
+            <DISTab
+              view={lastDisSubViewRef.current}
+              onViewChange={setDisView}
+              initialPublisher={disInitialPublisher}
+              onInitialPublisherConsumed={() => setDisInitialPublisher(null)}
+              libraryResetKey={disLibraryResetKey}
+              onDeepStateChange={onDeepStateChange}
+              initialDeepParams={initialDeepParams}
+            />
+          </div>
         )}
 
         {/* Placement Performance — moved into Publisher Hub; issuer is chosen locally via the
-            dropdown below since this tab no longer inherits it from Portfolio Overview */}
-        {navMode === 'dis' && disView === 'ad-network' && (
-          <div className="space-y-4">
+            dropdown below since this tab no longer inherits it from Portfolio Overview.
+            Kept mounted (CSS-hidden) once visited so its own filters/sort survive switching
+            to another Publisher Hub tab and back, same reasoning as above. */}
+        {navMode === 'dis' && (
+          <div className={`space-y-4 ${disView !== 'ad-network' ? 'hidden' : ''}`}>
             <h2 className="text-lg font-semibold text-white">Publisher Hub - Placement Performance</h2>
 
             {/* Control strip — issuer + date range, styled like the app's other left-aligned

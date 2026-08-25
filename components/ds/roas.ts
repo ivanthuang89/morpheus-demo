@@ -11,8 +11,11 @@
 // those in would be a threshold decision, not a styling one, and isn't part
 // of this ask.
 //
-// Not wired into any tab yet. DISTab.tsx's roasColor/roasRepoColor are left
-// in place untouched until Stage 3 migrates their call sites to this.
+// Wired into Placement Performance (PartnershipsTab.tsx) and Content
+// Repository (DISTab.tsx). DISTab.tsx's own local roasColor is a distinct
+// function still used by that file's other tabs (Newsletter Library, DIS
+// Matchmaker) — left in place, only Content Repository's call sites moved
+// to this one.
 
 export function roasColor(roas: number): string {
   if (roas >= 200) return 'text-positive';

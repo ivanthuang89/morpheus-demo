@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import type { DisRow } from '@/lib/dis';
 import { safeExternalUrl } from '@/lib/safe-url';
 import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
+import { Card, PageHeader, ControlStrip, Button, Tab, VariantGroup, StatRail, type VariantGroupItem, type StatRailStats } from '@/components/ds';
 import { Line } from 'react-chartjs-2';
 import {
   Chart as ChartJS,
@@ -586,17 +587,11 @@ function RepoHighlight({ text, query }: { text: string; query: string }) {
     <>
       {parts.map((part, i) =>
         regex.test(part)
-          ? <mark key={i} className="not-italic rounded-sm px-0.5" style={{ backgroundColor: 'rgba(0,180,216,0.25)', color: '#7dd3fc' }}>{part}</mark>
+          ? <mark key={i} className="not-italic rounded-sm px-0.5 bg-accent-subtle text-accent">{part}</mark>
           : part
       )}
     </>
   );
-}
-
-function roasRepoColor(roas: number) {
-  if (roas >= 200) return 'text-emerald-400';
-  if (roas >= 100) return 'text-amber-400';
-  return 'text-red-400';
 }
 
 // ── Headline derivation for old rows (no dedicated `headline` field) ────────────
@@ -657,81 +652,93 @@ type RepoDisplayItem =
   | { kind: 'single'; row: ContentAnalysisRow }
   | { kind: 'group'; key: string; rows: ContentAnalysisRow[] };
 
-// One card's content (headline, angle, expandable placement text, ROAS). Used for
-// standalone (non-split, or singleton-group) cards — full meta line, truncated preview.
-function RepoRowBody({ row, isExpanded, keyword }: {
+function toStatRailStats(row: ContentAnalysisRow): StatRailStats {
+  return {
+    roas: row.roas,
+    confirmed: row.roasConfirmed,
+    spend: row.spend,
+    fundedDollars: row.fundedDollars,
+    tofuDollars: row.tofuDollars,
+    funded: row.funded,
+  };
+}
+
+// Reusable "View PDF" link — solid accent-blue fill (--color-accent), same weight as the
+// ds Button primary variant, since it's always visible on every card and needs to read
+// clearly rather than blend into the row. Token-styled replacement for the hex-hardcoded
+// button (#00897B/#00695C with manual JS hover handlers) previously duplicated here.
+function ViewPdfLink({ pdfUrl, className = '' }: { pdfUrl: string; className?: string }) {
+  return (
+    <a
+      href={safeExternalUrl(pdfUrl)}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={e => e.stopPropagation()}
+      className={`inline-flex items-center gap-1 text-micro font-semibold text-white bg-accent hover:bg-accent-hover rounded-[var(--radius-sm)] px-2 py-1 transition-colors no-underline whitespace-nowrap ${className}`}
+    >
+      ↗ View PDF
+    </a>
+  );
+}
+
+// One card's content (headline, angle, full placement text — no expand) on the left,
+// its performance StatRail on the right, across one consistent gutter — content never
+// mixes with performance numbers. Used for standalone (non-split, or singleton-group) cards.
+function RepoRowBody({ row, keyword }: {
   row: ContentAnalysisRow;
-  isExpanded: boolean;
   keyword: string;
 }) {
   const text = row.placementText;
-  const truncated = text.length > 200 ? text.slice(0, 200) + '…' : text;
   const headline = resolveCardHeadline(row);
   const showAngleSubtitle = !!row.angle && row.angle !== headline;
 
   return (
-    <div className="flex items-start gap-4">
+    // Exactly two regions — flexible content column, one consistent gutter (gap-6 = 24px),
+    // fixed-width stat box — no third region, no dead space between them.
+    <div className="flex items-start gap-6">
       <div className="flex-1 min-w-0">
-        {/* Meta line */}
-        <p className="text-[11px] text-zinc-500 mb-0.5">
-          <span className="text-zinc-300 font-medium">{row.publisher}</span>
-          {row.issuer && <><span className="mx-1.5 text-zinc-700">·</span><span>{row.issuer}</span></>}
-          {row.placement && <><span className="mx-1.5 text-zinc-700">·</span><span>{row.placement}</span></>}
-          {row.isSplit && (
-            // Same pill treatment Placement Performance uses to mark A/B variants —
-            // keeps the two surfaces visually consistent. Only reached for a split send
-            // whose group ended up with just one sheet row (see groupedFiltered) — a
-            // genuine multi-row group renders via RepoVariantRow below instead.
-            <span
-              className="ml-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-violet-500/15 text-violet-300 border border-violet-500/30"
-              title={row.variantLabel ? `Split-tested — ${row.variantLabel}` : 'Split-tested (A/B) send'}
-            >
-              {row.variantLabel || 'A/B'}
-            </span>
-          )}
-          {row.date && <><span className="mx-1.5 text-zinc-700">·</span><span>{row.date}</span></>}
-        </p>
+        {/* Meta line + View PDF share the top row — PDF anchored top-right of THIS content
+            column (not the stat box), always visible, never gated behind a click. */}
+        <div className="flex items-start justify-between gap-3">
+          <p className="text-micro text-text-tertiary">
+            <span className="text-text font-medium">{row.publisher}</span>
+            {row.issuer && <><span className="mx-1.5 text-border-strong">·</span><span>{row.issuer}</span></>}
+            {row.placement && <><span className="mx-1.5 text-border-strong">·</span><span>{row.placement}</span></>}
+            {row.isSplit && (
+              // This placement IS a split test in Looker, but this specific sheet row is
+              // the only variant whose creative got captured — say so plainly instead of
+              // rendering an unqualified "A/B" tag (or silently dropping the split status).
+              // A genuine multi-row group renders via VariantGroup below instead.
+              <span
+                className="ml-1.5 text-micro font-semibold px-1.5 py-0.5 rounded-full bg-accent-subtle text-accent"
+                title={`Split-tested — only 1 of ${row.variantCount} variants has captured creative.`}
+              >
+                A/B test · 1 of {row.variantCount} captured
+              </span>
+            )}
+            {row.date && <><span className="mx-1.5 text-border-strong">·</span><span>{row.date}</span></>}
+          </p>
+          {row.pdfUrl && <ViewPdfLink pdfUrl={row.pdfUrl} className="shrink-0" />}
+        </div>
         {/* Headline */}
-        <p className="text-sm font-medium text-zinc-100 leading-snug">
+        <p className="text-body font-medium text-text leading-snug mt-1">
           <RepoHighlight text={headline} query={keyword} />
         </p>
         {/* Angle summary — secondary context, only shown when distinct from the headline */}
         {showAngleSubtitle && (
-          <p className="text-[11px] text-zinc-500 italic mt-0.5 leading-snug">
+          <p className="text-micro text-text-tertiary italic mt-0.5 leading-snug">
             <RepoHighlight text={row.angle} query={keyword} />
           </p>
         )}
-        {/* Placement text */}
+        {/* Full placement text, always shown — no truncation/expand, no max-width — runs
+            the full content column width so lines wrap late and cards stay short. */}
         {text && (
-          <div className="mt-1.5">
-            <p className="text-xs text-zinc-400 leading-relaxed"><RepoHighlight text={isExpanded ? text : truncated} query={keyword} /></p>
-            {isExpanded && row.pdfUrl && (
-              <a
-                href={safeExternalUrl(row.pdfUrl)}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={e => e.stopPropagation()}
-                className="inline-flex items-center gap-1 mt-2"
-                style={{ fontSize: 11, fontWeight: 700, color: 'white', background: '#00897B', borderRadius: 4, padding: '4px 8px', textDecoration: 'none', transition: 'background 150ms' }}
-                onMouseEnter={e => (e.currentTarget.style.background = '#00695C')}
-                onMouseLeave={e => (e.currentTarget.style.background = '#00897B')}
-              >
-                ↗ View PDF
-              </a>
-            )}
-          </div>
+          <p className="mt-2 text-micro text-text-secondary leading-relaxed">
+            <RepoHighlight text={text} query={keyword} />
+          </p>
         )}
       </div>
-      {/* ROAS */}
-      {row.roas > 0 ? (
-        <span className={`text-sm font-semibold tabular-nums shrink-0 ${roasRepoColor(row.roas)}`}>
-          {Math.round(row.roas)}%
-        </span>
-      ) : row.roasConfirmed ? (
-        <span className="text-sm font-semibold tabular-nums shrink-0 text-red-400" title="Ran but no funded investors — 0% ROAS.">0%</span>
-      ) : (
-        <span className="text-sm font-semibold tabular-nums shrink-0 text-zinc-600" title="No ROAS data available for this send.">—</span>
-      )}
+      <StatRail stats={toStatRailStats(row)} />
     </div>
   );
 }
@@ -742,75 +749,6 @@ function RepoRowBody({ row, isExpanded, keyword }: {
 function shortVariantLabel(label: string): string {
   const m = label.trim().match(/([A-Za-z0-9])$/);
   return m ? m[1].toUpperCase() : (label.trim() || '?');
-}
-
-// One row inside a split-send comparison group — compact, column-aligned so ROAS reads
-// as a vertical stack across variants. No body paragraph by default; click expands the
-// full placementText. `isWinner` bolds and marks the higher-ROAS variant in the group.
-function RepoVariantRow({ row, isWinner, isExpanded, onToggle, keyword }: {
-  row: ContentAnalysisRow;
-  isWinner: boolean;
-  isExpanded: boolean;
-  onToggle: () => void;
-  keyword: string;
-}) {
-  const headline = resolveCardHeadline(row);
-  const showAngleSubtitle = !!row.angle && row.angle !== headline;
-  const text = row.placementText;
-
-  return (
-    <div className="cursor-pointer" onClick={onToggle}>
-      <div className="flex items-center gap-3">
-        <span
-          className="shrink-0 w-6 h-6 flex items-center justify-center text-[11px] font-bold rounded-full bg-violet-500/15 text-violet-300 border border-violet-500/30"
-          title={row.variantLabel || 'Variant'}
-        >
-          {shortVariantLabel(row.variantLabel)}
-        </span>
-        <div className="flex-1 min-w-0">
-          <p className="text-sm font-medium text-zinc-100 leading-snug truncate">
-            <RepoHighlight text={headline} query={keyword} />
-          </p>
-          {showAngleSubtitle && (
-            <p className="text-[11px] text-zinc-500 italic mt-0.5 truncate">
-              <RepoHighlight text={row.angle} query={keyword} />
-            </p>
-          )}
-        </div>
-        <div className="shrink-0 flex items-center gap-1.5">
-          {isWinner && <span className="text-[10px] font-semibold text-emerald-400 uppercase tracking-wide">Winner</span>}
-          {row.roas > 0 ? (
-            <span className={`font-mono tabular-nums ${roasRepoColor(row.roas)} ${isWinner ? 'text-base font-bold' : 'text-sm font-semibold'}`}>
-              {Math.round(row.roas)}%
-            </span>
-          ) : row.roasConfirmed ? (
-            <span className="text-sm font-semibold tabular-nums text-red-400" title="Ran but no funded investors — 0% ROAS.">0%</span>
-          ) : (
-            <span className="text-sm font-semibold tabular-nums text-zinc-600" title="No ROAS data available for this send.">—</span>
-          )}
-        </div>
-      </div>
-      {isExpanded && text && (
-        <div className="mt-2 ml-9">
-          <p className="text-xs text-zinc-400 leading-relaxed"><RepoHighlight text={text} query={keyword} /></p>
-          {row.pdfUrl && (
-            <a
-              href={safeExternalUrl(row.pdfUrl)}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={e => e.stopPropagation()}
-              className="inline-flex items-center gap-1 mt-2"
-              style={{ fontSize: 11, fontWeight: 700, color: 'white', background: '#00897B', borderRadius: 4, padding: '4px 8px', textDecoration: 'none', transition: 'background 150ms' }}
-              onMouseEnter={e => (e.currentTarget.style.background = '#00695C')}
-              onMouseLeave={e => (e.currentTarget.style.background = '#00897B')}
-            >
-              ↗ View PDF
-            </a>
-          )}
-        </div>
-      )}
-    </div>
-  );
 }
 
 function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRows }: {
@@ -829,7 +767,6 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
   const [placementSearch, setPlacementSearch] = useState('');
   const [keyword, setKeyword] = useState('');
   const [page, setPage] = useState(1);
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [repoDateFilter, setRepoDateFilter] = useState<'all' | '2025' | '2026' | 'custom'>('all');
   const [repoCustomStart, setRepoCustomStart] = useState('');
   const [repoCustomEnd, setRepoCustomEnd] = useState('');
@@ -1050,10 +987,6 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
 
   const shownRowCount = shownDisplay.reduce((n, item) => n + (item.kind === 'group' ? item.rows.length : 1), 0);
 
-  function toggleExpand(key: string) {
-    setExpanded(prev => { const n = new Set(prev); n.has(key) ? n.delete(key) : n.add(key); return n; });
-  }
-
   function clearFilters() { setPubFilter(''); setPlacementFilter(''); setPlacementSearch(''); setIssuerFilter(''); setKeyword(''); setSendTypeFilter('all'); }
 
   async function exportReviewDoc() {
@@ -1099,11 +1032,11 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
     return (
       <div className="space-y-3">
         {Array.from({ length: 6 }).map((_, i) => (
-          <div key={i} className="bg-zinc-900 border border-zinc-800 rounded-xl px-5 py-4 animate-pulse">
-            <div className="h-3 w-1/3 bg-zinc-800 rounded mb-2" />
-            <div className="h-4 w-2/3 bg-zinc-800 rounded mb-2" />
-            <div className="h-3 w-full bg-zinc-800 rounded" />
-          </div>
+          <Card key={i} className="animate-pulse">
+            <div className="h-3 w-1/3 bg-surface-raised rounded mb-2" />
+            <div className="h-4 w-2/3 bg-surface-raised rounded mb-2" />
+            <div className="h-3 w-full bg-surface-raised rounded" />
+          </Card>
         ))}
       </div>
     );
@@ -1112,37 +1045,36 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
   return (
     <div className="space-y-4">
 
-      {/* Filters — sticky below nav */}
-      <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-5 py-4 sticky top-14 z-20 shadow-[0_4px_16px_rgba(0,0,0,0.5)]">
-        {/* View toggle: Sends / Insights */}
-        <div className="flex items-center gap-1 mb-3 bg-zinc-800 rounded-lg p-1 w-fit">
-          <button
-            onClick={() => setCrView('sends')}
-            className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${crView === 'sends' ? 'bg-zinc-700 text-white' : 'text-zinc-400 hover:text-zinc-200'}`}
-          >
-            Sends
-          </button>
-          <button
-            onClick={() => setCrView('insights')}
-            className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${crView === 'insights' ? 'bg-amber-600 text-white' : 'text-zinc-400 hover:text-zinc-200'}`}
-          >
-            Insights
-          </button>
-        </div>
-        {/* Date filter chips + sort toggle */}
-        <div className="flex gap-2 flex-wrap items-center mb-3">
-          {(['all', '2025', '2026', 'custom'] as const).map(f => (
-            <button
-              key={f}
-              onClick={() => setRepoDateFilter(f)}
-              className={`text-xs px-2.5 py-1 rounded-md transition-colors font-medium ${
-                repoDateFilter === f
-                  ? 'bg-amber-600 text-white'
-                  : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200 border border-zinc-700'
-              }`}
+      <PageHeader
+        title="Content Repository"
+        subtitle={caStats ? `${caStats.placements.toLocaleString()} placements across ${caStats.publishers} publishers · ${caStats.yearRange}` : undefined}
+      />
+
+      {/* Filters — sticky below nav. bg-bg (opaque, matches the page backdrop) covers the
+          FULL sticky box — including the gaps between ControlStrip/count-line/export-status —
+          so scrolled card text is fully hidden behind it instead of bleeding through the gaps. */}
+      <div className="sticky top-14 z-20 bg-bg pt-3 pb-2 space-y-2">
+        <ControlStrip
+          actions={
+            <Button
+              variant="primary"
+              onClick={() => setShowExportConfirm(true)}
+              disabled={exportingDoc || filtered.length === 0}
+              className="whitespace-nowrap"
             >
+              {exportingDoc ? 'Preparing download…' : 'Export review doc'}
+            </Button>
+          }
+        >
+          {/* View toggle: Sends / Insights */}
+          <Tab active={crView === 'sends'} onClick={() => setCrView('sends')}>Sends</Tab>
+          <Tab active={crView === 'insights'} onClick={() => setCrView('insights')}>Insights</Tab>
+
+          {/* Date filter chips */}
+          {(['all', '2025', '2026', 'custom'] as const).map(f => (
+            <Tab key={f} active={repoDateFilter === f} onClick={() => setRepoDateFilter(f)}>
               {f === 'all' ? 'All Time' : f === 'custom' ? 'Custom' : f}
-            </button>
+            </Tab>
           ))}
           {repoDateFilter === 'custom' && (
             <>
@@ -1150,59 +1082,30 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
                 type="date"
                 value={repoCustomStart}
                 onChange={e => setRepoCustomStart(e.target.value)}
-                className="bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1 text-xs text-zinc-200 focus:outline-none focus:border-amber-500 [color-scheme:dark]"
+                className="bg-surface-raised border border-border rounded-[var(--radius-sm)] px-2.5 py-1.5 text-body text-text focus:outline-none focus:border-accent [color-scheme:dark]"
               />
-              <span className="text-zinc-600 text-xs">to</span>
+              <span className="text-text-tertiary text-body">to</span>
               <input
                 type="date"
                 value={repoCustomEnd}
                 onChange={e => setRepoCustomEnd(e.target.value)}
-                className="bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1 text-xs text-zinc-200 focus:outline-none focus:border-amber-500 [color-scheme:dark]"
+                className="bg-surface-raised border border-border rounded-[var(--radius-sm)] px-2.5 py-1.5 text-body text-text focus:outline-none focus:border-accent [color-scheme:dark]"
               />
             </>
           )}
-          <div className="ml-auto flex items-center gap-2">
-            <select
-              value={repoSortOrder}
-              onChange={e => setRepoSortOrder(e.target.value as typeof repoSortOrder)}
-              className="text-xs px-2.5 py-1 rounded-md bg-zinc-800 border border-zinc-700 text-zinc-400 focus:outline-none focus:border-zinc-500 cursor-pointer"
-              style={{ colorScheme: 'dark' }}
-            >
-              <option value="newest">Newest First</option>
-              <option value="oldest">Oldest First</option>
-              <option value="roas_desc">ROAS: High to Low</option>
-              <option value="roas_asc">ROAS: Low to High</option>
-            </select>
-            {/* Styling copied exactly from OverviewTab.tsx's "Generate Report" button */}
-            <button
-              onClick={() => setShowExportConfirm(true)}
-              disabled={exportingDoc || filtered.length === 0}
-              className="text-xs px-2.5 py-1 rounded font-semibold text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              style={{ background: '#0891b2', whiteSpace: 'nowrap' }}
-              onMouseOver={e => { if (!exportingDoc && filtered.length > 0) e.currentTarget.style.background = '#0e7490'; }}
-              onMouseOut={e => (e.currentTarget.style.background = '#0891b2')}
-            >
-              {exportingDoc ? 'Preparing download…' : 'Export review doc'}
-            </button>
-          </div>
-        </div>
-        <div className="flex items-center justify-between gap-2 mb-1">
-          <span className="text-xs text-zinc-600">
-            Showing {Math.min(shownRowCount, filtered.length).toLocaleString()} of {filtered.length.toLocaleString()} placements
-          </span>
-          {isFiltering && (
-            <button onClick={clearFilters} className="text-xs text-zinc-500 hover:text-zinc-300 underline underline-offset-2 transition-colors">Clear filters</button>
-          )}
-        </div>
-        {(exportError || exportFilename) && (
-          <div className="flex items-center justify-end mb-3">
-            {exportError && <span className="text-xs text-red-400">{exportError}</span>}
-            {!exportError && exportFilename && (
-              <span className="text-xs text-emerald-400">Downloaded {exportFilename}</span>
-            )}
-          </div>
-        )}
-        <div className="flex gap-3 flex-wrap">
+
+          {/* Sort */}
+          <select
+            value={repoSortOrder}
+            onChange={e => setRepoSortOrder(e.target.value as typeof repoSortOrder)}
+            className="bg-surface-raised border border-border rounded-[var(--radius-sm)] px-2.5 py-1.5 text-body text-text-secondary focus:outline-none focus:border-accent cursor-pointer"
+          >
+            <option value="newest">Newest First</option>
+            <option value="oldest">Oldest First</option>
+            <option value="roas_desc">ROAS: High to Low</option>
+            <option value="roas_asc">ROAS: Low to High</option>
+          </select>
+
           <SearchableSelect
             options={publishers}
             value={pubFilter}
@@ -1210,7 +1113,7 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
             placeholder="Search publishers…"
             className="min-w-[180px] flex-1"
           />
-{pubFilter && (
+          {pubFilter && (
             <SearchableSelect
               options={placements}
               value={placementFilter}
@@ -1226,10 +1129,10 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
               value={placementSearch}
               onChange={e => setPlacementSearch(e.target.value)}
               placeholder="Placement includes…"
-              className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 pr-7 py-2 text-sm text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-cyan-500"
+              className="w-full bg-surface-raised border border-border rounded-[var(--radius-sm)] px-2.5 pr-7 py-2 text-body text-text placeholder-text-tertiary focus:outline-none focus:border-accent"
             />
             {placementSearch && (
-              <button onClick={() => setPlacementSearch('')} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 transition-colors">×</button>
+              <button onClick={() => setPlacementSearch('')} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-tertiary hover:text-text transition-colors">×</button>
             )}
           </div>
           <SearchableSelect
@@ -1242,15 +1145,14 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
           <select
             value={sendTypeFilter}
             onChange={e => setSendTypeFilter(e.target.value as typeof sendTypeFilter)}
-            className="min-w-[180px] flex-1 bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-2 text-sm text-zinc-200 focus:outline-none focus:border-cyan-500 cursor-pointer"
-            style={{ colorScheme: 'dark' }}
+            className="min-w-[180px] flex-1 bg-surface-raised border border-border rounded-[var(--radius-sm)] px-2.5 py-2 text-body text-text focus:outline-none focus:border-accent cursor-pointer"
           >
             <option value="all">All sends</option>
             <option value="split">Split / A/B tests only</option>
             <option value="standard">Standard sends only</option>
           </select>
           <div className="relative flex-1 min-w-[200px]">
-            <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-500 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-text-tertiary pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
             </svg>
             <input
@@ -1258,141 +1160,138 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
               value={keyword}
               onChange={e => setKeyword(e.target.value)}
               placeholder="Search headlines, copy, angles…"
-              className="w-full bg-zinc-800 border border-zinc-700 rounded-lg pl-8 pr-7 py-2 text-sm text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-cyan-500"
+              className="w-full bg-surface-raised border border-border rounded-[var(--radius-sm)] pl-8 pr-7 py-2 text-body text-text placeholder-text-tertiary focus:outline-none focus:border-accent"
             />
             {keyword && (
-              <button onClick={() => setKeyword('')} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 transition-colors">×</button>
+              <button onClick={() => setKeyword('')} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-tertiary hover:text-text transition-colors">×</button>
             )}
           </div>
+        </ControlStrip>
+
+        <div className="flex items-center justify-between gap-2 px-1">
+          <span className="text-micro text-text-tertiary">
+            Showing {Math.min(shownRowCount, filtered.length).toLocaleString()} of {filtered.length.toLocaleString()} placements
+          </span>
+          {isFiltering && (
+            <Button variant="ghost" className="text-micro" onClick={clearFilters}>Clear filters</Button>
+          )}
         </div>
+        {(exportError || exportFilename) && (
+          <div className="flex items-center justify-end px-1">
+            {exportError && <span className="text-micro text-negative">{exportError}</span>}
+            {!exportError && exportFilename && (
+              <span className="text-micro text-positive">Downloaded {exportFilename}</span>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Insights view */}
       {crView === 'insights' && <CreativeIntelligenceView rows={filtered} disRows={disRows} />}
 
       {/* Results */}
-      {crView === 'sends' && <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
+      {crView === 'sends' && <Card padding="none" className="overflow-hidden">
         {filtered.length === 0 ? (
-          <p className="px-5 py-10 text-sm text-zinc-600 text-center">No placements match your filters.</p>
+          <p className="px-5 py-10 text-body text-text-tertiary text-center">No placements match your filters.</p>
         ) : (
           <>
-            <div className="divide-y divide-zinc-800/60">
+            <div className="divide-y divide-border">
               {shownDisplay.map((item, i) => {
                 if (item.kind === 'single') {
                   const row = item.row;
                   const key = `single-${i}-${row.pdfUrl}`;
-                  const isExp = expanded.has(key);
                   return (
-                    <div
-                      key={key}
-                      className="px-5 py-3.5 cursor-pointer hover:bg-zinc-800/30 transition-colors"
-                      onClick={() => toggleExpand(key)}
-                    >
-                      <RepoRowBody row={row} isExpanded={isExp} keyword={keyword} />
+                    <div key={key} className="px-5 py-4">
+                      <RepoRowBody row={row} keyword={keyword} />
                     </div>
                   );
                 }
 
-                // Grouped split send — a bounded comparison unit, not a list of cards.
-                // Header identifies the send once; variants are tight, column-aligned
-                // rows underneath so ROAS reads as a single vertical stack.
+                // Grouped split send — VariantGroup is the bounded comparison unit; each
+                // variant gets its own StatRail so performance stays comparable across
+                // variants, same as it would on a standalone card.
                 const first = item.rows[0];
                 const confirmedRows = item.rows.filter(r => r.roasConfirmed);
                 const maxRoas = confirmedRows.length > 1 ? Math.max(...confirmedRows.map(r => r.roas)) : null;
                 // No winner on an exact tie — don't attribute a win the data doesn't support.
                 const winnerCount = maxRoas !== null ? confirmedRows.filter(r => r.roas === maxRoas).length : 0;
+                // Looker can know about more variants than we have captured creative for —
+                // surface that honestly instead of the header implying a complete set.
+                const trueVariantCount = Math.max(item.rows.length, ...item.rows.map(r => r.variantCount));
+
+                const vgItems: VariantGroupItem[] = item.rows.map((row, vi) => {
+                  const rowKey = `group-${i}-${vi}-${row.pdfUrl}`;
+                  const headline = resolveCardHeadline(row);
+                  const showAngleSubtitle = !!row.angle && row.angle !== headline;
+                  return {
+                    id: rowKey,
+                    label: shortVariantLabel(row.variantLabel),
+                    headline: <RepoHighlight text={headline} query={keyword} />,
+                    subhead: showAngleSubtitle ? <RepoHighlight text={row.angle} query={keyword} /> : undefined,
+                    roas: null,
+                    stats: toStatRailStats(row),
+                    isWinner: winnerCount === 1 && row.roasConfirmed && row.roas === maxRoas,
+                    // Always-visible, anchored top-right of this variant's content column.
+                    pdfAction: row.pdfUrl ? <ViewPdfLink pdfUrl={row.pdfUrl} className="shrink-0" /> : undefined,
+                    // Full copy shown inline, no expand, no max-width — fills the content column.
+                    body: row.placementText ? (
+                      <p className="text-micro text-text-secondary leading-relaxed">
+                        <RepoHighlight text={row.placementText} query={keyword} />
+                      </p>
+                    ) : undefined,
+                  };
+                });
 
                 return (
-                  <div key={item.key} className="px-5 py-3.5">
-                    <div className="rounded-lg border border-zinc-700/70 bg-zinc-800/40 p-4">
-                      {/* Group header — one slim row identifying the send */}
-                      <div className="flex items-center gap-1.5 flex-wrap mb-3 pb-2.5 border-b border-zinc-700/50">
-                        <span className="text-xs font-semibold text-zinc-300">{first.publisher}</span>
-                        {first.issuer && <><span className="text-zinc-700">·</span><span className="text-xs text-zinc-500">{first.issuer}</span></>}
-                        <span className="text-zinc-700">·</span>
-                        <span className="text-xs text-zinc-400">{first.groupPlacement || first.placement}</span>
-                        <span className="text-zinc-700">·</span>
-                        <span className="text-xs text-zinc-500">{first.date}</span>
-                        <span
-                          className="ml-auto text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-violet-500/15 text-violet-300 border border-violet-500/30"
-                          title="Split-tested (A/B) send"
-                        >
-                          {item.rows.length} variant{item.rows.length === 1 ? '' : 's'}
-                        </span>
-                      </div>
-                      {/* Variant comparison rows — column-aligned, not full cards */}
-                      <div className="space-y-2.5">
-                        {item.rows.map((row, vi) => {
-                          const key = `group-${i}-${vi}-${row.pdfUrl}`;
-                          const isExp = expanded.has(key);
-                          const isWinner = winnerCount === 1 && row.roasConfirmed && row.roas === maxRoas;
-                          return (
-                            <RepoVariantRow
-                              key={key}
-                              row={row}
-                              isWinner={isWinner}
-                              isExpanded={isExp}
-                              onToggle={() => toggleExpand(key)}
-                              keyword={keyword}
-                            />
-                          );
-                        })}
-                      </div>
-                    </div>
+                  <div key={item.key} className="px-5 py-4">
+                    <VariantGroup
+                      title={`${first.publisher}${first.issuer ? ` · ${first.issuer}` : ''} · ${first.groupPlacement || first.placement} · ${first.date}`}
+                      items={vgItems}
+                      totalCount={trueVariantCount}
+                      raised
+                    />
                   </div>
                 );
               })}
             </div>
 
             {shownRowCount < filtered.length && (
-              <div className="px-5 py-3 border-t border-zinc-800">
-                <button
+              <div className="px-5 py-3 border-t border-border">
+                <Button
+                  variant="ghost"
+                  className="text-micro"
                   onClick={e => { e.stopPropagation(); setPage(p => p + 1); }}
-                  className="text-xs text-zinc-500 hover:text-zinc-300 transition-colors"
                 >
                   Load more — {filtered.length - shownRowCount} remaining
-                </button>
+                </Button>
               </div>
             )}
           </>
         )}
-      </div>}
+      </Card>}
 
       {showExportConfirm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={() => setShowExportConfirm(false)}>
-          <div className="bg-zinc-900 border border-zinc-700 rounded-2xl shadow-2xl w-full max-w-md mx-4" onClick={e => e.stopPropagation()}>
-            <div className="px-5 py-4 border-b border-zinc-800">
-              <p className="text-sm font-semibold text-white">Export review doc?</p>
+          <div className="bg-surface border border-border rounded-2xl shadow-2xl w-full max-w-md mx-4" onClick={e => e.stopPropagation()}>
+            <div className="px-5 py-4 border-b border-border">
+              <p className="text-body font-semibold text-text">Export review doc?</p>
             </div>
             <div className="px-5 py-4 space-y-3">
               <div className="space-y-1.5">
                 {exportFilterLines.map(l => (
-                  <div key={l.label} className="flex items-baseline justify-between gap-3 text-xs">
-                    <span className="text-zinc-500">{l.label}</span>
-                    <span className="text-zinc-200 text-right truncate">{l.value}</span>
+                  <div key={l.label} className="flex items-baseline justify-between gap-3 text-micro">
+                    <span className="text-text-tertiary">{l.label}</span>
+                    <span className="text-text text-right truncate">{l.value}</span>
                   </div>
                 ))}
               </div>
-              <div className="pt-2 border-t border-zinc-800 text-sm text-zinc-300">
-                <span className="text-white font-semibold">{filtered.length.toLocaleString()}</span> send{filtered.length === 1 ? '' : 's'} will be included in the doc.
+              <div className="pt-2 border-t border-border text-body text-text-secondary">
+                <span className="text-text font-semibold">{filtered.length.toLocaleString()}</span> send{filtered.length === 1 ? '' : 's'} will be included in the doc.
               </div>
             </div>
-            <div className="px-5 py-4 border-t border-zinc-800 flex items-center justify-end gap-2">
-              <button
-                onClick={() => setShowExportConfirm(false)}
-                className="text-xs px-3 py-1.5 rounded-md font-medium text-zinc-400 hover:text-zinc-200 transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => { setShowExportConfirm(false); exportReviewDoc(); }}
-                className="text-xs px-3 py-1.5 rounded font-semibold text-white transition-colors"
-                style={{ background: '#0891b2' }}
-                onMouseOver={e => (e.currentTarget.style.background = '#0e7490')}
-                onMouseOut={e => (e.currentTarget.style.background = '#0891b2')}
-              >
-                Export
-              </button>
+            <div className="px-5 py-4 border-t border-border flex items-center justify-end gap-2">
+              <Button variant="ghost" onClick={() => setShowExportConfirm(false)}>Cancel</Button>
+              <Button variant="primary" onClick={() => { setShowExportConfirm(false); exportReviewDoc(); }}>Export</Button>
             </div>
           </div>
         </div>
@@ -4561,8 +4460,10 @@ export default function DISTab({
           : 'Planning Agent'}
       </h2>
 
-      {/* Matchmaker view */}
-      {view === 'matchmaker' && (
+      {/* Matchmaker view — kept mounted (CSS-hidden) across tab switches instead of
+          unmounted, same reasoning as the Agents view below: unmounting was resetting
+          this view's own state and re-triggering work on every return visit. */}
+      <div className={view !== 'matchmaker' ? 'hidden' : ''}>
         <MatchmakerView
           rows={data?.rows ?? []}
           clients={data?.clients ?? []}
@@ -4574,10 +4475,15 @@ export default function DISTab({
           onPublisherChange={(pub) => onDeepStateChange?.({ dis_publisher: pub || null })}
           initialDisPublisher={initialDeepParams?.dis_publisher}
         />
-      )}
+      </div>
 
-      {/* Content Repository view */}
-      {view === 'content-repo' && <ContentRepoView caStats={caStats} onDeepStateChange={onDeepStateChange} initialDeepParams={initialDeepParams} disRows={data?.rows ?? []} />}
+      {/* Content Repository view — kept mounted (CSS-hidden) across tab switches. Previously
+          unmounted on every switch away, which reset every filter/search/expanded-row and
+          re-ran its own /api/content-analysis fetch (measured ~9s end-to-end) on every return
+          visit — the likely source of "switching tabs feels unresponsive." */}
+      <div className={view !== 'content-repo' ? 'hidden' : ''}>
+        <ContentRepoView caStats={caStats} onDeepStateChange={onDeepStateChange} initialDeepParams={initialDeepParams} disRows={data?.rows ?? []} />
+      </div>
 
       {/* Agents view — always mounted to persist chat state across sub-tab switches */}
       <div className={view !== 'agents' ? 'hidden' : ''}>
@@ -4588,9 +4494,8 @@ export default function DISTab({
         />
       </div>
 
-      {/* Library view */}
-      {view === 'library' && (
-        <>
+      {/* Library view — kept mounted (CSS-hidden) across tab switches, same reasoning as above. */}
+      <div className={view !== 'library' ? 'hidden' : ''}>
           {/* Date range — sticky below nav */}
           <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-5 py-3 sticky top-14 z-20 shadow-[0_4px_16px_rgba(0,0,0,0.5)]">
             <div className="flex gap-3 flex-wrap items-center">
@@ -4746,8 +4651,7 @@ export default function DISTab({
               </div>
             </div>
           )}
-        </>
-      )}
+      </div>
     </div>
   );
 }

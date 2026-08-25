@@ -30,12 +30,26 @@ export interface ContentAnalysisRow {
   // headline didn't confidently resolve to one of them. variantLabel is only set when it did.
   isSplit: boolean;
   variantLabel: string;
+  // True count of distinct variant_record_ids Looker has for this placement/date/publisher —
+  // NOT the number of sheet rows we managed to capture creative for. A placement can be a
+  // real 2-variant split test where only one side's PDF ever got analyzed; this lets the UI
+  // say "1 of 2 variants captured" instead of silently rendering it as a plain non-split card.
+  // 0 when there's no Looker variant match at all (same population as isSplit).
+  variantCount: number;
   // Grouping identity for split sends — shared by every variant of the same underlying
   // Looker placement (date + publisher + Looker's placement name), so the UI can cluster
   // them even though the sheet's own `placement` text differs per variant (e.g. "Daily
   // Brew Primary - Half Send A" vs "- Half Send B"). Empty when isSplit is false.
   groupKey: string;
   groupPlacement: string; // Looker's canonical placement name, for the group header
+  // Stat-rail metrics — populated from whichever Looker match set roas/roasConfirmed
+  // above (variant-level when confident, else the placement-level fallback), so they're
+  // exactly as trustworthy as roasConfirmed says. 0 when unmatched, same convention as
+  // roas itself — there is no separate "confirmed" flag for these specifically.
+  spend: number;
+  fundedDollars: number;
+  tofuDollars: number;
+  funded: number; // count of funded investors
 }
 
 // Word-overlap similarity for matching a Content Analysis headline (col M) to a Looker
@@ -141,8 +155,13 @@ export async function getContentAnalysisRows(): Promise<ContentAnalysisRow[]> {
         headline: r[12]?.toString().trim() ?? '',
         isSplit: false,
         variantLabel: '',
+        variantCount: 0,
         groupKey: '',
         groupPlacement: '',
+        spend: 0,
+        fundedDollars: 0,
+        tofuDollars: 0,
+        funded: 0,
       }));
   } catch (sheetsError) {
     console.error('[content-analysis] sheets fetch error:', sheetsError);
@@ -251,6 +270,7 @@ export async function getContentAnalysisRows(): Promise<ContentAnalysisRow[]> {
       // no extra Looker query.
       const distinctVariantIds = new Set(variantCandidates.map(v => v.variantRecordId));
       row.isSplit = distinctVariantIds.size > 1;
+      row.variantCount = distinctVariantIds.size;
 
       // Grouping key — built from the candidate's own Looker isoDate/placement (not the
       // sheet's row.date/row.placement, which can differ slightly per variant — e.g. a
@@ -273,6 +293,10 @@ export async function getContentAnalysisRows(): Promise<ContentAnalysisRow[]> {
         row.roas = variant.fundedRoas;
         row.roasConfirmed = true;
         row.variantLabel = variant.variantLabel;
+        row.spend = variant.spend;
+        row.fundedDollars = variant.fundedDollars;
+        row.tofuDollars = variant.tofuDollars;
+        row.funded = variant.funded;
         claimedVariantIds.add(variant.variantRecordId);
         matched++;
         variantMatched++;
@@ -282,6 +306,10 @@ export async function getContentAnalysisRows(): Promise<ContentAnalysisRow[]> {
       if (best) {
         row.roas = best.fundedRoas;
         row.roasConfirmed = true;
+        row.spend = best.spend;
+        row.fundedDollars = best.fundedDollars;
+        row.tofuDollars = best.tofuDollars;
+        row.funded = best.funded;
         matched++;
       }
     }

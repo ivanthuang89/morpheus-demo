@@ -19,6 +19,7 @@ import SnapshotTab, { type SnapshotSavedState } from '@/components/SnapshotTab';
 import PartnershipsTab from '@/components/PartnershipsTab';
 import DISTab, { type DISView } from '@/components/DISTab';
 import OverviewTab from '@/components/OverviewTab';
+import { Button } from '@/components/ds';
 
 type NavMode = 'morpheus' | 'dis';
 type Tab = 'overview' | 'pacing' | 'ivanbot';
@@ -318,11 +319,20 @@ export default function Home() {
 
   // ── Dynamic accounts — start with hardcoded, replace when sheet loads ────────
   const [accounts, setAccounts] = useState<AccountConfig[]>(AD_ACCOUNTS);
+  // Which account had the most recent placement, per the API's one Looker call — undefined
+  // while that's still resolving, null if it resolved but found nothing (Looker error/no
+  // data), a real id once found. Placement Performance uses this to default to a real view
+  // instead of a blank "select an issuer" wall; the empty state below distinguishes all
+  // three states instead of collapsing them into one flat message.
+  const [mostRecentAccountId, setMostRecentAccountId] = useState<string | null | undefined>(undefined);
   useEffect(() => {
     fetch('/api/accounts', { cache: 'no-store' })
       .then(r => r.ok ? r.json() : null)
-      .then((data: AccountConfig[] | null) => { if (data && data.length > 0) setAccounts(data); })
-      .catch(() => {}); // silent fallback — hardcoded accounts remain
+      .then((data: { accounts: AccountConfig[]; mostRecentAccountId: string | null } | null) => {
+        if (data?.accounts?.length) setAccounts(data.accounts);
+        setMostRecentAccountId(data?.mostRecentAccountId ?? null);
+      })
+      .catch(() => setMostRecentAccountId(null)); // silent fallback — hardcoded accounts remain
   }, []);
 
   // ── Global account selector ────────────────────────────────────────────────
@@ -330,16 +340,26 @@ export default function Home() {
   const [accountContextActive, setAccountContextActive] = useState(false);
 
   // ── Publisher Hub Placement Performance issuer selector — local to the hub, no longer
-  // inherited from the Portfolio Overview account context. Defaults once to the
-  // Portfolio Overview selection (if any) the first time the tab is opened.
+  // inherited from the Portfolio Overview account context. Defaults once, the first time
+  // the tab is opened, to (in priority order): a URL deep-link (handled separately below,
+  // which sets hubAccountInitialized itself), the Portfolio Overview selection if the user
+  // arrived with one active, or else the most-recently-active issuer across the whole
+  // portfolio — so landing on this tab cold shows real data instead of an empty wall.
   const [hubAccountId, setHubAccountId] = useState<string | null>(null);
   const hubAccountInitialized = useRef(false);
   useEffect(() => {
-    if (navMode === 'dis' && disView === 'ad-network' && !hubAccountInitialized.current) {
+    if (navMode !== 'dis' || disView !== 'ad-network' || hubAccountInitialized.current) return;
+    if (accountContextActive) {
       hubAccountInitialized.current = true;
-      if (accountContextActive) setHubAccountId(selectedAccountId);
+      setHubAccountId(selectedAccountId);
+    } else if (mostRecentAccountId) {
+      hubAccountInitialized.current = true;
+      setHubAccountId(mostRecentAccountId);
     }
-  }, [navMode, disView]); // eslint-disable-line react-hooks/exhaustive-deps
+    // else: mostRecentAccountId is still resolving (undefined) or came back empty (null) —
+    // this effect re-runs as it changes; if it lands on null, the guided empty state below
+    // takes over instead of ever setting an id.
+  }, [navMode, disView, accountContextActive, selectedAccountId, mostRecentAccountId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleAccountChange = (accountId: string) => {
     setSelectedAccountId(accountId);
@@ -740,14 +760,17 @@ export default function Home() {
             <h2 className="text-lg font-semibold text-white">Publisher Hub - Placement Performance</h2>
 
             {/* Control strip — issuer + date range, styled like the app's other left-aligned
-                boxed filter rows (e.g. DISTab's Library/Content Repository filter strips) */}
+                boxed filter rows (e.g. DISTab's Library/Content Repository filter strips).
+                The issuer picker gets accent treatment (bold label, accent border, larger
+                type) so it reads as the primary action here, not a passive filter — it's
+                the one control that determines whether this page shows anything at all. */}
             <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-5 py-3 flex items-center gap-3 flex-wrap">
               <div className="flex items-center gap-2">
-                <label className="text-xs font-medium text-zinc-500 whitespace-nowrap">Issuer</label>
+                <label className="text-label font-semibold text-accent uppercase whitespace-nowrap">Issuer</label>
                 <select
                   value={hubAccountId ?? ''}
-                  onChange={e => setHubAccountId(e.target.value || null)}
-                  className="bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-300 focus:outline-none focus:border-cyan-500 cursor-pointer"
+                  onChange={e => { hubAccountInitialized.current = true; setHubAccountId(e.target.value || null); }}
+                  className="bg-surface-raised border-2 border-accent rounded-[var(--radius-sm)] px-3 py-2 text-body font-medium text-text focus:outline-none focus:border-accent-hover cursor-pointer"
                 >
                   <option value="" disabled>Select an issuer</option>
                   {accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
@@ -774,9 +797,29 @@ export default function Home() {
                   setDisView('library');
                 }}
               />
-            ) : (
+            ) : mostRecentAccountId === undefined ? (
+              // Still resolving the most-recent-issuer default — not a real empty state,
+              // just a brief loading beat before a real view appears.
               <div className="flex items-center justify-center py-20">
-                <p className="text-sm text-zinc-500">Select an issuer to view Placement Performance data.</p>
+                <p className="text-body text-text-tertiary">Finding your most recently active issuer…</p>
+              </div>
+            ) : (
+              // mostRecentAccountId came back null (Looker error or no data at all) — the
+              // one case an automatic default genuinely isn't feasible. Guide the user in
+              // with one-click options instead of a flat "select an issuer" dead end.
+              <div className="flex flex-col items-center justify-center gap-4 py-16">
+                <p className="text-body text-text-secondary">Pick an issuer to get started — a few options:</p>
+                <div className="flex flex-wrap items-center justify-center gap-2 max-w-2xl">
+                  {[...accounts].sort((a, b) => a.name.localeCompare(b.name)).slice(0, 8).map(a => (
+                    <Button
+                      key={a.id}
+                      variant="secondary"
+                      onClick={() => { hubAccountInitialized.current = true; setHubAccountId(a.id); }}
+                    >
+                      {a.name}
+                    </Button>
+                  ))}
+                </div>
               </div>
             )}
           </div>

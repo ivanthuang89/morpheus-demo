@@ -95,7 +95,7 @@ export default function DataTable<T>({
                 <tr
                   key={rowKey(row)}
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
-                  className={`transition-colors ${onRowClick ? 'cursor-pointer hover:bg-surface-raised' : ''}`}
+                  className={`transition-colors ${onRowClick ? 'cursor-pointer hover:bg-surface-raised group' : ''}`}
                 >
                   {columns.map(col => (
                     <td

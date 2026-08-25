@@ -4,6 +4,8 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { PartnershipRow, PartnershipVariant } from '@/lib/sheets';
 import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
 import { safeExternalUrl } from '@/lib/safe-url';
+import { Card, ControlStrip, PageHeader, DataTable, KPITile, Button, Tab, VariantGroup, roasColor } from '@/components/ds';
+import type { DataTableColumn, VariantGroupItem } from '@/components/ds';
 import { Line } from 'react-chartjs-2';
 import {
   Chart as ChartJS,
@@ -28,6 +30,19 @@ interface PartnershipsTabProps {
 function fmtC(n: number) { return '$' + Math.round(n).toLocaleString('en-US'); }
 function fmtP(n: number) { return n.toFixed(0) + '%'; }
 function fmtN(n: number) { return Math.round(n).toLocaleString('en-US'); }
+
+// Reads a Stage 1 design token's resolved value at render time, for the one
+// place in this file (the Chart.js config below) that needs an actual color
+// string rather than a Tailwind className — Chart.js draws to a <canvas> and
+// can't consume classNames or unresolved var() references. The literal here
+// is a defensive fallback for the (practically unreachable, since this only
+// runs after mount) case getComputedStyle returns nothing — it mirrors the
+// token's own value, not a separate style decision.
+function cssVar(name: string, fallback: string): string {
+  if (typeof window === 'undefined') return fallback;
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return v || fallback;
+}
 
 function parseRowDate(dateStr: string): Date | null {
   if (!dateStr) return null;
@@ -84,7 +99,7 @@ function Highlight({ text, query }: { text: string; query: string }) {
     <>
       {parts.map((part, i) =>
         regex.test(part)
-          ? <mark key={i} className="bg-cyan-900/50 text-cyan-200 rounded-sm px-0.5 not-italic">{part}</mark>
+          ? <mark key={i} className="bg-accent-subtle text-accent rounded-sm px-0.5 not-italic">{part}</mark>
           : part
       )}
     </>
@@ -93,11 +108,11 @@ function Highlight({ text, query }: { text: string; query: string }) {
 
 function SkeletonCard() {
   return (
-    <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-5 animate-pulse">
-      <div className="h-3 bg-zinc-700 rounded w-1/2 mb-3" />
-      <div className="h-7 bg-zinc-700 rounded w-2/3 mb-2" />
-      <div className="h-3 bg-zinc-700 rounded w-1/3" />
-    </div>
+    <Card className="animate-pulse">
+      <div className="h-3 bg-border-strong rounded w-1/2 mb-3" />
+      <div className="h-7 bg-border-strong rounded w-2/3 mb-2" />
+      <div className="h-3 bg-border-strong rounded w-1/3" />
+    </Card>
   );
 }
 
@@ -121,12 +136,6 @@ function ptGetMondayKey(d: Date): string {
   return mon.toISOString().slice(0, 10);
 }
 
-function roasRepoColor(roas: number) {
-  if (roas >= 200) return 'text-emerald-400';
-  if (roas >= 100) return 'text-amber-400';
-  return 'text-red-400';
-}
-
 function ArticlePreview({ caRow, headline }: { caRow: ContentAnalysisRow; headline?: string }) {
   const [expanded, setExpanded] = useState(false);
   const text = caRow.placementText ?? '';
@@ -136,26 +145,23 @@ function ArticlePreview({ caRow, headline }: { caRow: ContentAnalysisRow; headli
   return (
     <div className="flex items-start gap-4" onClick={e => { e.stopPropagation(); setExpanded(x => !x); }}>
       <div className="flex-1 min-w-0 cursor-pointer">
-        <p className="text-[11px] text-zinc-500 mb-0.5">
-          <span className="text-zinc-300 font-medium">{caRow.publisher}</span>
-          {caRow.issuer && <><span className="mx-1.5 text-zinc-700">·</span><span>{caRow.issuer}</span></>}
-          {caRow.placement && <><span className="mx-1.5 text-zinc-700">·</span><span>{caRow.placement}</span></>}
-          {caRow.date && <><span className="mx-1.5 text-zinc-700">·</span><span>{caRow.date}</span></>}
+        <p className="text-micro text-text-tertiary mb-0.5">
+          <span className="text-text-secondary font-medium">{caRow.publisher}</span>
+          {caRow.issuer && <><span className="mx-1.5 text-border-strong">·</span><span>{caRow.issuer}</span></>}
+          {caRow.placement && <><span className="mx-1.5 text-border-strong">·</span><span>{caRow.placement}</span></>}
+          {caRow.date && <><span className="mx-1.5 text-border-strong">·</span><span>{caRow.date}</span></>}
         </p>
-        <p className="text-sm font-semibold text-zinc-100 leading-snug">{displayHeadline}</p>
+        <p className="text-body font-semibold text-text leading-snug">{displayHeadline}</p>
         {text && (
           <div className="mt-1.5">
-            <p className="text-xs font-normal text-zinc-400 leading-relaxed">{expanded ? text : truncated}</p>
+            <p className="text-body font-normal text-text-secondary leading-relaxed">{expanded ? text : truncated}</p>
             {expanded && caRow.pdfUrl && (
               <a
                 href={safeExternalUrl(caRow.pdfUrl)}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={e => e.stopPropagation()}
-                className="inline-flex items-center gap-1 mt-2"
-                style={{ fontSize: 11, fontWeight: 700, color: 'white', background: '#00897B', borderRadius: 4, padding: '4px 8px', textDecoration: 'none', transition: 'background 150ms' }}
-                onMouseEnter={e => (e.currentTarget.style.background = '#00695C')}
-                onMouseLeave={e => (e.currentTarget.style.background = '#00897B')}
+                className="inline-flex items-center gap-1 mt-2 text-micro font-semibold text-white bg-accent hover:bg-accent-hover rounded-[var(--radius-sm)] px-2 py-1 transition-colors"
               >
                 ↗ View PDF
               </a>
@@ -164,61 +170,44 @@ function ArticlePreview({ caRow, headline }: { caRow: ContentAnalysisRow; headli
         )}
       </div>
       {caRow.roas > 0 ? (
-        <span className={`text-sm font-semibold tabular-nums shrink-0 ${roasRepoColor(caRow.roas)}`}>
+        <span className={`text-body font-semibold tabular-nums shrink-0 ${roasColor(caRow.roas)}`}>
           {Math.round(caRow.roas)}%
         </span>
       ) : caRow.roasConfirmed ? (
-        <span className="text-sm font-semibold tabular-nums shrink-0 text-red-400" title="Ran but no funded investors — 0% ROAS.">0%</span>
+        <span className="text-body font-semibold tabular-nums shrink-0 text-negative" title="Ran but no funded investors — 0% ROAS.">0%</span>
       ) : (
-        <span className="text-sm font-semibold tabular-nums shrink-0 text-zinc-600" title="No ROAS data available for this send.">—</span>
+        <span className="text-body font-semibold tabular-nums shrink-0 text-text-tertiary" title="No ROAS data available for this send.">—</span>
       )}
     </div>
   );
 }
 
+// "Variation A" → "A" — VariantGroup's label pill wants a short form; the raw
+// variant_label from Looker ("Variation A"/"Variation B") is too long for it.
+function shortVariantLabel(label: string): string {
+  const m = label.trim().match(/([A-Za-z0-9])$/);
+  return m ? m[1].toUpperCase() : (label.trim() || '?');
+}
+
 // Per-variant breakdown for a split-tested (A/B) send. Metrics are apportioned by the
 // explore — these rows sum to the parent placement's totals shown on the collapsed row.
+// The extra metrics VariantGroup doesn't have dedicated columns for (spend, traffic,
+// starts, TOFU $, funded/funded $) go in its subhead line so no data is dropped.
 function VariantBreakdown({ variants }: { variants: PartnershipVariant[] }) {
-  const roasClr = (roas: number) => roas >= 150 ? '#22C55E' : roas >= 100 ? '#F59E0B' : '#EF4444';
-  return (
-    <div>
-      <p className="text-[11px] font-medium text-violet-300 uppercase tracking-wide mb-2">
-        Split test — {variants.length} variants
-      </p>
-      <div className="overflow-x-auto">
-        <table className="w-full text-xs">
-          <thead>
-            <tr className="text-zinc-500 border-b border-zinc-800">
-              <th className="text-left py-1.5 pr-3 font-medium">Variant</th>
-              <th className="text-left py-1.5 pr-3 font-medium">Headline</th>
-              <th className="text-right py-1.5 pr-3 font-medium">Spend</th>
-              <th className="text-right py-1.5 pr-3 font-medium">Traffic</th>
-              <th className="text-right py-1.5 pr-3 font-medium">Starts</th>
-              <th className="text-right py-1.5 pr-3 font-medium">TOFU $</th>
-              <th className="text-right py-1.5 pr-3 font-medium">Funded</th>
-              <th className="text-right py-1.5 pr-3 font-medium">Funded $</th>
-              <th className="text-right py-1.5 font-medium">ROAS</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-zinc-800/60">
-            {variants.map(v => (
-              <tr key={v.variantRecordId}>
-                <td className="py-1.5 pr-3 text-zinc-300 font-medium whitespace-nowrap">{v.variantLabel || v.variantRecordId}</td>
-                <td className="py-1.5 pr-3 text-zinc-400 max-w-[280px] truncate" title={v.headline}>{v.headline || '—'}</td>
-                <td className="py-1.5 pr-3 text-right font-mono text-zinc-300">{fmtC(v.spend)}</td>
-                <td className="py-1.5 pr-3 text-right font-mono text-zinc-400">{v.traffic > 0 ? fmtN(v.traffic) : '—'}</td>
-                <td className="py-1.5 pr-3 text-right font-mono text-zinc-400">{v.starts > 0 ? fmtN(v.starts) : '—'}</td>
-                <td className="py-1.5 pr-3 text-right font-mono text-zinc-400">{v.tofuAmount > 0 ? fmtC(v.tofuAmount) : '—'}</td>
-                <td className="py-1.5 pr-3 text-right font-mono text-zinc-400">{v.funded > 0 ? fmtN(v.funded) : '—'}</td>
-                <td className="py-1.5 pr-3 text-right font-mono text-zinc-300">{fmtC(v.fundedDollars)}</td>
-                <td className="py-1.5 text-right font-mono font-semibold" style={{ color: roasClr(v.roas) }}>{fmtP(v.roas)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
+  const confirmed = variants.filter(v => v.roas > 0);
+  const maxRoas = confirmed.length > 1 ? Math.max(...confirmed.map(v => v.roas)) : null;
+  const winnerCount = maxRoas !== null ? confirmed.filter(v => v.roas === maxRoas).length : 0;
+
+  const items: VariantGroupItem[] = variants.map(v => ({
+    id: v.variantRecordId,
+    label: shortVariantLabel(v.variantLabel || v.variantRecordId),
+    headline: v.headline || '(no headline captured)',
+    subhead: `Spend ${fmtC(v.spend)} · Traffic ${v.traffic > 0 ? fmtN(v.traffic) : '—'} · Starts ${v.starts > 0 ? fmtN(v.starts) : '—'} · TOFU ${v.tofuAmount > 0 ? fmtC(v.tofuAmount) : '—'} · Funded ${v.funded > 0 ? fmtN(v.funded) : '—'} (${fmtC(v.fundedDollars)})`,
+    roas: v.roas,
+    isWinner: winnerCount === 1 && v.roas === maxRoas,
+  }));
+
+  return <VariantGroup title={`Split test — ${variants.length} variants`} items={items} />;
 }
 
 function PartnershipsTrendChart({ rows, dateRange, customStart, customEnd, rangeLabel }: {
@@ -257,13 +246,18 @@ function PartnershipsTrendChart({ rows, dateRange, customStart, customEnd, range
 
   if (!mounted || points.length < 2) return null;
 
-  const axisColor = '#8899aa';
-  const gridColor = '#ffffff15';
+  // Resolved from design tokens (see cssVar above) — Chart.js draws to canvas
+  // and needs real color strings, not classNames.
+  const axisColor = cssVar('--color-text-tertiary', '#5E666D');
+  const gridColor = cssVar('--color-border', '#262B30');
+  const roasLineColor = cssVar('--color-accent', '#3B82F6');
+  const spendLineColor = cssVar('--color-neutral-data', '#6B7987');
+
   const chartData = {
     labels: points.map(p => p.label),
     datasets: [
-      { label: 'Funded ROAS %', data: points.map(p => parseFloat(p.roas.toFixed(1))), borderColor: '#2d8fa5', backgroundColor: '#2d8fa5', pointBackgroundColor: '#2d8fa5', tension: 0.3, yAxisID: 'yRoas' },
-      { label: 'Spend $', data: points.map(p => Math.round(p.spend)), borderColor: '#f59e0b', backgroundColor: '#f59e0b', pointBackgroundColor: '#f59e0b', tension: 0.3, yAxisID: 'ySpend' },
+      { label: 'Funded ROAS %', data: points.map(p => parseFloat(p.roas.toFixed(1))), borderColor: roasLineColor, backgroundColor: roasLineColor, pointBackgroundColor: roasLineColor, tension: 0.3, yAxisID: 'yRoas' },
+      { label: 'Spend $', data: points.map(p => Math.round(p.spend)), borderColor: spendLineColor, backgroundColor: spendLineColor, pointBackgroundColor: spendLineColor, tension: 0.3, yAxisID: 'ySpend' },
     ],
   };
   const options = {
@@ -274,19 +268,29 @@ function PartnershipsTrendChart({ rows, dateRange, customStart, customEnd, range
     },
     scales: {
       x: { ticks: { color: axisColor, font: { size: 10 } }, grid: { color: gridColor }, border: { color: gridColor } },
-      yRoas: { type: 'linear' as const, position: 'left' as const, ticks: { color: '#2d8fa5', font: { size: 10 }, callback: (v: unknown) => `${v}%` }, grid: { color: gridColor }, border: { color: gridColor } },
-      ySpend: { type: 'linear' as const, position: 'right' as const, ticks: { color: '#f59e0b', font: { size: 10 }, callback: (v: unknown) => `$${Number(v).toLocaleString('en-US', { notation: 'compact' })}` }, grid: { drawOnChartArea: false }, border: { color: gridColor } },
+      yRoas: { type: 'linear' as const, position: 'left' as const, ticks: { color: roasLineColor, font: { size: 10 }, callback: (v: unknown) => `${v}%` }, grid: { color: gridColor }, border: { color: gridColor } },
+      ySpend: { type: 'linear' as const, position: 'right' as const, ticks: { color: spendLineColor, font: { size: 10 }, callback: (v: unknown) => `$${Number(v).toLocaleString('en-US', { notation: 'compact' })}` }, grid: { drawOnChartArea: false }, border: { color: gridColor } },
     },
   };
   return (
-    <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-4">
+    <Card>
       <div className="mb-3">
-        <h4 className="text-sm font-semibold text-white">Ad Network Performance</h4>
-        <p className="text-xs text-zinc-500">{rangeLabel}</p>
+        <h4 className="text-section-heading text-text">Ad Network Performance</h4>
+        <p className="text-micro text-text-tertiary">{rangeLabel}</p>
       </div>
       <div style={{ height: '220px' }}><Line data={chartData} options={options} /></div>
-    </div>
+    </Card>
   );
+}
+
+interface PublisherAggregate {
+  publisher: string;
+  sends: number;
+  spend: number;
+  fundedDollars: number;
+  starts: number;
+  traffic: number;
+  avgRoas: number;
 }
 
 export default function PartnershipsTab({ dateRange = 'last_30d', customStart = '', customEnd = '', accountId = '', accountName = '', onOpenPublisherInDIS }: PartnershipsTabProps) {
@@ -505,7 +509,7 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
       starts: d.starts,
       traffic: d.traffic,
       avgRoas: d.spend > 0 ? (d.fundedDollars / d.spend) * 100 : 0,
-    }));
+    })).sort((a, b) => b.avgRoas - a.avgRoas);
   }, [filtered]);
 
 
@@ -526,11 +530,11 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
   const logSortArrow = (col: LogSortCol) => {
     // Date column: when null (default) show ↓ since default is date desc
     if (col === 'date') {
-      if (!logSort || logSort.col !== 'date') return <span className="text-zinc-500 ml-0.5">↓</span>;
-      return <span className="text-cyan-400 ml-0.5">{logSort.dir === 'asc' ? '↑' : '↓'}</span>;
+      if (!logSort || logSort.col !== 'date') return <span className="text-text-tertiary ml-0.5">↓</span>;
+      return <span className="text-accent ml-0.5">{logSort.dir === 'asc' ? '↑' : '↓'}</span>;
     }
-    if (!logSort || logSort.col !== col) return <span className="text-zinc-700 ml-0.5">↕</span>;
-    return <span className="text-cyan-400 ml-0.5">{logSort.dir === 'desc' ? '↓' : '↑'}</span>;
+    if (!logSort || logSort.col !== col) return <span className="text-text-tertiary ml-0.5">↕</span>;
+    return <span className="text-accent ml-0.5">{logSort.dir === 'desc' ? '↓' : '↑'}</span>;
   };
 
   function startResize(col: string, e: React.MouseEvent) {
@@ -639,27 +643,45 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
           {[0,1,2,3].map(i => <SkeletonCard key={i} />)}
         </div>
-        <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-6 animate-pulse space-y-3">
-          {[0,1,2].map(i => <div key={i} className="h-4 bg-zinc-700 rounded w-full" />)}
-        </div>
+        <Card className="animate-pulse space-y-3">
+          {[0,1,2].map(i => <div key={i} className="h-4 bg-border-strong rounded w-full" />)}
+        </Card>
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="bg-red-950 border border-red-700 rounded-xl px-4 py-3 text-red-300 text-sm">{error}</div>
+      <div className="bg-negative/10 border border-negative/30 rounded-[var(--radius)] px-4 py-3 text-negative text-body">{error}</div>
     );
   }
+
+  // Grouped-by-publisher table columns
+  const canNav = !!onOpenPublisherInDIS;
+  const publisherColumns: DataTableColumn<PublisherAggregate>[] = [
+    {
+      key: 'publisher',
+      header: 'Publisher',
+      render: p => (
+        <span className="flex items-center gap-1.5">
+          {p.publisher}
+          {canNav && <span className="text-text-tertiary opacity-0 group-hover:opacity-100 transition-opacity">→ View in Newsletter Library</span>}
+        </span>
+      ),
+    },
+    { key: 'sends', header: 'Sends', numeric: true, render: p => p.sends },
+    { key: 'spend', header: 'Spend', numeric: true, render: p => fmtC(p.spend) },
+    { key: 'avgRoas', header: 'Avg ROAS', numeric: true, render: p => <span className={`font-semibold ${roasColor(p.avgRoas)}`}>{fmtP(p.avgRoas)}</span> },
+    { key: 'fundedDollars', header: 'Funded $', numeric: true, render: p => fmtC(p.fundedDollars) },
+    { key: 'starts', header: 'Starts', numeric: true, render: p => p.starts > 0 ? fmtN(p.starts) : '—' },
+    { key: 'traffic', header: 'Traffic', numeric: true, render: p => p.traffic > 0 ? fmtN(p.traffic) : '—' },
+  ];
 
   return (
     <div className="space-y-6">
 
       {/* Header */}
-      <div>
-        <h2 className="text-lg font-semibold text-white">Placement Performance</h2>
-        <p className="text-xs text-zinc-500 mt-0.5">Send performance and trends across all placements</p>
-      </div>
+      <PageHeader title="Placement Performance" subtitle="Send performance and trends across all placements" />
 
       {/* Partnership Performance chart */}
       {filtered.length >= 2 && (() => {
@@ -682,222 +704,158 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
         );
       })()}
 
-      {/* KPI cards — six Looker metrics in two rows matching Pacing tab style */}
-      {(() => {
-        const valFS = (s: string): number => s.length > 10 ? 22 : s.length > 7 ? 26 : 30;
-        const lbl: React.CSSProperties = { fontSize: 11, color: '#8EACC8', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 8 };
-        const card = 'bg-zinc-800 border border-zinc-700 rounded-xl p-4 text-center flex flex-col items-center justify-center';
-        const roasColor = overallRoas >= 150 ? '#22C55E' : overallRoas >= 100 ? '#F59E0B' : '#EF4444';
-        return (
-          <div className="space-y-2">
-            <div className="grid grid-cols-3 gap-2">
-              {(() => { const v = fmtN(totalTraffic); return (
-                <div className={card}><p style={lbl}>Traffic</p><p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1 }}>{v}</p></div>
-              ); })()}
-              {(() => { const v = fmtN(totalStarts); return (
-                <div className={card}><p style={lbl}>Starts</p><p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1 }}>{v}</p></div>
-              ); })()}
-              {(() => { const v = totalTofuAmount > 0 ? fmtC(totalTofuAmount) : '—'; return (
-                <div className={card}><p style={lbl}>TOFU $</p><p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1 }}>{v}</p></div>
-              ); })()}
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              {(() => { const v = fmtC(totalFunded); return (
-                <div className={card}><p style={lbl}>Funded $</p><p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1 }}>{v}</p></div>
-              ); })()}
-              {(() => { const v = fmtC(totalSpend); return (
-                <div className={card}><p style={lbl}>Total Spend</p><p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1 }}>{v}</p></div>
-              ); })()}
-              {(() => { const v = fmtP(overallRoas); return (
-                <div className={card}><p style={lbl}>ROAS</p><p style={{ fontSize: valFS(v), fontWeight: 700, color: roasColor, lineHeight: 1.1 }}>{v}</p></div>
-              ); })()}
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              {(() => { const v = fmtN(totalFundedCount); return (
-                <div className={`${card} col-span-3`}><p style={lbl}>Total # of Funded Investments</p><p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1 }}>{v}</p></div>
-              ); })()}
-            </div>
-          </div>
-        );
-      })()}
-
+      {/* KPI tiles — six Looker metrics in two rows plus one full-width total */}
+      <div className="space-y-2">
+        <div className="grid grid-cols-3 gap-2">
+          <KPITile label="Traffic" value={fmtN(totalTraffic)} />
+          <KPITile label="Starts" value={fmtN(totalStarts)} />
+          <KPITile label="TOFU $" value={totalTofuAmount > 0 ? fmtC(totalTofuAmount) : '—'} />
+        </div>
+        <div className="grid grid-cols-3 gap-2">
+          <KPITile label="Funded $" value={fmtC(totalFunded)} />
+          <KPITile label="Total Spend" value={fmtC(totalSpend)} />
+          <KPITile label="ROAS" value={fmtP(overallRoas)} valueClassName={roasColor(overallRoas)} />
+        </div>
+        <div className="grid grid-cols-3 gap-2">
+          <KPITile label="Total # of Funded Investments" value={fmtN(totalFundedCount)} className="col-span-3" />
+        </div>
+      </div>
 
       {/* TODO: restore Content Intelligence when headline data is available. The AI agent handles content analysis instead. */}
 
       {/* Send Log */}
-      <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
-        {/* Header + controls */}
-        <div className="px-4 py-3 border-b border-zinc-700 space-y-2.5">
-          <div className="flex items-center justify-between gap-3 flex-wrap">
-            <div>
-              <h3 className="text-sm font-semibold text-white">Send Log</h3>
-              <p className="text-xs text-zinc-500 mt-0.5">
-                {groupByPublisher
-                  ? `${publisherAggregates.length} publishers in selected period`
-                  : logSearch.trim()
-                    ? `Showing ${searchFiltered.length} of ${displayRows.length} sends`
-                    : `${displayRows.length} sends${selectedPublisher !== 'all' ? ` · ${selectedPublisher}` : ' in selected period'}`}
-              </p>
-            </div>
-            <div className="flex items-center gap-2 flex-wrap">
-              {/* Group by Publisher toggle */}
-              <button
-                onClick={() => setGroupByPublisher(g => !g)}
-                className={`text-xs px-3 py-1.5 rounded-lg border transition-colors font-medium ${groupByPublisher ? 'bg-cyan-900/60 border-cyan-700 text-cyan-300' : 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:text-zinc-200'}`}
-              >
-                Group by Publisher
-              </button>
-              {!groupByPublisher && publishersInPeriod.length > 1 && (
-                <select
-                  value={selectedPublisher}
-                  onChange={e => setSelectedPublisher(e.target.value)}
-                  className="bg-zinc-800 border border-zinc-600 rounded-lg px-2.5 py-1.5 text-xs text-zinc-300 focus:outline-none focus:border-cyan-400 cursor-pointer"
-                >
-                  <option value="all">All Publishers</option>
-                  {publishersInPeriod.map(p => (
-                    <option key={p} value={p}>{p}</option>
-                  ))}
-                </select>
-              )}
-            </div>
-          </div>
-          {/* Keyword search — only shown in individual row mode */}
-          {!groupByPublisher && (
-            <div className="relative">
-              <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-500 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-              </svg>
-              <input
-                type="text"
-                value={logSearch}
-                onChange={e => setLogSearch(e.target.value)}
-                placeholder="Search placements, publishers…"
-                className="w-full bg-zinc-800 border border-zinc-700 rounded-lg pl-8 pr-8 py-1.5 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-cyan-500"
-              />
-              {logSearch && (
-                <button
-                  onClick={() => setLogSearch('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 transition-colors text-sm leading-none"
-                >×</button>
-              )}
-            </div>
-          )}
-        </div>
+      <div>
+        <h3 className="text-section-heading text-text">Send Log</h3>
+        <p className="text-micro text-text-tertiary mt-0.5">
+          {groupByPublisher
+            ? `${publisherAggregates.length} publishers in selected period`
+            : logSearch.trim()
+              ? `Showing ${searchFiltered.length} of ${displayRows.length} sends`
+              : `${displayRows.length} sends${selectedPublisher !== 'all' ? ` · ${selectedPublisher}` : ' in selected period'}`}
+        </p>
+      </div>
 
-        {groupByPublisher ? (
-          /* Grouped: publisher-level aggregates */
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="bg-zinc-800/50 border-b border-zinc-700 text-zinc-400 font-medium">
-                  <th className="text-left px-4 py-2.5">Publisher</th>
-                  <th className="text-right px-3 py-2.5">Sends</th>
-                  <th className="text-right px-3 py-2.5">Spend</th>
-                  <th className="text-right px-3 py-2.5">Avg ROAS</th>
-                  <th className="text-right px-3 py-2.5">Funded $</th>
-                  <th className="text-right px-3 py-2.5">Starts</th>
-                  <th className="text-right px-3 py-2.5">Traffic</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-800">
-                {[...publisherAggregates].sort((a, b) => b.avgRoas - a.avgRoas).map(p => {
-                  const roasClr = p.avgRoas >= 150 ? '#22C55E' : p.avgRoas >= 100 ? '#F59E0B' : '#EF4444';
-                  const canNav = !!onOpenPublisherInDIS;
-                  return (
-                    <tr
-                      key={p.publisher}
-                      className={`hover:bg-zinc-800/40 transition-colors group ${canNav ? 'cursor-pointer' : ''}`}
-                      onClick={() => canNav && onOpenPublisherInDIS(p.publisher)}
-                    >
-                      <td className="px-4 py-2.5 text-zinc-200 font-medium">
-                        {p.publisher}
-                        {canNav && <span className="text-zinc-600 ml-1.5 opacity-0 group-hover:opacity-100 transition-opacity">→ View in Newsletter Library</span>}
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-mono text-zinc-300">{p.sends}</td>
-                      <td className="px-3 py-2.5 text-right font-mono text-zinc-300">{fmtC(p.spend)}</td>
-                      <td className="px-3 py-2.5 text-right font-mono font-semibold" style={{ color: roasClr }}>{fmtP(p.avgRoas)}</td>
-                      <td className="px-3 py-2.5 text-right font-mono text-zinc-300">{fmtC(p.fundedDollars)}</td>
-                      <td className="px-3 py-2.5 text-right font-mono text-zinc-400">{p.starts > 0 ? fmtN(p.starts) : '—'}</td>
-                      <td className="px-3 py-2.5 text-right font-mono text-zinc-400">{p.traffic > 0 ? fmtN(p.traffic) : '—'}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+      {/* Send Log controls — one filter row: the group toggle, publisher select
+          (individual-row mode), and search (individual-row mode) */}
+      <ControlStrip>
+        <Tab active={groupByPublisher} onClick={() => setGroupByPublisher(g => !g)}>
+          Group by Publisher
+        </Tab>
+        {!groupByPublisher && publishersInPeriod.length > 1 && (
+          <select
+            value={selectedPublisher}
+            onChange={e => setSelectedPublisher(e.target.value)}
+            className="bg-surface-raised border border-border rounded-[var(--radius-sm)] px-2.5 py-1.5 text-body text-text focus:outline-none focus:border-accent cursor-pointer"
+          >
+            <option value="all">All Publishers</option>
+            {publishersInPeriod.map(p => (
+              <option key={p} value={p}>{p}</option>
+            ))}
+          </select>
+        )}
+        {!groupByPublisher && (
+          <div className="relative flex-1 min-w-[200px]">
+            <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-text-tertiary pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+            <input
+              type="text"
+              value={logSearch}
+              onChange={e => setLogSearch(e.target.value)}
+              placeholder="Search placements, publishers…"
+              className="w-full bg-surface-raised border border-border rounded-[var(--radius-sm)] pl-8 pr-8 py-1.5 text-body text-text placeholder-text-tertiary focus:outline-none focus:border-accent"
+            />
+            {logSearch && (
+              <button
+                onClick={() => setLogSearch('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-tertiary hover:text-text transition-colors text-body leading-none"
+              >×</button>
+            )}
           </div>
-        ) : (
+        )}
+      </ControlStrip>
+
+      {groupByPublisher ? (
+        /* Grouped: publisher-level aggregates */
+        <DataTable
+          columns={publisherColumns}
+          rows={publisherAggregates}
+          rowKey={p => p.publisher}
+          onRowClick={canNav ? (p => onOpenPublisherInDIS!(p.publisher)) : undefined}
+        />
+      ) : (
+        <Card padding="none">
           <>
             {/* Top scroll mirror */}
-            <div ref={topScrollRef} className="overflow-x-auto overflow-y-hidden bg-zinc-800/30 border-b border-zinc-700/50" style={{ height: '10px' }}>
+            <div ref={topScrollRef} className="overflow-x-auto overflow-y-hidden bg-surface-raised border-b border-border" style={{ height: '10px' }}>
               <div style={{ width: '1100px', height: '1px' }} />
             </div>
 
             <div ref={tableWrapRef} className="overflow-x-auto">
               {displayRows.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-16 text-zinc-500 gap-2">
-                  <p className="text-sm font-medium">No sends in this date range</p>
-                  <p className="text-xs">Try a wider date range</p>
+                <div className="flex flex-col items-center justify-center py-16 text-text-tertiary gap-2">
+                  <p className="text-body font-medium text-text-secondary">No sends in this date range</p>
+                  <p className="text-micro">Try a wider date range</p>
                 </div>
               ) : searchFiltered.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-16 text-zinc-500 gap-2">
-                  <p className="text-sm font-medium">No sends match &ldquo;{logSearch}&rdquo;</p>
-                  <button onClick={() => setLogSearch('')} className="text-xs text-cyan-500 hover:text-cyan-400">Clear search</button>
+                <div className="flex flex-col items-center justify-center py-16 text-text-tertiary gap-2">
+                  <p className="text-body font-medium text-text-secondary">No sends match &ldquo;{logSearch}&rdquo;</p>
+                  <Button variant="ghost" className="text-micro" onClick={() => setLogSearch('')}>Clear search</Button>
                 </div>
               ) : (
-                <table className="w-full text-xs" style={{ minWidth: '1100px', tableLayout: 'fixed' }}>
+                <table className="w-full text-body" style={{ minWidth: '1100px', tableLayout: 'fixed' }}>
                   <thead>
-                    <tr className="bg-zinc-800/50 border-b border-zinc-700 text-zinc-400 font-medium">
-                      <th onClick={() => handleLogSort('date')} style={{ width: colWidths.date, position: 'relative' }} className="text-left px-4 py-2.5 cursor-pointer hover:text-zinc-200 select-none">
+                    <tr className="bg-surface-raised border-b border-border text-text-secondary font-medium">
+                      <th onClick={() => handleLogSort('date')} style={{ width: colWidths.date, position: 'relative' }} className="text-left px-4 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none">
                         Date {logSortArrow('date')}
-                        <div onMouseDown={e => startResize('date', e)} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-cyan-500/30 z-10" />
+                        <div onMouseDown={e => startResize('date', e)} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
                       </th>
-                      <th style={{ width: colWidths.publisher, position: 'relative' }} className="text-left px-3 py-2.5 select-none">Publisher
-                        <div onMouseDown={e => startResize('publisher', e)} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-cyan-500/30 z-10" />
+                      <th style={{ width: colWidths.publisher, position: 'relative' }} className="text-left px-3 py-2.5 text-label uppercase select-none">Publisher
+                        <div onMouseDown={e => startResize('publisher', e)} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
                       </th>
-                      <th style={{ width: colWidths.placement, position: 'relative' }} className="text-left px-3 py-2.5 select-none">Placement
-                        <div onMouseDown={e => startResize('placement', e)} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-cyan-500/30 z-10" />
+                      <th style={{ width: colWidths.placement, position: 'relative' }} className="text-left px-3 py-2.5 text-label uppercase select-none">Placement
+                        <div onMouseDown={e => startResize('placement', e)} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
                       </th>
-                      <th onClick={() => handleLogSort('spend')} style={{ width: colWidths.spend, position: 'relative' }} className="text-center px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none">
+                      <th onClick={() => handleLogSort('spend')} style={{ width: colWidths.spend, position: 'relative' }} className="text-center px-3 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none">
                         Spend {logSortArrow('spend')}
-                        <div onMouseDown={e => { e.stopPropagation(); startResize('spend', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-cyan-500/30 z-10" />
+                        <div onMouseDown={e => { e.stopPropagation(); startResize('spend', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
                       </th>
-                      <th onClick={() => handleLogSort('traffic')} style={{ width: colWidths.traffic, position: 'relative' }} className="text-center px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none">
+                      <th onClick={() => handleLogSort('traffic')} style={{ width: colWidths.traffic, position: 'relative' }} className="text-center px-3 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none">
                         Traffic {logSortArrow('traffic')}
-                        <div onMouseDown={e => { e.stopPropagation(); startResize('traffic', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-cyan-500/30 z-10" />
+                        <div onMouseDown={e => { e.stopPropagation(); startResize('traffic', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
                       </th>
-                      <th onClick={() => handleLogSort('starts')} style={{ width: colWidths.starts, position: 'relative' }} className="text-center px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none">
+                      <th onClick={() => handleLogSort('starts')} style={{ width: colWidths.starts, position: 'relative' }} className="text-center px-3 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none">
                         Starts {logSortArrow('starts')}
-                        <div onMouseDown={e => { e.stopPropagation(); startResize('starts', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-cyan-500/30 z-10" />
+                        <div onMouseDown={e => { e.stopPropagation(); startResize('starts', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
                       </th>
-                      <th onClick={() => handleLogSort('cpStart')} style={{ width: colWidths.cpStart, position: 'relative' }} className="text-center px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none">
+                      <th onClick={() => handleLogSort('cpStart')} style={{ width: colWidths.cpStart, position: 'relative' }} className="text-center px-3 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none">
                         Cost/Start {logSortArrow('cpStart')}
-                        <div onMouseDown={e => { e.stopPropagation(); startResize('cpStart', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-cyan-500/30 z-10" />
+                        <div onMouseDown={e => { e.stopPropagation(); startResize('cpStart', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
                       </th>
-                      <th onClick={() => handleLogSort('tofu')} style={{ width: colWidths.tofu, position: 'relative' }} className="text-center px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none">
+                      <th onClick={() => handleLogSort('tofu')} style={{ width: colWidths.tofu, position: 'relative' }} className="text-center px-3 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none">
                         TOFU $ {logSortArrow('tofu')}
-                        <div onMouseDown={e => { e.stopPropagation(); startResize('tofu', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-cyan-500/30 z-10" />
+                        <div onMouseDown={e => { e.stopPropagation(); startResize('tofu', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
                       </th>
-                      <th onClick={() => handleLogSort('cpTofu')} style={{ width: colWidths.cpTofu, position: 'relative' }} className="text-center px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none">
+                      <th onClick={() => handleLogSort('cpTofu')} style={{ width: colWidths.cpTofu, position: 'relative' }} className="text-center px-3 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none">
                         Cost/TOFU {logSortArrow('cpTofu')}
-                        <div onMouseDown={e => { e.stopPropagation(); startResize('cpTofu', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-cyan-500/30 z-10" />
+                        <div onMouseDown={e => { e.stopPropagation(); startResize('cpTofu', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
                       </th>
-                      <th onClick={() => handleLogSort('funded')} style={{ width: colWidths.funded, position: 'relative' }} className="text-center px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none">
+                      <th onClick={() => handleLogSort('funded')} style={{ width: colWidths.funded, position: 'relative' }} className="text-center px-3 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none">
                         Funded $ {logSortArrow('funded')}
-                        <div onMouseDown={e => { e.stopPropagation(); startResize('funded', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-cyan-500/30 z-10" />
+                        <div onMouseDown={e => { e.stopPropagation(); startResize('funded', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
                       </th>
-                      <th onClick={() => handleLogSort('roas')} style={{ width: colWidths.roas, position: 'relative' }} className="text-center px-3 py-2.5 cursor-pointer hover:text-zinc-200 select-none">
+                      <th onClick={() => handleLogSort('roas')} style={{ width: colWidths.roas, position: 'relative' }} className="text-center px-3 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none">
                         ROAS {logSortArrow('roas')}
-                        <div onMouseDown={e => { e.stopPropagation(); startResize('roas', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-cyan-500/30 z-10" />
+                        <div onMouseDown={e => { e.stopPropagation(); startResize('roas', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
                       </th>
                       <th style={{ width: 32 }} className="px-2 py-2.5" />
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-zinc-800">
+                  <tbody className="divide-y divide-border">
                     {searchFiltered.map((row, i) => {
                       const rowKey = `${row.date}|${row.publisher}|${row.placement}|${i}`;
                       const isOpen = expandedRowKey === rowKey;
                       const roas = row.spend > 0 ? Math.round((row.fundedDollars / row.spend) * 100) : 0;
-                      const roasClr = roas >= 150 ? '#22C55E' : roas >= 100 ? '#F59E0B' : '#EF4444';
 
                       // Match content repo article (issuer-scoped to prevent cross-issuer bleed)
                       const caRow = lookupCaRow(row);
@@ -905,19 +863,19 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
                       return (
                         <React.Fragment key={rowKey}>
                           <tr
-                            className={`transition-colors align-middle cursor-pointer group ${isOpen ? 'bg-zinc-800/50' : 'hover:bg-zinc-800/40'}`}
+                            className={`transition-colors align-middle cursor-pointer group ${isOpen ? 'bg-surface-raised' : 'hover:bg-surface-raised'}`}
                             onClick={() => setExpandedRowKey(isOpen ? null : rowKey)}
                           >
-                            <td className="px-4 py-3 text-zinc-400 whitespace-nowrap overflow-hidden text-ellipsis">{row.date}</td>
-                            <td className="px-3 py-3 text-zinc-200 font-medium overflow-hidden">
+                            <td className="px-4 py-3 text-text-secondary whitespace-nowrap overflow-hidden text-ellipsis">{row.date}</td>
+                            <td className="px-3 py-3 text-text font-medium overflow-hidden">
                               <div className="truncate"><Highlight text={row.publisher} query={logSearch} /></div>
                             </td>
-                            <td className="px-3 py-3 text-zinc-400 overflow-hidden">
+                            <td className="px-3 py-3 text-text-secondary overflow-hidden">
                               <div className="truncate flex items-center gap-1.5">
                                 <Highlight text={row.placement} query={logSearch} />
                                 {row.variants && row.variants.length > 1 && (
                                   <span
-                                    className="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-violet-500/15 text-violet-300 border border-violet-500/30"
+                                    className="shrink-0 text-micro font-semibold px-1.5 py-0.5 rounded-full bg-accent-subtle text-accent"
                                     title={`Split-tested — ${row.variants.length} variants`}
                                   >
                                     {row.variants.length === 2 ? 'A/B' : `${row.variants.length}V`}
@@ -925,31 +883,31 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
                                 )}
                               </div>
                             </td>
-                            <td className="px-3 py-3 text-center font-mono text-zinc-200">{fmtC(row.spend)}</td>
-                            <td className="px-3 py-3 text-center font-mono text-zinc-300">{(row.traffic ?? 0) > 0 ? fmtN(row.traffic!) : '—'}</td>
-                            <td className="px-3 py-3 text-center font-mono text-zinc-300">{(row.starts ?? 0) > 0 ? fmtN(row.starts!) : '—'}</td>
-                            <td className="px-3 py-3 text-center font-mono text-zinc-300">{(row.starts ?? 0) > 0 ? fmtC(row.spend / row.starts!) : '—'}</td>
-                            <td className="px-3 py-3 text-center font-mono text-zinc-300">{(row.tofuAmount ?? 0) > 0 ? fmtC(row.tofuAmount!) : '—'}</td>
-                            <td className="px-3 py-3 text-center font-mono text-zinc-300">{(row.tofuCount ?? 0) > 0 ? fmtC(row.spend / row.tofuCount!) : '—'}</td>
-                            <td className="px-3 py-3 text-center font-mono text-zinc-200">{fmtC(row.fundedDollars)}</td>
-                            <td className="px-3 py-3 text-center font-mono font-semibold" style={{ color: roasClr }}>{fmtP(roas)}</td>
+                            <td className="px-3 py-3 text-center font-mono tabular-nums text-text">{fmtC(row.spend)}</td>
+                            <td className="px-3 py-3 text-center font-mono tabular-nums text-text-secondary">{(row.traffic ?? 0) > 0 ? fmtN(row.traffic!) : '—'}</td>
+                            <td className="px-3 py-3 text-center font-mono tabular-nums text-text-secondary">{(row.starts ?? 0) > 0 ? fmtN(row.starts!) : '—'}</td>
+                            <td className="px-3 py-3 text-center font-mono tabular-nums text-text-secondary">{(row.starts ?? 0) > 0 ? fmtC(row.spend / row.starts!) : '—'}</td>
+                            <td className="px-3 py-3 text-center font-mono tabular-nums text-text-secondary">{(row.tofuAmount ?? 0) > 0 ? fmtC(row.tofuAmount!) : '—'}</td>
+                            <td className="px-3 py-3 text-center font-mono tabular-nums text-text-secondary">{(row.tofuCount ?? 0) > 0 ? fmtC(row.spend / row.tofuCount!) : '—'}</td>
+                            <td className="px-3 py-3 text-center font-mono tabular-nums text-text">{fmtC(row.fundedDollars)}</td>
+                            <td className={`px-3 py-3 text-center font-mono tabular-nums font-semibold ${roasColor(roas)}`}>{fmtP(roas)}</td>
                             <td className="px-2 py-3 text-right">
-                              <span className={`text-zinc-500 transition-colors text-base leading-none ${isOpen ? 'text-zinc-300' : 'opacity-0 group-hover:opacity-100'}`}>
+                              <span className={`text-text-tertiary transition-colors text-body leading-none ${isOpen ? 'text-text-secondary' : 'opacity-0 group-hover:opacity-100'}`}>
                                 {isOpen ? '▲' : '▼'}
                               </span>
                             </td>
                           </tr>
                           {isOpen && (
-                            <tr className="border-b border-zinc-800">
+                            <tr className="border-b border-border">
                               <td colSpan={12} className="p-0">
-                                <div className="px-5 py-4 space-y-4" style={{ backgroundColor: '#0f1a24' }}>
+                                <div className="px-5 py-4 space-y-4 bg-surface-raised">
                                   {row.variants && row.variants.length > 1 && (
                                     <VariantBreakdown variants={row.variants} />
                                   )}
                                   {caRow ? (
                                     <ArticlePreview caRow={caRow} headline={row.headline} />
                                   ) : (
-                                    <p className="text-sm text-zinc-500 italic">Article Not Available</p>
+                                    <p className="text-body text-text-tertiary italic">Article Not Available</p>
                                   )}
                                 </div>
                               </td>
@@ -964,13 +922,12 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
             </div>
 
             {/* Bottom scroll mirror */}
-            <div ref={botScrollRef} className="overflow-x-auto overflow-y-hidden bg-zinc-800/30 border-t border-zinc-700/50" style={{ height: '10px' }}>
+            <div ref={botScrollRef} className="overflow-x-auto overflow-y-hidden bg-surface-raised border-t border-border" style={{ height: '10px' }}>
               <div style={{ width: '1100px', height: '1px' }} />
             </div>
           </>
-        )}
-      </div>
-
+        </Card>
+      )}
 
     </div>
   );

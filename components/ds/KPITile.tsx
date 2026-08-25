@@ -24,16 +24,22 @@ export interface KPITileProps {
   value: string | number;
   /** Optional secondary line below the value — e.g. "+12% vs prior period". */
   delta?: KPITileDelta;
+  /**
+   * Overrides the value's color class — e.g. pass roasColor(roas) from ds/roas.ts
+   * when the number itself (not a separate delta line) needs semantic coloring.
+   * Defaults to the neutral text token.
+   */
+  valueClassName?: string;
   className?: string;
 }
 
-export default function KPITile({ label, value, delta, className = '' }: KPITileProps) {
+export default function KPITile({ label, value, delta, valueClassName, className = '' }: KPITileProps) {
   return (
     <div
       className={`bg-surface border border-border rounded-[var(--radius)] p-4 text-center flex flex-col items-center justify-center gap-1 ${className}`}
     >
       <p className="text-label text-text-secondary uppercase">{label}</p>
-      <p className="text-display text-text tabular-nums">{value}</p>
+      <p className={`text-display tabular-nums ${valueClassName || 'text-text'}`}>{value}</p>
       {delta && <p className={`text-micro tabular-nums ${TONE_CLASS[delta.tone]}`}>{delta.label}</p>}
     </div>
   );

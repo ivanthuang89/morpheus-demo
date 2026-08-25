@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import type { DisRow } from '@/lib/dis';
 import { safeExternalUrl } from '@/lib/safe-url';
 import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
-import { Card, PageHeader, ControlStrip, Button, Tab, VariantGroup, StatRail, type VariantGroupItem, type StatRailStats } from '@/components/ds';
+import { Card, PageHeader, ControlStrip, Button, Tab, VariantGroup, StatRail, SearchableSelect, type VariantGroupItem, type StatRailStats } from '@/components/ds';
 import { Line } from 'react-chartjs-2';
 import {
   Chart as ChartJS,
@@ -1200,9 +1200,20 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
                 if (item.kind === 'single') {
                   const row = item.row;
                   const key = `single-${i}-${row.pdfUrl}`;
+                  // row.isSplit here means this placement WAS a split test in Looker but
+                  // only this one variant's creative got captured (see groupedFiltered's
+                  // group-of-one demotion above) — give it the same bounded/rail treatment
+                  // as a real VariantGroup so a partial split reads as "part of a group",
+                  // not a plain send. Genuine non-split sends stay flat, no change.
                   return (
                     <div key={key} className="px-5 py-4">
-                      <RepoRowBody row={row} keyword={keyword} />
+                      {row.isSplit ? (
+                        <Card padding="md" raised borderStrong accentRail>
+                          <RepoRowBody row={row} keyword={keyword} />
+                        </Card>
+                      ) : (
+                        <RepoRowBody row={row} keyword={keyword} />
+                      )}
                     </div>
                   );
                 }
@@ -3109,83 +3120,6 @@ function PublisherDetail({
         );
       })()}
 
-    </div>
-  );
-}
-
-// ── Searchable select (combobox) ──────────────────────────────────────────────
-
-function SearchableSelect({
-  options, value, onChange, placeholder, className,
-}: {
-  options: string[]; value: string; onChange: (v: string) => void;
-  placeholder?: string; className?: string;
-}) {
-  const [query, setQuery] = useState(value);
-  const [open, setOpen] = useState(false);
-  const [hiIdx, setHiIdx] = useState(-1);
-  const wrapRef = useRef<HTMLDivElement>(null);
-  const listRef = useRef<HTMLUListElement>(null);
-
-  useEffect(() => { if (!value) setQuery(''); else setQuery(value); }, [value]);
-
-  const filtered = useMemo(() =>
-    query.trim() === ''
-      ? options
-      : options.filter(o => o.toLowerCase().includes(query.toLowerCase())),
-    [options, query],
-  );
-
-  useEffect(() => { setHiIdx(-1); }, [filtered]);
-
-  useEffect(() => {
-    function handleClick(e: MouseEvent) {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
-    }
-    document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
-  }, []);
-
-  function select(o: string) { onChange(o); setQuery(o); setOpen(false); setHiIdx(-1); }
-  function clear(e: React.MouseEvent) { e.stopPropagation(); onChange(''); setQuery(''); setOpen(false); }
-
-  function onKeyDown(e: React.KeyboardEvent) {
-    if (!open) { if (e.key === 'ArrowDown' || e.key === 'Enter') setOpen(true); return; }
-    if (e.key === 'ArrowDown') { e.preventDefault(); const next = Math.min(hiIdx + 1, filtered.length - 1); setHiIdx(next); listRef.current?.children[next]?.scrollIntoView({ block: 'nearest' }); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); const prev = Math.max(hiIdx - 1, 0); setHiIdx(prev); listRef.current?.children[prev]?.scrollIntoView({ block: 'nearest' }); }
-    else if (e.key === 'Enter') { if (hiIdx >= 0 && filtered[hiIdx]) select(filtered[hiIdx]); e.preventDefault(); }
-    else if (e.key === 'Escape') setOpen(false);
-  }
-
-  return (
-    <div ref={wrapRef} className={`relative ${className ?? ''}`}>
-      <input
-        type="text"
-        value={query}
-        onChange={e => { setQuery(e.target.value); onChange(''); setOpen(true); }}
-        onFocus={() => setOpen(true)}
-        onKeyDown={onKeyDown}
-        placeholder={placeholder}
-        autoComplete="off"
-        className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 pr-7 py-2 text-sm text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-cyan-500"
-      />
-      {value && (
-        <button onMouseDown={clear} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 transition-colors leading-none">×</button>
-      )}
-      {open && filtered.length > 0 && (
-        <ul ref={listRef} className="absolute z-50 mt-1 w-full bg-zinc-800 border border-zinc-700 rounded-lg shadow-xl max-h-56 overflow-y-auto">
-          {filtered.map((o, i) => (
-            <li
-              key={o}
-              title={o}
-              onMouseDown={() => select(o)}
-              className={`px-3 py-2 text-sm cursor-pointer truncate ${i === hiIdx ? 'bg-zinc-700 text-white' : 'text-zinc-200 hover:bg-zinc-700'}`}
-            >
-              {o}
-            </li>
-          ))}
-        </ul>
-      )}
     </div>
   );
 }

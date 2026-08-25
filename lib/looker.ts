@@ -535,6 +535,35 @@ export async function fetchNewsletterData(portalId?: string): Promise<LookerNews
   return mapped;
 }
 
+// Total spend per portal over a recent window — used to rank Placement Performance's
+// "pick an issuer" quick-select suggestions by current top spend. Filters server-side on
+// flight_date ("N days"
+// is Looker's relative-date filter syntax) instead of pulling an unsorted, uncapped range
+// and slicing client-side — fetchNewsletterData's 5000-row cap spans this explore's full
+// history (years), so an unfiltered pull could miss recent rows entirely depending on
+// whatever order Looker happens to return them in.
+export async function fetchRecentSpendByPortal(days = 7): Promise<{ portalId: string; spend: number }[]> {
+  const fields = [
+    'int_partnership_metrics.flight_date',
+    'int_partnership_metrics.portal_id',
+    'int_partnership_metrics.total_cost',
+  ];
+  const filters: Record<string, string> = {
+    'int_partnership_metrics.flight_date': `${days} days`,
+  };
+
+  const rows = await queryLookerExplore('marketing_performance', 'partnership_metrics', fields, filters, 5000);
+  console.log(`[looker] fetchRecentSpendByPortal: ${rows.length} rows in the last ${days} days (all portals)`);
+
+  const totals = new Map<string, number>();
+  for (const r of rows) {
+    const portalId = String(r['int_partnership_metrics.portal_id'] ?? '');
+    if (!portalId) continue;
+    totals.set(portalId, (totals.get(portalId) ?? 0) + n(r['int_partnership_metrics.total_cost']));
+  }
+  return [...totals.entries()].map(([portalId, spend]) => ({ portalId, spend }));
+}
+
 export interface LookerVariantRow {
   isoDate:         string;
   date:            string;

@@ -1,29 +1,26 @@
 import { AD_ACCOUNTS } from '@/lib/accounts';
-import { fetchNewsletterData } from '@/lib/looker';
+import { fetchRecentSpendByPortal } from '@/lib/looker';
 
 export const runtime = 'nodejs';
 
-// Also resolves which account had the most recent placement (across ALL portals, one
-// capped Looker call) so Placement Performance can default to it instead of landing on
-// a blank "select an issuer" wall. isoDate is "YYYY-MM-DD", so plain string comparison
-// sorts correctly without parsing.
+// Resolves the top-spending accounts (last 7 days — the same window as the "Last 7d" range
+// elsewhere in the app), ranked highest first. Placement Performance uses this to prioritize
+// its "pick an issuer" quick-select buttons toward the accounts with active current spend,
+// rather than an arbitrary alphabetical slice.
 export async function GET() {
-  let mostRecentAccountId: string | null = null;
+  let topSpendAccountIds: string[] = [];
   try {
-    const rows = await fetchNewsletterData();
-    let latest: { isoDate: string; portalId: string } | null = null;
-    for (const r of rows) {
-      if (!r.portalId || !r.isoDate) continue;
-      if (!latest || r.isoDate > latest.isoDate) latest = { isoDate: r.isoDate, portalId: r.portalId };
-    }
-    if (latest) {
-      mostRecentAccountId = AD_ACCOUNTS.find(a => a.portalId === latest!.portalId)?.id ?? null;
-    }
+    const spendByPortal = await fetchRecentSpendByPortal(7);
+    topSpendAccountIds = spendByPortal
+      .sort((a, b) => b.spend - a.spend)
+      .map(row => AD_ACCOUNTS.find(a => a.portalId === row.portalId)?.id)
+      .filter((id): id is string => Boolean(id))
+      .slice(0, 8);
   } catch (err) {
-    console.warn('[accounts] most-recent-issuer lookup skipped (Looker error):', err instanceof Error ? err.message : err);
+    console.warn('[accounts] top-spend-issuer lookup skipped (Looker error):', err instanceof Error ? err.message : err);
   }
 
-  return Response.json({ accounts: AD_ACCOUNTS, mostRecentAccountId }, {
+  return Response.json({ accounts: AD_ACCOUNTS, topSpendAccountIds }, {
     headers: { 'Cache-Control': 'no-store' },
   });
 }

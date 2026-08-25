@@ -19,7 +19,7 @@ import SnapshotTab, { type SnapshotSavedState } from '@/components/SnapshotTab';
 import PartnershipsTab from '@/components/PartnershipsTab';
 import DISTab, { type DISView } from '@/components/DISTab';
 import OverviewTab from '@/components/OverviewTab';
-import { Button } from '@/components/ds';
+import { Button, SearchableSelect } from '@/components/ds';
 
 type NavMode = 'morpheus' | 'dis';
 type Tab = 'overview' | 'pacing' | 'ivanbot';
@@ -319,20 +319,21 @@ export default function Home() {
 
   // ── Dynamic accounts — start with hardcoded, replace when sheet loads ────────
   const [accounts, setAccounts] = useState<AccountConfig[]>(AD_ACCOUNTS);
-  // Which account had the most recent placement, per the API's one Looker call — undefined
-  // while that's still resolving, null if it resolved but found nothing (Looker error/no
-  // data), a real id once found. Placement Performance uses this to default to a real view
-  // instead of a blank "select an issuer" wall; the empty state below distinguishes all
-  // three states instead of collapsing them into one flat message.
-  const [mostRecentAccountId, setMostRecentAccountId] = useState<string | null | undefined>(undefined);
+  // Top-spending accounts (last 7 days), highest first, per the API's one Looker call —
+  // undefined while that's still resolving, [] if it resolved but found nothing (Looker
+  // error/no spend at all). Placement Performance's "pick an issuer" empty state uses this
+  // to prioritize its quick-select buttons toward accounts with active current spend,
+  // falling back to an alphabetical slice while this hasn't resolved yet or came back empty
+  // — it is NOT used to auto-select an issuer; landing here always shows the picker.
+  const [topSpendAccountIds, setTopSpendAccountIds] = useState<string[] | undefined>(undefined);
   useEffect(() => {
     fetch('/api/accounts', { cache: 'no-store' })
       .then(r => r.ok ? r.json() : null)
-      .then((data: { accounts: AccountConfig[]; mostRecentAccountId: string | null } | null) => {
+      .then((data: { accounts: AccountConfig[]; topSpendAccountIds: string[] } | null) => {
         if (data?.accounts?.length) setAccounts(data.accounts);
-        setMostRecentAccountId(data?.mostRecentAccountId ?? null);
+        setTopSpendAccountIds(data?.topSpendAccountIds ?? []);
       })
-      .catch(() => setMostRecentAccountId(null)); // silent fallback — hardcoded accounts remain
+      .catch(() => setTopSpendAccountIds([])); // silent fallback — hardcoded accounts remain
   }, []);
 
   // ── Global account selector ────────────────────────────────────────────────
@@ -340,11 +341,11 @@ export default function Home() {
   const [accountContextActive, setAccountContextActive] = useState(false);
 
   // ── Publisher Hub Placement Performance issuer selector — local to the hub, no longer
-  // inherited from the Portfolio Overview account context. Defaults once, the first time
-  // the tab is opened, to (in priority order): a URL deep-link (handled separately below,
-  // which sets hubAccountInitialized itself), the Portfolio Overview selection if the user
-  // arrived with one active, or else the most-recently-active issuer across the whole
-  // portfolio — so landing on this tab cold shows real data instead of an empty wall.
+  // inherited from the Portfolio Overview account context. Set once, the first time the tab
+  // is opened, to (in priority order): a URL deep-link (handled separately below, which sets
+  // hubAccountInitialized itself), or the Portfolio Overview selection if the user arrived
+  // with one active. Otherwise stays null deliberately — landing cold shows the "pick an
+  // issuer" empty state rather than auto-loading an account the user has no relation to.
   const [hubAccountId, setHubAccountId] = useState<string | null>(null);
   const hubAccountInitialized = useRef(false);
   useEffect(() => {
@@ -352,14 +353,8 @@ export default function Home() {
     if (accountContextActive) {
       hubAccountInitialized.current = true;
       setHubAccountId(selectedAccountId);
-    } else if (mostRecentAccountId) {
-      hubAccountInitialized.current = true;
-      setHubAccountId(mostRecentAccountId);
     }
-    // else: mostRecentAccountId is still resolving (undefined) or came back empty (null) —
-    // this effect re-runs as it changes; if it lands on null, the guided empty state below
-    // takes over instead of ever setting an id.
-  }, [navMode, disView, accountContextActive, selectedAccountId, mostRecentAccountId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [navMode, disView, accountContextActive, selectedAccountId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleAccountChange = (accountId: string) => {
     setSelectedAccountId(accountId);
@@ -761,20 +756,29 @@ export default function Home() {
 
             {/* Control strip — issuer + date range, styled like the app's other left-aligned
                 boxed filter rows (e.g. DISTab's Library/Content Repository filter strips).
-                The issuer picker gets accent treatment (bold label, accent border, larger
-                type) so it reads as the primary action here, not a passive filter — it's
-                the one control that determines whether this page shows anything at all. */}
+                Issuer uses the same SearchableSelect combobox Content Repository's publisher/
+                issuer filters use — a native <select>'s open dropdown is OS-drawn chrome that
+                can't be themed, which is why it looked visibly different before. The bold
+                accent label still marks this as the primary action — it's the one control
+                that determines whether this page shows anything at all. commitOnSelectOnly
+                keeps hubAccountId (and therefore PartnershipsTab's mount) stable while typing
+                to search, only changing once a real pick is made — this is a required single
+                selection, not a live filter, so clearing it on every keystroke would remount
+                the whole tab mid-search. */}
             <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-5 py-3 flex items-center gap-3 flex-wrap">
               <div className="flex items-center gap-2">
                 <label className="text-label font-semibold text-accent uppercase whitespace-nowrap">Issuer</label>
-                <select
-                  value={hubAccountId ?? ''}
-                  onChange={e => { hubAccountInitialized.current = true; setHubAccountId(e.target.value || null); }}
-                  className="bg-surface-raised border-2 border-accent rounded-[var(--radius-sm)] px-3 py-2 text-body font-medium text-text focus:outline-none focus:border-accent-hover cursor-pointer"
-                >
-                  <option value="" disabled>Select an issuer</option>
-                  {accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
-                </select>
+                <SearchableSelect
+                  options={accounts.map(a => a.name).sort((a, b) => a.localeCompare(b))}
+                  value={accounts.find(a => a.id === hubAccountId)?.name ?? ''}
+                  onChange={name => {
+                    hubAccountInitialized.current = true;
+                    setHubAccountId(accounts.find(a => a.name === name)?.id ?? null);
+                  }}
+                  placeholder="Search issuers…"
+                  commitOnSelectOnly
+                  className="min-w-[220px]"
+                />
               </div>
               <DateRangePill
                 dateRange={dateRange}
@@ -797,30 +801,39 @@ export default function Home() {
                   setDisView('library');
                 }}
               />
-            ) : mostRecentAccountId === undefined ? (
-              // Still resolving the most-recent-issuer default — not a real empty state,
-              // just a brief loading beat before a real view appears.
-              <div className="flex items-center justify-center py-20">
-                <p className="text-body text-text-tertiary">Finding your most recently active issuer…</p>
-              </div>
             ) : (
-              // mostRecentAccountId came back null (Looker error or no data at all) — the
-              // one case an automatic default genuinely isn't feasible. Guide the user in
-              // with one-click options instead of a flat "select an issuer" dead end.
-              <div className="flex flex-col items-center justify-center gap-4 py-16">
-                <p className="text-body text-text-secondary">Pick an issuer to get started — a few options:</p>
-                <div className="flex flex-wrap items-center justify-center gap-2 max-w-2xl">
-                  {[...accounts].sort((a, b) => a.name.localeCompare(b.name)).slice(0, 8).map(a => (
-                    <Button
-                      key={a.id}
-                      variant="secondary"
-                      onClick={() => { hubAccountInitialized.current = true; setHubAccountId(a.id); }}
-                    >
-                      {a.name}
-                    </Button>
-                  ))}
-                </div>
-              </div>
+              // No auto-load — landing here always shows this picker unless a deep-link or
+              // Portfolio Overview carryover already set hubAccountId above. Quick-select
+              // buttons prioritize current top spenders once that's resolved; while it's
+              // still loading (undefined) or came back empty (Looker error/no spend), fall
+              // back to an alphabetical slice rather than showing no suggestions at all.
+              (() => {
+                const bySpend = (topSpendAccountIds ?? [])
+                  .map(id => accounts.find(a => a.id === id))
+                  .filter((a): a is AccountConfig => Boolean(a));
+                const suggested = bySpend.length > 0
+                  ? bySpend
+                  : [...accounts].sort((a, b) => a.name.localeCompare(b.name)).slice(0, 8);
+                const rankedBySpend = bySpend.length > 0;
+                return (
+                  <div className="flex flex-col items-center justify-center gap-4 py-16">
+                    <p className="text-body text-text-secondary">
+                      {rankedBySpend ? 'Pick an issuer to get started — top spenders right now:' : 'Pick an issuer to get started:'}
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-2 max-w-2xl">
+                      {suggested.map(a => (
+                        <Button
+                          key={a.id}
+                          variant="secondary"
+                          onClick={() => { hubAccountInitialized.current = true; setHubAccountId(a.id); }}
+                        >
+                          {a.name}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()
             )}
           </div>
         )}

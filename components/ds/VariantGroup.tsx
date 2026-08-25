@@ -56,23 +56,32 @@ export interface VariantGroupProps {
 export default function VariantGroup({ title, items, totalCount, raised = false, className = '' }: VariantGroupProps) {
   const isPartial = !!totalCount && totalCount > items.length;
   return (
-    <Card padding="md" raised={raised} className={className}>
+    // borderStrong + accentRail make this read as a bounded unit distinct from the flat
+    // single-send rows around it in the list — a full-height accent (blue, structural)
+    // rail down the WHOLE group, not just the winner, so the group announces itself before
+    // you even read the header. Accent, not a new hue: it's the app's structure/interaction
+    // color, kept separate from ROAS's semantic positive/warning/negative palette.
+    <Card padding="md" raised={raised} borderStrong accentRail className={className}>
       <div className="flex items-center gap-2 flex-wrap mb-3 pb-2.5 border-b border-border">
-        <span className="text-body font-medium text-text">{title}</span>
+        {/* Leads the header — the immediate "this is a group" tell, read before the title. */}
         <span
-          className="ml-auto text-micro font-medium px-1.5 py-0.5 rounded-full bg-accent-subtle text-accent"
+          className="shrink-0 text-micro font-bold px-2 py-1 rounded-[var(--radius-sm)] bg-accent-subtle text-accent uppercase tracking-wide"
           title={isPartial ? `Split-tested — only ${items.length} of ${totalCount} variants have captured creative.` : undefined}
         >
-          {items.length}{isPartial ? ` of ${totalCount}` : ''} variant{(isPartial ? totalCount! : items.length) === 1 ? '' : 's'}
+          A/B · {items.length}{isPartial ? ` of ${totalCount}` : ''} variant{(isPartial ? totalCount! : items.length) === 1 ? '' : 's'}
         </span>
+        <span className="text-body font-medium text-text truncate">{title}</span>
       </div>
       <div className="space-y-4">
         {items.map(item => (
           <div
             key={item.id}
-            // Winner reads through the whole row (faint accent rail + tint), not a box
-            // bolted onto the stat number — hierarchy, not decoration.
-            className={item.isWinner ? 'border-l-2 border-accent bg-accent-subtle rounded-[var(--radius-sm)] -mx-3 px-3 py-2' : ''}
+            // Winner reads as a fill (tint only, no border of its own) — the group's own
+            // accentRail is already the left-border signal at this hue; giving the winner
+            // a second, smaller border in the same color would read as a redundant nested
+            // rail rather than a distinct signal. The tint plus the separate positive-colored
+            // "Win" tag below is the internal hierarchy: group = rail, winner = fill + tag.
+            className={item.isWinner ? 'bg-accent-subtle rounded-[var(--radius-sm)] -mx-3 px-3 py-2' : ''}
           >
             {/* Exactly two regions — flexible content column, one consistent gutter (gap-6 =
                 24px), fixed-width stat box — same structure as the single-send card. */}

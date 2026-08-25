@@ -30,3 +30,6 @@ export { roasColor } from './roas';
 
 export { default as StatRail } from './StatRail';
 export type { StatRailProps, StatRailStats } from './StatRail';
+
+export { default as SearchableSelect } from './SearchableSelect';
+export type { SearchableSelectProps } from './SearchableSelect';

@@ -3,7 +3,8 @@ import type { ReactNode } from 'react';
 // Publisher Hub design system — Stage 2. The single container primitive:
 // every other Stage 2 component (ControlStrip, DataTable, KPITile,
 // VariantGroup) is built on top of this rather than re-declaring its own
-// surface/border/radius. Not wired into any tab yet — see Stage 3.
+// surface/border/radius. Wired into every migrated tab (Placement
+// Performance, Content Repository).
 
 type CardPadding = 'none' | 'sm' | 'md';
 
@@ -19,13 +20,34 @@ export interface CardProps {
   padding?: CardPadding;
   /** Use --surface-raised instead of --surface — for a card nested inside another card. */
   raised?: boolean;
+  /**
+   * Use --border-strong instead of --border — for a container that needs to read as more
+   * separated/bounded than an ordinary card, e.g. a grouped/comparison unit sitting inside
+   * a plain list of flat rows.
+   */
+  borderStrong?: boolean;
+  /**
+   * Full-height left rail in the --accent token. Accent is the app's structure/interaction
+   * color (not a data-semantic one like ROAS's positive/warning/negative), so this flags
+   * "this is a grouped/structural unit" without borrowing a semantic color for a non-semantic
+   * meaning.
+   */
+  accentRail?: boolean;
   className?: string;
 }
 
-export default function Card({ children, padding = 'md', raised = false, className = '' }: CardProps) {
+export default function Card({ children, padding = 'md', raised = false, borderStrong = false, accentRail = false, className = '' }: CardProps) {
   return (
     <div
-      className={`${raised ? 'bg-surface-raised' : 'bg-surface'} border border-border rounded-[var(--radius)] ${PADDING_CLASS[padding]} ${className}`}
+      className={[
+        raised ? 'bg-surface-raised' : 'bg-surface',
+        'border',
+        borderStrong ? 'border-border-strong' : 'border-border',
+        accentRail ? 'border-l-4 border-l-accent' : '',
+        'rounded-[var(--radius)]',
+        PADDING_CLASS[padding],
+        className,
+      ].filter(Boolean).join(' ')}
     >
       {children}
     </div>

@@ -36,10 +36,10 @@ const TABS: { id: Tab; label: string }[] = [
 
 const DIS_TABS: { id: PubHubView; label: string }[] = [
   { id: 'library',        label: 'Newsletter Library' },
-  { id: 'matchmaker',     label: 'DIS' },
+  { id: 'ad-network',     label: 'Placement Performance' },
   { id: 'content-repo',   label: 'Content Repository' },
   { id: 'agents',         label: 'Planning Agent' },
-  { id: 'ad-network',     label: 'Placement Performance' },
+  { id: 'matchmaker',     label: 'DIS' },
 ];
 
 const DATE_OPTIONS = [

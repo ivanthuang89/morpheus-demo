@@ -29,11 +29,85 @@
 
   /* Graduate for brand/display headings */
   --font-graduate: 'Graduate', serif;
+
+  /* ── Publisher Hub design system — Stage 1 tokens ──────────────────────────
+     New names only — nothing here overrides an existing color or text-size
+     key, so no current className changes appearance. Not yet used by any
+     component; this stage only makes the tokens available. Scoped to
+     Publisher Hub (Newsletter Library, Placement Performance, Content
+     Repository, Planning Agent, DIS) — Paid Media is out of scope. */
+
+  /* Neutrals */
+  --color-bg:             #0B0D0F;
+  --color-surface:        #14171A;
+  --color-surface-raised: #1C2024;
+  --color-border:         #262B30;
+  --color-border-strong:  #363C42;
+
+  /* Text */
+  --color-text:           #E8EBED;
+  --color-text-secondary: #9BA3AA;
+  --color-text-tertiary:  #5E666D;
+
+  /* Accent — one color, replaces the amber/cyan/teal/violet decorative mix */
+  --color-accent:        #3B82F6;
+  --color-accent-hover:  #2F6FE0;
+  --color-accent-subtle: rgba(59, 130, 246, 0.12);
+
+  /* Semantic — data meaning only (what roasColor should read from) */
+  --color-positive:     #3FB27F;
+  --color-warning:      #E0A93F;
+  --color-negative:     #E5675E;
+  --color-neutral-data: #6B7987;
+
+  /* Type ramp — size+weight (+letter-spacing where noted) paired per name,
+     so `text-<name>` alone applies both. New names, no collision with
+     Tailwind's built-in text-xs/sm/base/lg/xl/2xl scale. */
+  --text-display:               32px;
+  --text-display--font-weight:  600;
+
+  --text-page-title:              20px;
+  --text-page-title--font-weight: 600;
+
+  --text-section-heading:              15px;
+  --text-section-heading--font-weight: 600;
+
+  --text-body:              13px;
+  --text-body--font-weight: 400;
+
+  --text-label:                 12px;
+  --text-label--font-weight:    500;
+  --text-label--letter-spacing: 0.02em;
+
+  --text-micro:              11px;
+  --text-micro--font-weight: 500;
 }
 
 :root {
   --background: #09090b;
   --foreground: #f4f4f5;
+
+  /* Publisher Hub design system — Stage 1: spacing + radius.
+     Deliberately plain CSS variables, NOT registered under Tailwind's
+     spacing/radius theme namespaces. Those namespaces already drive every
+     existing padding, margin, gap, and rounded-corner utility in the app —
+     remapping them here would instantly change how those utilities
+     render everywhere, which this stage explicitly must not do.
+     Tailwind's default spacing scale already produces this exact ramp
+     (p-1=4px, p-2=8px, p-3=12px, p-4=16px, p-6=24px, p-8=32px, p-12=48px),
+     so these are a named vocabulary for use via var(--space-*) or
+     Tailwind's arbitrary-value syntax (e.g. rounded-[var(--radius)]),
+     not a redefinition of existing utilities. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+
+  --radius: 8px;
+  --radius-sm: 6px;
 }
 
 * {

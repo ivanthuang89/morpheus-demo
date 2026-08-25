@@ -20,6 +20,8 @@ export interface DataTableColumn<T> {
   truncate?: boolean;
   width?: string;
   sortable?: boolean;
+  /** Hover tooltip on the header label — for a column whose meaning isn't obvious from its name alone. */
+  tooltip?: string;
   render: (row: T) => ReactNode;
 }
 
@@ -76,7 +78,16 @@ export default function DataTable<T>({
                         one line always — a bare text+span pair can wrap the arrow onto its
                         own line on narrow/tight-width columns. */}
                     <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                      <span>{col.header}</span>
+                      {col.tooltip ? (
+                        <span className="relative group/thcol">
+                          {col.header}
+                          <span className="absolute bottom-full left-0 mb-1.5 z-50 invisible group-hover/thcol:visible opacity-0 group-hover/thcol:opacity-100 transition-opacity duration-150 pointer-events-none whitespace-nowrap bg-surface-raised border border-border rounded-[var(--radius-sm)] px-2.5 py-1.5 text-micro text-text shadow-xl font-normal normal-case">
+                            {col.tooltip}
+                          </span>
+                        </span>
+                      ) : (
+                        <span>{col.header}</span>
+                      )}
                       {col.sortable && (
                         <span className="text-text-tertiary shrink-0">
                           {isSorted ? (sort!.direction === 'asc' ? '↑' : '↓') : '↕'}

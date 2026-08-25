@@ -4,7 +4,11 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import type { DisRow } from '@/lib/dis';
 import { safeExternalUrl } from '@/lib/safe-url';
 import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
-import { Card, PageHeader, ControlStrip, Button, Tab, VariantGroup, StatRail, SearchableSelect, type VariantGroupItem, type StatRailStats } from '@/components/ds';
+import {
+  Card, PageHeader, ControlStrip, Button, Tab, VariantGroup, StatRail, SearchableSelect, KPITile, DataTable,
+  roasColor as dsRoasColor,
+  type VariantGroupItem, type StatRailStats, type DataTableColumn,
+} from '@/components/ds';
 import { Line } from 'react-chartjs-2';
 import {
   Chart as ChartJS,
@@ -195,9 +199,9 @@ function fmtInt(n: number): string {
 }
 
 function fmtLift(lift: number | null): { text: string; cls: string } {
-  if (lift === null) return { text: '—', cls: 'text-zinc-500' };
+  if (lift === null) return { text: '—', cls: 'text-text-tertiary' };
   const sign = lift >= 0 ? '+' : '';
-  const cls = lift >= 5 ? 'text-emerald-400' : lift <= -5 ? 'text-red-400' : 'text-amber-400';
+  const cls = lift >= 5 ? 'text-positive' : lift <= -5 ? 'text-negative' : 'text-warning';
   return { text: `${sign}${Math.round(lift)}%`, cls };
 }
 
@@ -530,31 +534,6 @@ function DowBars({ rows }: { rows: DisRow[] }) {
         );
       })}
     </div>
-  );
-}
-
-// ── Sort header cell ──────────────────────────────────────────────────────────
-
-function Th({ label, col, sortKey, sortDir, onSort, tooltip }: {
-  label: string; col: SortKey; sortKey: SortKey; sortDir: 'asc' | 'desc'; onSort: (k: SortKey) => void; tooltip?: string;
-}) {
-  const active = sortKey === col;
-  return (
-    <th onClick={() => onSort(col)} className="px-3 py-2.5 text-left text-xs font-medium text-zinc-400 hover:text-zinc-200 cursor-pointer select-none whitespace-nowrap">
-      <span className="flex items-center gap-1">
-        {tooltip ? (
-          <span className="relative group/thcol">
-            {label}
-            <span className="absolute bottom-full left-0 mb-1.5 z-50 invisible group-hover/thcol:visible opacity-0 group-hover/thcol:opacity-100 transition-opacity duration-150 pointer-events-none whitespace-nowrap bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-[11px] text-zinc-200 shadow-xl font-normal normal-case">
-              {tooltip}
-            </span>
-          </span>
-        ) : label}
-        <span className={`text-[10px] ${active ? 'text-cyan-400' : 'text-zinc-600'}`}>
-          {active ? (sortDir === 'desc' ? '↓' : '↑') : '↕'}
-        </span>
-      </span>
-    </th>
   );
 }
 
@@ -2371,6 +2350,14 @@ function CreativeIntelligenceView({ rows, disRows }: { rows: ContentAnalysisRow[
   );
 }
 
+// Chart.js draws to canvas and needs real color strings, not classNames — same pattern
+// used for Placement Performance's chart (PartnershipsTab.tsx).
+function cssVar(name: string, fallback: string): string {
+  if (typeof window === 'undefined') return fallback;
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return v || fallback;
+}
+
 function PortfolioTrendChart({ rows }: { rows: DisRow[] }) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
@@ -2440,8 +2427,19 @@ function PortfolioTrendChart({ rows }: { rows: DisRow[] }) {
 
   if (!mounted || buckets.length < 2) return null;
 
-  const axisColor = '#52525b';
-  const gridColor = '#ffffff0d';
+  // Resolved from design tokens (see cssVar above) — accent for the primary ratio metric
+  // (ROAS), neutral-data for the cost line (Spend, same choice PartnershipsTab's own chart
+  // makes for its Spend line), positive for the outcome-$ line (Funded $) — no invented hue.
+  const axisColor = cssVar('--color-text-tertiary', '#5E666D');
+  const gridColor = cssVar('--color-border', '#262B30');
+  const roasLineColor = cssVar('--color-accent', '#3B82F6');
+  const breakevenColor = cssVar('--color-border-strong', '#363C42');
+  const spendLineColor = cssVar('--color-neutral-data', '#6B7987');
+  const fundedLineColor = cssVar('--color-positive', '#3FB27F');
+  const tooltipBg = cssVar('--color-surface-raised', '#1C2024');
+  const tooltipBorder = cssVar('--color-border-strong', '#363C42');
+  const tooltipTitle = cssVar('--color-text', '#E8EBED');
+  const tooltipBody = cssVar('--color-text-secondary', '#9BA3AA');
   const pt = buckets.length > 24 ? 2 : 3;
 
   const fmtDollar = (v: unknown) => {
@@ -2457,9 +2455,9 @@ function PortfolioTrendChart({ rows }: { rows: DisRow[] }) {
       {
         label: 'Funded ROAS %',
         data: buckets.map(b => parseFloat(b.roas.toFixed(1))),
-        borderColor: '#00897B',
-        backgroundColor: '#00897B',
-        pointBackgroundColor: '#00897B',
+        borderColor: roasLineColor,
+        backgroundColor: roasLineColor,
+        pointBackgroundColor: roasLineColor,
         pointRadius: pt,
         tension: 0.3,
         fill: false,
@@ -2469,7 +2467,7 @@ function PortfolioTrendChart({ rows }: { rows: DisRow[] }) {
       {
         label: '100% Breakeven',
         data: buckets.map(() => 100),
-        borderColor: '#3f3f46',
+        borderColor: breakevenColor,
         borderWidth: 1,
         borderDash: [4, 4],
         pointRadius: 0,
@@ -2480,9 +2478,9 @@ function PortfolioTrendChart({ rows }: { rows: DisRow[] }) {
       {
         label: 'Total Spend',
         data: buckets.map(b => Math.round(b.spend)),
-        borderColor: '#D97706',
-        backgroundColor: '#D97706',
-        pointBackgroundColor: '#D97706',
+        borderColor: spendLineColor,
+        backgroundColor: spendLineColor,
+        pointBackgroundColor: spendLineColor,
         pointRadius: pt,
         tension: 0.3,
         fill: false,
@@ -2492,9 +2490,9 @@ function PortfolioTrendChart({ rows }: { rows: DisRow[] }) {
       {
         label: 'Total Funded $',
         data: buckets.map(b => Math.round(b.fundedDollars)),
-        borderColor: '#7C3AED',
-        backgroundColor: '#7C3AED',
-        pointBackgroundColor: '#7C3AED',
+        borderColor: fundedLineColor,
+        backgroundColor: fundedLineColor,
+        pointBackgroundColor: fundedLineColor,
         pointRadius: pt,
         tension: 0.3,
         fill: false,
@@ -2513,7 +2511,7 @@ function PortfolioTrendChart({ rows }: { rows: DisRow[] }) {
         display: true,
         position: 'top' as const,
         labels: {
-          color: '#71717a',
+          color: axisColor,
           boxWidth: 10,
           boxHeight: 2,
           font: { size: 10 },
@@ -2535,11 +2533,11 @@ function PortfolioTrendChart({ rows }: { rows: DisRow[] }) {
             return `  Funded $: $${Math.round(b.fundedDollars).toLocaleString('en-US')}`;
           },
         },
-        backgroundColor: '#18181b',
-        borderColor: '#3f3f46',
+        backgroundColor: tooltipBg,
+        borderColor: tooltipBorder,
         borderWidth: 1,
-        titleColor: '#e4e4e7',
-        bodyColor: '#a1a1aa',
+        titleColor: tooltipTitle,
+        bodyColor: tooltipBody,
         padding: 10,
       },
     },
@@ -2552,14 +2550,14 @@ function PortfolioTrendChart({ rows }: { rows: DisRow[] }) {
       yRoas: {
         type: 'linear' as const,
         position: 'left' as const,
-        ticks: { color: '#00897B', font: { size: 10 }, callback: (v: unknown) => `${v}%` },
+        ticks: { color: roasLineColor, font: { size: 10 }, callback: (v: unknown) => `${v}%` },
         grid: { color: gridColor },
         border: { color: gridColor },
       },
       yDollar: {
         type: 'linear' as const,
         position: 'right' as const,
-        ticks: { color: '#D97706', font: { size: 10 }, callback: fmtDollar },
+        ticks: { color: spendLineColor, font: { size: 10 }, callback: fmtDollar },
         grid: { drawOnChartArea: false },
         border: { color: gridColor },
       },
@@ -2567,17 +2565,17 @@ function PortfolioTrendChart({ rows }: { rows: DisRow[] }) {
   };
 
   return (
-    <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-4">
+    <Card padding="md">
       <div className="mb-1">
-        <h4 className="text-sm font-semibold text-white">Portfolio Trend</h4>
-        <p className="text-[11px] text-zinc-500 mt-0.5">
+        <h4 className="text-section-heading text-text">Portfolio Trend</h4>
+        <p className="text-micro text-text-tertiary mt-0.5">
           Blended {useWeeks ? 'weekly' : 'monthly'} · {filteredCount.toLocaleString('en-US')} sends
         </p>
       </div>
       <div style={{ height: '200px' }}>
         <Line data={chartData} options={chartOptions} />
       </div>
-    </div>
+    </Card>
   );
 }
 
@@ -4364,6 +4362,25 @@ export default function DISTab({
     setSelectedPublisher(pub);
   };
 
+  const publisherColumns: DataTableColumn<PublisherStat>[] = [
+    { key: 'publisher', header: 'Publisher', sortable: true, render: p => <span className="font-medium">{p.publisher}</span> },
+    { key: 'totalSends', header: 'Sends', numeric: true, sortable: true, render: p => fmtInt(p.totalSends) },
+    { key: 'avgRoas', header: 'Avg Funded ROAS', numeric: true, sortable: true, render: p => <span className={`font-medium ${dsRoasColor(p.avgRoas)}`}>{fmtRoas(p.avgRoas)}</span> },
+    { key: 'cpa', header: 'Avg Cost per Funded', numeric: true, sortable: true, render: p => p.cpa > 0 ? fmtCurrency(p.cpa) : '—' },
+    { key: 'totalFundedDollars', header: 'Total Funded $', numeric: true, sortable: true, render: p => fmtCurrency(p.totalFundedDollars) },
+    { key: 'totalFunded', header: 'Funded Investors', numeric: true, sortable: true, render: p => fmtInt(p.totalFunded) },
+    {
+      key: 'bestClient', header: 'Best Client', sortable: true, truncate: true, width: '140px',
+      tooltip: 'Issuer with highest avg ROAS for this publisher',
+      render: p => p.bestClient,
+    },
+    {
+      key: 'bestUrgencyLift', header: 'Best Urgency Lift', numeric: true, sortable: true,
+      tooltip: '% difference in avg ROAS between urgency vs Evergreen sends',
+      render: p => { const f = fmtLift(p.bestUrgencyLift); return <span className={`font-medium ${f.cls}`}>{f.text}</span>; },
+    },
+  ];
+
   // ── Loading / error states ────────────────────────────────────────────────
   if (loading) {
     return (
@@ -4430,48 +4447,39 @@ export default function DISTab({
 
       {/* Library view — kept mounted (CSS-hidden) across tab switches, same reasoning as above. */}
       <div className={view !== 'library' ? 'hidden' : ''}>
-          {/* Date range — sticky below nav */}
-          <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-5 py-3 sticky top-14 z-20 shadow-[0_4px_16px_rgba(0,0,0,0.5)]">
-            <div className="flex gap-3 flex-wrap items-center">
+        <div className="space-y-4">
+          <PageHeader
+            title="Newsletter Library"
+            subtitle={data ? `${data.publishers.length.toLocaleString()} publishers · ${dateFilteredRows.length.toLocaleString()} sends in range` : undefined}
+          />
+
+          {/* Filters — sticky below nav. bg-bg covers the full sticky box so scrolled
+              content underneath is fully hidden, not bleeding through the gaps between
+              rows (same fix as Content Repository's filter strip). */}
+          <div className="sticky top-14 z-20 bg-bg pt-3 pb-2 space-y-2">
+            <ControlStrip>
               {(['all', '2024', '2025', '2026', 'custom'] as const).map(f => (
-                <button
-                  key={f}
-                  onClick={() => { setDateFilter(f); }}
-                  className={`text-xs px-2.5 py-1 rounded-md transition-colors font-medium ${
-                    dateFilter === f
-                      ? 'bg-amber-600 text-white'
-                      : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200 border border-zinc-700'
-                  }`}
-                >
+                <Tab key={f} active={dateFilter === f} onClick={() => setDateFilter(f)}>
                   {f === 'all' ? 'All Time' : f === 'custom' ? 'Custom' : f}
-                </button>
+                </Tab>
               ))}
               {dateFilter === 'custom' && (
                 <>
                   <input
                     type="date"
                     value={customStart}
-                    onChange={e => { setCustomStart(e.target.value); }}
-                    className="bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1 text-xs text-zinc-200 focus:outline-none focus:border-amber-500 [color-scheme:dark]"
+                    onChange={e => setCustomStart(e.target.value)}
+                    className="bg-surface-raised border border-border rounded-[var(--radius-sm)] px-2.5 py-1.5 text-body text-text focus:outline-none focus:border-accent [color-scheme:dark]"
                   />
-                  <span className="text-zinc-600 text-xs">to</span>
+                  <span className="text-text-tertiary text-body">to</span>
                   <input
                     type="date"
                     value={customEnd}
-                    onChange={e => { setCustomEnd(e.target.value); }}
-                    className="bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1 text-xs text-zinc-200 focus:outline-none focus:border-amber-500 [color-scheme:dark]"
+                    onChange={e => setCustomEnd(e.target.value)}
+                    className="bg-surface-raised border border-border rounded-[var(--radius-sm)] px-2.5 py-1.5 text-body text-text focus:outline-none focus:border-accent [color-scheme:dark]"
                   />
                 </>
               )}
-            </div>
-          </div>
-
-          {/* Portfolio trend chart */}
-          {!selectedPublisher && <PortfolioTrendChart rows={dateFilteredRows} />}
-
-          {/* Publisher / client filters */}
-          <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-5 py-3">
-            <div className="flex gap-3 flex-wrap">
               <SearchableSelect
                 options={data?.publishers ?? []}
                 value={publisherSearch}
@@ -4487,34 +4495,36 @@ export default function DISTab({
                 className="min-w-[160px]"
               />
               {(publisherSearch || selectedClient) && (
-                <button onClick={() => { setPublisherSearch(''); setSelectedClient(''); setSelectedPublisher(null); }}
-                  className="text-xs text-zinc-500 hover:text-zinc-300 bg-zinc-800 border border-zinc-700 px-3 py-2 rounded-lg transition-colors">
+                <Button variant="secondary" onClick={() => { setPublisherSearch(''); setSelectedClient(''); setSelectedPublisher(null); }}>
                   Clear
-                </button>
+                </Button>
               )}
-            </div>
+            </ControlStrip>
           </div>
 
-          {/* Summary stats — hidden when publisher detail is open */}
-          {!selectedPublisher && <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-            {[
-              { label: 'Total Sends', value: fmtInt(summary.totalSends) },
-              { label: 'Total Spend', value: fmtCurrency(summary.totalSpend) },
-              { label: 'Avg Funded ROAS', value: fmtRoas(summary.avgRoas) },
-              { label: 'Avg Cost per Funded', value: summary.cpa > 0 ? fmtCurrency(summary.cpa) : '—' },
-              { label: 'Total Funded Investors', value: fmtInt(summary.totalFunded) },
-              { label: 'Total Funded $', value: fmtCurrency(summary.totalFundedDollars) },
-            ].map(s => (
-              <div key={s.label} className="bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2.5 text-center">
-                <p className="text-[10px] text-zinc-500 leading-tight">{s.label}</p>
-                <p className="text-sm font-semibold text-white mt-1">{s.value}</p>
+          {/* Portfolio trend chart — hidden when publisher detail is open */}
+          {!selectedPublisher && <PortfolioTrendChart rows={dateFilteredRows} />}
+
+          {/* Summary tiles — hidden when publisher detail is open. Same 3-col/6-tile
+              layout PartnershipsTab's own KPI row uses, for a consistent look across tabs. */}
+          {!selectedPublisher && (
+            <div className="space-y-2">
+              <div className="grid grid-cols-3 gap-2">
+                <KPITile label="Total Sends" value={fmtInt(summary.totalSends)} />
+                <KPITile label="Total Spend" value={fmtCurrency(summary.totalSpend)} />
+                <KPITile label="Avg Funded ROAS" value={fmtRoas(summary.avgRoas)} valueClassName={dsRoasColor(summary.avgRoas)} />
               </div>
-            ))}
-          </div>}
+              <div className="grid grid-cols-3 gap-2">
+                <KPITile label="Avg Cost per Funded" value={summary.cpa > 0 ? fmtCurrency(summary.cpa) : '—'} />
+                <KPITile label="Total Funded Investors" value={fmtInt(summary.totalFunded)} />
+                <KPITile label="Total Funded $" value={fmtCurrency(summary.totalFundedDollars)} />
+              </div>
+            </div>
+          )}
 
           {/* Publisher detail or table */}
           {selectedPublisher ? (
-            <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-5">
+            <Card padding="md">
               <PublisherDetail
                 rows={detailRows}
                 publisher={selectedPublisher}
@@ -4528,63 +4538,36 @@ export default function DISTab({
                 ageMatchData={ageMatchData}
                 contentRows={contentRows}
               />
-            </div>
+            </Card>
           ) : (
-            <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
-              <div className="px-4 py-3 border-b border-zinc-800 flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-white">Publisher Performance</h3>
-                <span className="text-xs text-zinc-600">
+            <div className="space-y-2">
+              <div>
+                <h3 className="text-section-heading text-text">Publisher Performance</h3>
+                <p className="text-micro text-text-tertiary mt-0.5">
                   {publisherSearch.trim() || selectedClient
                     ? `Showing ${displayedStats.length} of ${publisherStats.length} publishers`
                     : `${displayedStats.length} publishers`}
                   {dateFilter !== 'all' && (
-                    <span className="ml-1.5 text-amber-600/80">
+                    <span className="ml-1.5 text-accent">
                       · {dateFilter === 'custom'
                         ? `${customStart || '?'} – ${customEnd || '?'}`
                         : `${dateFilter} only`} ({dateFilteredRows.length.toLocaleString('en-US')} sends)
                     </span>
                   )}
-                </span>
+                </p>
               </div>
-              <div className="overflow-auto">
-                <table className="w-full">
-                  <thead className="bg-zinc-900 border-b border-zinc-800">
-                    <tr>
-                      <Th label="Publisher"            col="publisher"          sortKey={sortKey} sortDir={sortDir} onSort={handleSort} />
-                      <Th label="Sends"                col="totalSends"         sortKey={sortKey} sortDir={sortDir} onSort={handleSort} />
-                      <Th label="Avg Funded ROAS"      col="avgRoas"            sortKey={sortKey} sortDir={sortDir} onSort={handleSort} />
-                      <Th label="Avg Cost per Funded"  col="cpa"                sortKey={sortKey} sortDir={sortDir} onSort={handleSort} />
-                      <Th label="Total Funded $"       col="totalFundedDollars" sortKey={sortKey} sortDir={sortDir} onSort={handleSort} />
-                      <Th label="Funded Investors"     col="totalFunded"        sortKey={sortKey} sortDir={sortDir} onSort={handleSort} />
-                      <Th label="Best Client"          col="bestClient"         sortKey={sortKey} sortDir={sortDir} onSort={handleSort} tooltip="Issuer with highest avg ROAS for this publisher" />
-                      <Th label="Best Urgency Lift"    col="bestUrgencyLift"    sortKey={sortKey} sortDir={sortDir} onSort={handleSort} tooltip="% difference in avg ROAS between urgency vs Evergreen sends" />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {displayedStats.map(p => {
-                      const liftFmt = fmtLift(p.bestUrgencyLift);
-                      return (
-                        <tr key={p.publisher} onClick={() => { setSelectedPublisher(p.publisher); setSavedIssuerState(null); }}
-                          className="border-b border-zinc-800/50 hover:bg-zinc-800/40 cursor-pointer transition-colors">
-                          <td className="px-3 py-2.5 text-xs text-zinc-200 font-medium">{p.publisher}</td>
-                          <td className="px-3 py-2.5 text-xs text-zinc-400 text-right">{fmtInt(p.totalSends)}</td>
-                          <td className={`px-3 py-2.5 text-xs font-medium text-right ${roasColor(p.avgRoas)}`}>{fmtRoas(p.avgRoas)}</td>
-                          <td className="px-3 py-2.5 text-xs text-zinc-400 text-right">{p.cpa > 0 ? fmtCurrency(p.cpa) : '—'}</td>
-                          <td className="px-3 py-2.5 text-xs text-zinc-300 text-right">{fmtCurrency(p.totalFundedDollars)}</td>
-                          <td className="px-3 py-2.5 text-xs text-zinc-400 text-right">{fmtInt(p.totalFunded)}</td>
-                          <td className="px-3 py-2.5 text-xs text-zinc-400 max-w-[140px]"><span className="truncate block">{p.bestClient}</span></td>
-                          <td className={`px-3 py-2.5 text-xs font-medium text-right ${liftFmt.cls}`}>{liftFmt.text}</td>
-                        </tr>
-                      );
-                    })}
-                    {displayedStats.length === 0 && (
-                      <tr><td colSpan={8} className="px-3 py-8 text-center text-xs text-zinc-600">No publishers match your search</td></tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable
+                columns={publisherColumns}
+                rows={displayedStats}
+                rowKey={p => p.publisher}
+                onRowClick={p => { setSelectedPublisher(p.publisher); setSavedIssuerState(null); }}
+                sort={{ key: sortKey, direction: sortDir }}
+                onSortChange={key => handleSort(key as SortKey)}
+                emptyMessage="No publishers match your search"
+              />
             </div>
           )}
+        </div>
       </div>
     </div>
   );

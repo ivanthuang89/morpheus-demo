@@ -175,11 +175,14 @@ function scorePublisherResults(
     .sort((a, b) => b.weightedScore - a.weightedScore);
 }
 
+// Volume-confidence gradient (Emerging → Proven), distinct from ROAS's own semantic
+// positive/warning/negative tiers even though it borrows the same tokens for the top and
+// bottom ends — this is "how much sample size backs this score," not "is this score good."
 const CONFIDENCE_STYLES: Record<ConfidenceTier, string> = {
-  Emerging:  'bg-zinc-800 text-zinc-400 border-zinc-700',
-  Promising: 'bg-amber-950/50 text-amber-400 border-amber-800',
-  Reliable:  'bg-teal-950/50 text-teal-400 border-teal-800',
-  Proven:    'bg-emerald-950/50 text-emerald-400 border-emerald-800',
+  Emerging:  'bg-surface-raised text-text-tertiary border-border',
+  Promising: 'bg-warning/10 text-warning border-warning/30',
+  Reliable:  'bg-accent-subtle text-accent border-accent/30',
+  Proven:    'bg-positive/10 text-positive border-positive/30',
 };
 
 // ── Formatting helpers ────────────────────────────────────────────────────────
@@ -3134,10 +3137,10 @@ const CONFIDENCE_TOOLTIPS: Record<ConfidenceTier, string> = {
 function ConfidenceBadge({ tier }: { tier: ConfidenceTier }) {
   return (
     <span className="relative group/badge inline-flex">
-      <span className={`text-[10px] font-semibold border rounded px-1.5 py-0.5 cursor-default ${CONFIDENCE_STYLES[tier]}`}>
+      <span className={`text-micro font-semibold border rounded px-1.5 py-0.5 cursor-default ${CONFIDENCE_STYLES[tier]}`}>
         {tier}
       </span>
-      <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-50 invisible group-hover/badge:visible opacity-0 group-hover/badge:opacity-100 transition-opacity duration-150 pointer-events-none whitespace-nowrap bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-[11px] text-zinc-200 shadow-xl">
+      <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-50 invisible group-hover/badge:visible opacity-0 group-hover/badge:opacity-100 transition-opacity duration-150 pointer-events-none whitespace-nowrap bg-surface-raised border border-border rounded-[var(--radius-sm)] px-2.5 py-1.5 text-micro text-text shadow-xl">
         {CONFIDENCE_TOOLTIPS[tier]}
       </span>
     </span>
@@ -3148,16 +3151,16 @@ function ConfidenceBadge({ tier }: { tier: ConfidenceTier }) {
 
 function AudienceFitBadge({ score, issuerName }: { score: number; issuerName: string }) {
   const cls = score >= 75
-    ? 'bg-emerald-950/50 text-emerald-400 border-emerald-800'
+    ? 'bg-positive/10 text-positive border-positive/30'
     : score >= 50
-    ? 'bg-amber-950/50 text-amber-400 border-amber-800'
-    : 'bg-red-950/50 text-red-400 border-red-800';
+    ? 'bg-warning/10 text-warning border-warning/30'
+    : 'bg-negative/10 text-negative border-negative/30';
   return (
     <span className="relative group/fit inline-flex">
-      <span className={`text-[10px] font-semibold border rounded px-1.5 py-0.5 cursor-default ${cls}`}>
+      <span className={`text-micro font-semibold border rounded px-1.5 py-0.5 cursor-default ${cls}`}>
         Audience Fit: {Math.round(score)}%
       </span>
-      <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-50 invisible group-hover/fit:visible opacity-0 group-hover/fit:opacity-100 transition-opacity duration-150 pointer-events-none whitespace-nowrap bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-[11px] text-zinc-200 shadow-xl">
+      <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-50 invisible group-hover/fit:visible opacity-0 group-hover/fit:opacity-100 transition-opacity duration-150 pointer-events-none whitespace-nowrap bg-surface-raised border border-border rounded-[var(--radius-sm)] px-2.5 py-1.5 text-micro text-text shadow-xl">
         Based on age distribution overlap between this publisher&apos;s audience and {issuerName}&apos;s funded investors
       </span>
     </span>
@@ -3175,15 +3178,16 @@ function AgeBars({ distribution }: { distribution: Record<string, number> }) {
         const h = pct > 0 ? Math.max(4, (pct / max) * 52) : 0;
         return (
           <div key={bucket} className="flex flex-col items-center gap-1 flex-1">
-            <span className="text-[9px] text-zinc-400 leading-none">{pct > 0 ? `${Math.round(pct)}%` : ''}</span>
+            <span className="text-micro text-text-secondary leading-none">{pct > 0 ? `${Math.round(pct)}%` : ''}</span>
             <div className="relative flex items-end w-full" style={{ height: 40 }}>
               <div
-                className="w-full rounded-sm bg-amber-600/70"
+                // Plain distribution data, not a semantic metric — neutral-data, not accent/warning.
+                className="w-full rounded-sm bg-neutral-data"
                 style={{ height: h || 2 }}
                 title={`${bucket}: ${pct}%`}
               />
             </div>
-            <span className="text-[9px] text-zinc-500 leading-none">{bucket}</span>
+            <span className="text-micro text-text-tertiary leading-none">{bucket}</span>
           </div>
         );
       })}
@@ -3199,28 +3203,28 @@ function MethodologyPanel() {
     <div>
       <button
         onClick={() => setOpen(v => !v)}
-        className="text-xs text-teal-400 hover:text-teal-300 transition-colors flex items-center gap-1 font-medium"
+        className="text-body text-accent hover:text-accent-hover transition-colors flex items-center gap-1 font-medium"
       >
         How matches are ranked
-        <span className="text-[10px]">{open ? '↑' : '→'}</span>
+        <span className="text-micro">{open ? '↑' : '→'}</span>
       </button>
       {open && (
-        <div className="mt-2.5 border-l-2 border-teal-600 bg-zinc-900 border border-zinc-700 rounded-r-xl p-4 space-y-3">
+        <div className="mt-2.5 border-l-2 border-accent bg-surface border border-border rounded-r-xl p-4 space-y-3">
           <div>
-            <p className="text-xs font-semibold text-zinc-200 mb-0.5">Weighted Score</p>
-            <p className="text-xs text-zinc-400 leading-relaxed">Historical Funded ROAS (60%) + Audience Age Affinity (40%) <span style={{ color: '#EF4444', fontSize: '10px' }}>(Pending)</span></p>
+            <p className="text-body font-semibold text-text mb-0.5">Weighted Score</p>
+            <p className="text-body text-text-secondary leading-relaxed">Historical Funded ROAS (60%) + Audience Age Affinity (40%) <span className="text-negative text-micro">(Pending)</span></p>
           </div>
           <div>
-            <p className="text-xs font-semibold text-zinc-200 mb-0.5">Volume Confidence</p>
-            <p className="text-xs text-zinc-400 leading-relaxed">Proven 11+ sends · Reliable 6–10 · Promising 3–5 · Emerging 1–2. Publishers with more sends carry more weight.</p>
+            <p className="text-body font-semibold text-text mb-0.5">Volume Confidence</p>
+            <p className="text-body text-text-secondary leading-relaxed">Proven 11+ sends · Reliable 6–10 · Promising 3–5 · Emerging 1–2. Publishers with more sends carry more weight.</p>
           </div>
           <div>
-            <p className="text-xs font-semibold text-zinc-200 mb-0.5">Recency Weighting</p>
-            <p className="text-xs text-zinc-400 leading-relaxed">2024+ sends carry full weight. Earlier years are progressively discounted — 2023 at 85%, 2022 at 70%, 2021 and earlier at 55% — to account for market changes and cost inflation.</p>
+            <p className="text-body font-semibold text-text mb-0.5">Recency Weighting</p>
+            <p className="text-body text-text-secondary leading-relaxed">2024+ sends carry full weight. Earlier years are progressively discounted — 2023 at 85%, 2022 at 70%, 2021 and earlier at 55% — to account for market changes and cost inflation.</p>
           </div>
           <div>
-            <p className="text-xs font-semibold text-zinc-200 mb-0.5">Campaign Stage Filtering</p>
-            <p className="text-xs text-zinc-400 leading-relaxed">Sends are matched to your selected campaign stage — Evergreen (standard periods), Key Period (incentive/perk windows), or Closing (final campaign phase). This ensures recommendations reflect the specific urgency context.</p>
+            <p className="text-body font-semibold text-text mb-0.5">Campaign Stage Filtering</p>
+            <p className="text-body text-text-secondary leading-relaxed">Sends are matched to your selected campaign stage — Evergreen (standard periods), Key Period (incentive/perk windows), or Closing (final campaign phase). This ensures recommendations reflect the specific urgency context.</p>
           </div>
         </div>
       )}
@@ -3321,11 +3325,11 @@ function DISChatPanel({
   const lastAgentId = messages.filter(m => m.role === 'agent').at(-1)?.id;
 
   return (
-    <div className="flex flex-col bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden" style={{ height: 'calc(100vh - 260px)', minHeight: 520 }}>
+    <Card padding="none" className="flex flex-col overflow-hidden" style={{ height: 'calc(100vh - 260px)', minHeight: 520 }}>
       {/* Header */}
-      <div className="px-4 py-3 border-b border-zinc-700 shrink-0">
-        <h3 className="text-sm font-semibold text-white">Ask about these matches</h3>
-        <p className="text-[11px] text-zinc-500 mt-0.5 leading-snug">Ask why a publisher was recommended, compare two, or dig into historical performance</p>
+      <div className="px-4 py-3 border-b border-border shrink-0">
+        <h3 className="text-body font-semibold text-text">Ask about these matches</h3>
+        <p className="text-micro text-text-tertiary mt-0.5 leading-snug">Ask why a publisher was recommended, compare two, or dig into historical performance</p>
       </div>
 
       {/* Messages */}
@@ -3336,7 +3340,7 @@ function DISChatPanel({
               <button
                 key={i}
                 onClick={() => submitQuestion(q)}
-                className="w-full text-left text-xs text-zinc-400 hover:text-zinc-200 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 hover:border-zinc-500 rounded-lg px-3 py-2.5 transition-colors leading-snug"
+                className="w-full text-left text-body text-text-secondary hover:text-text bg-surface-raised hover:bg-border border border-border hover:border-border-strong rounded-[var(--radius-sm)] px-3 py-2.5 transition-colors leading-snug"
               >
                 {q}
               </button>
@@ -3346,30 +3350,30 @@ function DISChatPanel({
           messages.map(m => (
             <div key={m.id} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
               {m.role === 'user' ? (
-                <div className="max-w-[85%] bg-cyan-700 text-white text-xs rounded-2xl rounded-tr-sm px-3 py-2 leading-relaxed">
+                <div className="max-w-[85%] bg-accent text-white text-body rounded-2xl rounded-tr-sm px-3 py-2 leading-relaxed">
                   {m.text}
                 </div>
               ) : (
-                <div className="max-w-[98%] bg-zinc-800 border border-zinc-700 rounded-2xl rounded-tl-sm px-3 py-2.5 group relative">
+                <div className="max-w-[98%] bg-surface-raised border border-border rounded-2xl rounded-tl-sm px-3 py-2.5 group relative">
                   {m.text ? (
                     <>
-                      <p className="text-xs text-zinc-200 leading-relaxed pr-8">{m.text}</p>
+                      <p className="text-body text-text leading-relaxed pr-8">{m.text}</p>
                       {m.id !== lastAgentId || !streaming ? (
                         <button
                           onClick={() => { navigator.clipboard.writeText(m.text); setCopiedId(m.id); setTimeout(() => setCopiedId(null), 1500); }}
-                          className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 text-[10px] text-zinc-500 hover:text-zinc-300 transition-all"
+                          className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 text-micro text-text-tertiary hover:text-text-secondary transition-all"
                         >
                           {copiedId === m.id ? 'copied' : 'copy'}
                         </button>
                       ) : (
-                        <span className="absolute top-2.5 right-2.5 inline-block w-1 h-3 bg-teal-400 animate-pulse rounded-sm" />
+                        <span className="absolute top-2.5 right-2.5 inline-block w-1 h-3 bg-accent animate-pulse rounded-sm" />
                       )}
                     </>
                   ) : (
                     <div className="flex items-center gap-1 py-0.5">
-                      <span className="w-1.5 h-1.5 bg-zinc-500 rounded-full animate-bounce [animation-delay:0ms]" />
-                      <span className="w-1.5 h-1.5 bg-zinc-500 rounded-full animate-bounce [animation-delay:150ms]" />
-                      <span className="w-1.5 h-1.5 bg-zinc-500 rounded-full animate-bounce [animation-delay:300ms]" />
+                      <span className="w-1.5 h-1.5 bg-text-tertiary rounded-full animate-bounce [animation-delay:0ms]" />
+                      <span className="w-1.5 h-1.5 bg-text-tertiary rounded-full animate-bounce [animation-delay:150ms]" />
+                      <span className="w-1.5 h-1.5 bg-text-tertiary rounded-full animate-bounce [animation-delay:300ms]" />
                     </div>
                   )}
                 </div>
@@ -3380,7 +3384,7 @@ function DISChatPanel({
       </div>
 
       {/* Input */}
-      <div className="px-3 py-3 border-t border-zinc-700 shrink-0">
+      <div className="px-3 py-3 border-t border-border shrink-0">
         <div className="flex gap-2">
           <input
             type="text"
@@ -3389,18 +3393,14 @@ function DISChatPanel({
             onKeyDown={handleKeyDown}
             placeholder="Ask a question…"
             disabled={streaming}
-            className="flex-1 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-cyan-500 disabled:opacity-50"
+            className="flex-1 bg-surface-raised border border-border rounded-[var(--radius-sm)] px-3 py-2 text-body text-text placeholder-text-tertiary focus:outline-none focus:border-accent disabled:opacity-50"
           />
-          <button
-            onClick={() => submitQuestion(input)}
-            disabled={!input.trim() || streaming}
-            className="bg-cyan-700 hover:bg-cyan-600 disabled:bg-zinc-700 disabled:text-zinc-500 text-white text-xs px-3 py-2 rounded-lg transition-colors shrink-0 font-medium"
-          >
+          <Button variant="primary" onClick={() => submitQuestion(input)} disabled={!input.trim() || streaming} className="shrink-0">
             →
-          </button>
+          </Button>
         </div>
       </div>
-    </div>
+    </Card>
   );
 }
 
@@ -3581,86 +3581,82 @@ function IssuerMatchView({
     <div className="flex gap-4 items-start">
       {/* Left: form + results (60%) */}
       <div className="flex-[3] min-w-0 space-y-4">
-        <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-5">
-          <h3 className="text-sm font-semibold text-white mb-1">Find Best Publishers for an Issuer</h3>
-          <p className="text-xs text-zinc-500 mb-4">
+        <div>
+          <h3 className="text-section-heading text-text">Find Best Publishers for an Issuer</h3>
+          <p className="text-micro text-text-tertiary mt-0.5">
             Select an issuer to get AI-ranked publisher recommendations based on 2024+ send history. Scores are weighted by send volume confidence.
           </p>
-          <div className="flex gap-3 flex-wrap">
-            <SearchableSelect
-              options={clients}
-              value={issuerName}
-              onChange={setIssuerName}
-              placeholder="Search active issuers…"
-              className="flex-1 min-w-[200px]"
-            />
-            {(() => {
-              const issuerRows = issuerName ? rows.filter(r => r.client.toLowerCase().includes(issuerName.toLowerCase())) : [];
-              const stagesWithData = new Set(issuerRows.map(r => computeStage(r.isoDate, criticalPeriods)));
-              const opts: [string, string][] = [
-                ['Evergreen', 'Evergreen'],
-                ['Key Period', 'Key Period'],
-                ['Closing', 'Closing'],
-              ];
-              return (
-                <select
-                  value={campaignStage}
-                  onChange={e => setCampaignStage(e.target.value)}
-                  className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-cyan-500 cursor-pointer"
-                >
-                  {opts.map(([val, label]) => {
-                    // Evergreen always available; Key Period / Closing only when sends exist
-                    const hasData = val === 'Evergreen' || !issuerName || stagesWithData.has(val);
-                    return (
-                      <option key={val} value={val} disabled={!hasData} style={{ color: hasData ? '' : '#71717a', fontStyle: hasData ? 'normal' : 'italic' }}>
-                        {hasData ? label : `${label} (no data)`}
-                      </option>
-                    );
-                  })}
-                </select>
-              );
-            })()}
-            <button
-              onClick={handleFind}
-              disabled={!issuerName.trim() || loading}
-              className="bg-cyan-700 hover:bg-cyan-600 disabled:bg-zinc-700 disabled:text-zinc-500 text-white text-sm px-4 py-2 rounded-lg transition-colors font-medium"
-            >
-              {loading ? (
-                <span className="flex items-center gap-2">
-                  <svg className="animate-spin w-3.5 h-3.5" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                  </svg>
-                  Analyzing…
-                </span>
-              ) : 'Find Best Publishers'}
-            </button>
-          </div>
-          {error && <p className="text-xs text-red-400 mt-3">{error}</p>}
-          {hasSearched && !loading && !error && parseFailure && (
-            <div className="mt-4 rounded-xl border border-red-900/30 bg-zinc-900/60 px-5 py-6 text-center">
-              <p className="text-sm text-zinc-300">The AI response couldn&apos;t be parsed.</p>
-              <p className="text-xs text-zinc-500 mt-2 max-w-sm mx-auto">The model returned a malformed response. Please try again — this usually resolves on retry.</p>
-            </div>
-          )}
-          {hasSearched && !loading && !error && !parseFailure && results.length === 0 && (
-            <div className="mt-4 rounded-xl border border-cyan-900/30 bg-zinc-900/60 px-5 py-6 text-center">
-              <p className="text-sm text-zinc-300">No matches found for <span className="text-white font-medium">{issuerName || 'this issuer'}</span>.</p>
-              <p className="text-xs text-zinc-500 mt-2 max-w-sm mx-auto">Try a different issuer or there may not be enough send history to generate recommendations.</p>
-            </div>
-          )}
         </div>
+        <ControlStrip>
+          <SearchableSelect
+            options={clients}
+            value={issuerName}
+            onChange={setIssuerName}
+            placeholder="Search active issuers…"
+            className="flex-1 min-w-[200px]"
+          />
+          {(() => {
+            const issuerRows = issuerName ? rows.filter(r => r.client.toLowerCase().includes(issuerName.toLowerCase())) : [];
+            const stagesWithData = new Set(issuerRows.map(r => computeStage(r.isoDate, criticalPeriods)));
+            const opts: [string, string][] = [
+              ['Evergreen', 'Evergreen'],
+              ['Key Period', 'Key Period'],
+              ['Closing', 'Closing'],
+            ];
+            return (
+              <select
+                value={campaignStage}
+                onChange={e => setCampaignStage(e.target.value)}
+                className="bg-surface-raised border border-border rounded-[var(--radius-sm)] px-3 py-2 text-body text-text focus:outline-none focus:border-accent cursor-pointer"
+              >
+                {opts.map(([val, label]) => {
+                  // Evergreen always available; Key Period / Closing only when sends exist
+                  const hasData = val === 'Evergreen' || !issuerName || stagesWithData.has(val);
+                  return (
+                    <option key={val} value={val} disabled={!hasData}>
+                      {hasData ? label : `${label} (no data)`}
+                    </option>
+                  );
+                })}
+              </select>
+            );
+          })()}
+          <Button variant="primary" onClick={handleFind} disabled={!issuerName.trim() || loading}>
+            {loading ? (
+              <span className="flex items-center gap-2">
+                <svg className="animate-spin w-3.5 h-3.5" fill="none" viewBox="0 0 24 24">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                </svg>
+                Analyzing…
+              </span>
+            ) : 'Find Best Publishers'}
+          </Button>
+        </ControlStrip>
+        {error && <p className="text-body text-negative">{error}</p>}
+        {hasSearched && !loading && !error && parseFailure && (
+          <div className="rounded-[var(--radius)] border border-negative/30 bg-surface-raised px-5 py-6 text-center">
+            <p className="text-body text-text-secondary">The AI response couldn&apos;t be parsed.</p>
+            <p className="text-micro text-text-tertiary mt-2 max-w-sm mx-auto">The model returned a malformed response. Please try again — this usually resolves on retry.</p>
+          </div>
+        )}
+        {hasSearched && !loading && !error && !parseFailure && results.length === 0 && (
+          <div className="rounded-[var(--radius)] border border-accent/30 bg-surface-raised px-5 py-6 text-center">
+            <p className="text-body text-text-secondary">No matches found for <span className="text-text font-medium">{issuerName || 'this issuer'}</span>.</p>
+            <p className="text-micro text-text-tertiary mt-2 max-w-sm mx-auto">Try a different issuer or there may not be enough send history to generate recommendations.</p>
+          </div>
+        )}
 
         <MethodologyPanel />
 
         {results.length > 0 && (
           <div className="space-y-2">
             <div className="flex items-center justify-between px-1 flex-wrap gap-1">
-              <h4 className="text-xs text-zinc-500 font-medium">
-                Top publishers for <span className="text-zinc-300">{issuerName}</span>
+              <h4 className="text-micro text-text-tertiary font-medium">
+                Top publishers for <span className="text-text-secondary">{issuerName}</span>
               </h4>
               {stageMatchedCount !== null && (
-                <span className="text-[11px] text-zinc-600">
+                <span className="text-micro text-text-tertiary">
                   {stageMatchedCount} publishers with 2024+ history matched
                 </span>
               )}
@@ -3699,35 +3695,35 @@ function IssuerMatchView({
                 <div
                   key={i}
                   onClick={() => onViewPublisher(r.publisher, { issuerName, campaignStage, results })}
-                  className="bg-zinc-900 border border-zinc-700 hover:border-zinc-500 hover:bg-zinc-800/70 rounded-xl p-4 flex gap-4 items-start cursor-pointer transition-colors"
+                  className="bg-surface border border-border hover:border-border-strong hover:bg-surface-raised rounded-[var(--radius)] p-4 flex gap-4 items-start cursor-pointer transition-colors"
                 >
-                  <div className="text-2xl font-bold text-zinc-600 w-8 shrink-0 text-right leading-none pt-0.5">{i + 1}</div>
+                  <div className="text-2xl font-bold text-text-tertiary w-8 shrink-0 text-right leading-none pt-0.5">{i + 1}</div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-start justify-between gap-4">
-                      <p className="text-sm font-semibold text-white">{r.publisher}</p>
+                      <p className="text-body font-semibold text-text">{r.publisher}</p>
                       <div className="text-right shrink-0 w-24">
-                        <p className={`text-sm font-bold tabular-nums ${roasColor(r.weightedScore)}`}>{fmtRoas(r.weightedScore)}</p>
-                        <p className="text-[10px] text-zinc-600 tabular-nums">{r.relevantSends} sends</p>
+                        <p className={`text-body font-bold tabular-nums ${dsRoasColor(r.weightedScore)}`}>{fmtRoas(r.weightedScore)}</p>
+                        <p className="text-micro text-text-tertiary tabular-nums">{r.relevantSends} sends</p>
                       </div>
                     </div>
                     {r.bestPlacement && (
-                      <p className="text-xs text-zinc-500 mt-1">Best: {r.bestPlacement}</p>
+                      <p className="text-micro text-text-tertiary mt-1">Best: {r.bestPlacement}</p>
                     )}
-                    {r.reasoning && <p className="text-xs text-zinc-400 mt-2">{r.reasoning}</p>}
+                    {r.reasoning && <p className="text-micro text-text-secondary mt-2">{r.reasoning}</p>}
                     {contentBrief && (
-                      <div className="mt-2.5 pt-2.5 border-t border-zinc-800">
-                        <p className="text-[11px] text-zinc-500">
-                          <span className="text-zinc-400">{contentBrief.label}:</span>{' '}
-                          <span className="text-zinc-200">{contentBrief.angle}</span>{' '}
-                          <span className="text-teal-400 font-semibold">— {Math.round(contentBrief.avgRoas)}% avg ROAS</span>{' '}
-                          <span className="text-zinc-600">across {contentBrief.count} sends</span>
+                      <div className="mt-2.5 pt-2.5 border-t border-border">
+                        <p className="text-micro text-text-tertiary">
+                          <span className="text-text-secondary">{contentBrief.label}:</span>{' '}
+                          <span className="text-text">{contentBrief.angle}</span>{' '}
+                          <span className="text-accent font-semibold">— {Math.round(contentBrief.avgRoas)}% avg ROAS</span>{' '}
+                          <span className="text-text-tertiary">across {contentBrief.count} sends</span>
                         </p>
                       </div>
                     )}
                     <div className="flex justify-end mt-2">
                       <button
                         onClick={e => { e.stopPropagation(); setChatPendingQ(`Why was ${r.publisher} recommended for ${issuerName}?`); }}
-                        className="text-[11px] text-teal-500 hover:text-teal-300 transition-colors"
+                        className="text-micro text-accent hover:text-accent-hover transition-colors"
                       >
                         Ask why →
                       </button>
@@ -3736,7 +3732,7 @@ function IssuerMatchView({
                 </div>
               );
             })}
-            <p className="text-[11px] text-zinc-600 px-1 pt-1">Recommendations based on 2024+ sends only. Use Newsletter Library for full historical data.</p>
+            <p className="text-micro text-text-tertiary px-1 pt-1">Recommendations based on 2024+ sends only. Use Newsletter Library for full historical data.</p>
           </div>
         )}
       </div>
@@ -3905,72 +3901,67 @@ function PublisherMatchView({
     <div className="flex gap-4 items-start">
       {/* Left: form + results (60%) */}
       <div className="flex-[3] min-w-0 space-y-4">
-        <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-5">
-          <h3 className="text-sm font-semibold text-white mb-1">Find Best Issuers for a Publisher</h3>
-          <p className="text-xs text-zinc-500 mb-4">
+        <div>
+          <h3 className="text-section-heading text-text">Find Best Issuers for a Publisher</h3>
+          <p className="text-micro text-text-tertiary mt-0.5">
             Select a publisher and optional send date to get AI-ranked issuer recommendations. When a date is provided, predictions are based on historical performance for that day of week.
           </p>
-          <div className="flex gap-3 flex-wrap">
-            <SearchableSelect
-              options={publishers}
-              value={matchPublisher}
-              onChange={v => { setMatchPublisher(v); setResults([]); setDowMeta(null); }}
-              placeholder="Search publishers…"
-              className="flex-1 min-w-[200px]"
-            />
-            <div className="flex flex-col gap-1">
-              <input
-                type="date"
-                value={matchDate}
-                onChange={e => setMatchDate(e.target.value)}
-                className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-cyan-500 [color-scheme:dark]"
-                style={{ colorScheme: 'dark' }}
-              />
-              {dateLabel && (
-                <span className="text-[11px] text-cyan-400 font-medium px-1">
-                  Available: {dateLabel.day}, {dateLabel.formatted}
-                </span>
-              )}
-            </div>
-            <button
-              onClick={handleFind}
-              disabled={!matchPublisher.trim() || loading}
-              className="bg-cyan-700 hover:bg-cyan-600 disabled:bg-zinc-700 disabled:text-zinc-500 text-white text-sm px-4 py-2 rounded-lg transition-colors font-medium self-start"
-            >
-              {loading ? (
-                <span className="flex items-center gap-2">
-                  <svg className="animate-spin w-3.5 h-3.5" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                  </svg>
-                  Analyzing…
-                </span>
-              ) : 'Find Best Issuers'}
-            </button>
-          </div>
-          {error && <p className="text-xs text-red-400 mt-3">{error}</p>}
-          {hasSearched && !loading && !error && parseFailure && (
-            <div className="mt-4 rounded-xl border border-red-900/30 bg-zinc-900/60 px-5 py-6 text-center">
-              <p className="text-sm text-zinc-300">The AI response couldn&apos;t be parsed.</p>
-              <p className="text-xs text-zinc-500 mt-2 max-w-sm mx-auto">The model returned a malformed response. Please try again — this usually resolves on retry.</p>
-            </div>
-          )}
-          {hasSearched && !loading && !error && !parseFailure && results.length === 0 && (
-            <div className="mt-4 rounded-xl border border-cyan-900/30 bg-zinc-900/60 px-5 py-6 text-center">
-              <p className="text-sm text-zinc-300">No issuer matches found for <span className="text-white font-medium">{matchPublisher || 'this publisher'}</span>{dateLabel && <> on <span className="text-white font-medium">{dateLabel.formatted}</span></>}</p>
-              <p className="text-xs text-zinc-500 mt-2 max-w-sm mx-auto">Try a different date or check if this publisher has recent send history.</p>
-            </div>
-          )}
         </div>
+        <ControlStrip>
+          <SearchableSelect
+            options={publishers}
+            value={matchPublisher}
+            onChange={v => { setMatchPublisher(v); setResults([]); setDowMeta(null); }}
+            placeholder="Search publishers…"
+            className="flex-1 min-w-[200px]"
+          />
+          <div className="flex flex-col gap-1">
+            <input
+              type="date"
+              value={matchDate}
+              onChange={e => setMatchDate(e.target.value)}
+              className="bg-surface-raised border border-border rounded-[var(--radius-sm)] px-3 py-2 text-body text-text focus:outline-none focus:border-accent [color-scheme:dark]"
+            />
+            {dateLabel && (
+              <span className="text-micro text-accent font-medium px-1">
+                Available: {dateLabel.day}, {dateLabel.formatted}
+              </span>
+            )}
+          </div>
+          <Button variant="primary" onClick={handleFind} disabled={!matchPublisher.trim() || loading} className="self-start">
+            {loading ? (
+              <span className="flex items-center gap-2">
+                <svg className="animate-spin w-3.5 h-3.5" fill="none" viewBox="0 0 24 24">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                </svg>
+                Analyzing…
+              </span>
+            ) : 'Find Best Issuers'}
+          </Button>
+        </ControlStrip>
+        {error && <p className="text-body text-negative">{error}</p>}
+        {hasSearched && !loading && !error && parseFailure && (
+          <div className="rounded-[var(--radius)] border border-negative/30 bg-surface-raised px-5 py-6 text-center">
+            <p className="text-body text-text-secondary">The AI response couldn&apos;t be parsed.</p>
+            <p className="text-micro text-text-tertiary mt-2 max-w-sm mx-auto">The model returned a malformed response. Please try again — this usually resolves on retry.</p>
+          </div>
+        )}
+        {hasSearched && !loading && !error && !parseFailure && results.length === 0 && (
+          <div className="rounded-[var(--radius)] border border-accent/30 bg-surface-raised px-5 py-6 text-center">
+            <p className="text-body text-text-secondary">No issuer matches found for <span className="text-text font-medium">{matchPublisher || 'this publisher'}</span>{dateLabel && <> on <span className="text-text font-medium">{dateLabel.formatted}</span></>}</p>
+            <p className="text-micro text-text-tertiary mt-2 max-w-sm mx-auto">Try a different date or check if this publisher has recent send history.</p>
+          </div>
+        )}
 
         <MethodologyPanel />
 
         {/* Day of week performance panel — shown when publisher selected */}
         {dowTable && matchPublisher && (
-          <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-5">
+          <Card padding="md">
             <div className="flex items-center justify-between mb-3">
-              <h4 className="text-sm font-semibold text-white">Day of Week Performance — {matchPublisher}</h4>
-              <p className="text-[11px] text-zinc-600">Day of week is the best available proxy for future send performance</p>
+              <h4 className="text-body font-semibold text-text">Day of Week Performance — {matchPublisher}</h4>
+              <p className="text-micro text-text-tertiary">Day of week is the best available proxy for future send performance</p>
             </div>
             <div className="flex items-end gap-2 h-20">
               {dowTable.map(d => {
@@ -3982,26 +3973,26 @@ function PublisherMatchView({
                     <div className="relative flex items-end" style={{ height: 64 }}>
                       <div
                         className={`w-full rounded-sm ${
-                          isSelected ? 'bg-cyan-400 ring-1 ring-cyan-300' :
-                          isTop ? 'bg-cyan-600' : 'bg-zinc-700'
+                          isSelected ? 'bg-accent ring-1 ring-accent-hover' :
+                          isTop ? 'bg-accent/60' : 'bg-neutral-data'
                         }`}
                         style={{ height: h || 2 }}
                         title={`${d.day}: ${fmtRoas(d.roas)} avg ROAS (${d.sends} sends)`}
                       />
                     </div>
-                    <span className={`text-[9px] leading-none font-medium ${isSelected ? 'text-cyan-400' : 'text-zinc-500'}`}>{d.day.slice(0, 2)}</span>
-                    {d.roas > 0 && <span className={`text-[9px] leading-none ${isSelected ? 'text-cyan-300' : 'text-zinc-500'}`}>{Math.round(d.roas)}%</span>}
-                    {d.sends > 0 && <span className="text-[8px] text-zinc-700 leading-none">{d.sends}x</span>}
+                    <span className={`text-micro leading-none font-medium ${isSelected ? 'text-accent' : 'text-text-tertiary'}`}>{d.day.slice(0, 2)}</span>
+                    {d.roas > 0 && <span className={`text-micro leading-none ${isSelected ? 'text-accent' : 'text-text-tertiary'}`}>{Math.round(d.roas)}%</span>}
+                    {d.sends > 0 && <span className="text-micro text-text-tertiary leading-none">{d.sends}x</span>}
                   </div>
                 );
               })}
             </div>
             {dateLabel && (
-              <p className="text-[11px] text-zinc-600 mt-2">
+              <p className="text-micro text-text-tertiary mt-2">
                 {dateLabel.day} highlighted — selected date falls on a {dateLabel.day}
               </p>
             )}
-          </div>
+          </Card>
         )}
 
         {/* Publisher audience profile */}
@@ -4011,22 +4002,22 @@ function PublisherMatchView({
           );
           if (!profile) return null;
           return (
-            <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-5">
-              <h4 className="text-sm font-semibold text-white mb-1">Publisher Audience — {matchPublisher}</h4>
-              <p className="text-xs text-zinc-500 mb-3">Age distribution of this publisher&apos;s audience</p>
+            <Card padding="md">
+              <h4 className="text-body font-semibold text-text mb-1">Publisher Audience — {matchPublisher}</h4>
+              <p className="text-micro text-text-tertiary mb-3">Age distribution of this publisher&apos;s audience</p>
               <AgeBars distribution={profile.ageDistribution} />
-            </div>
+            </Card>
           );
         })()}
 
         {results.length > 0 && (
           <div className="space-y-2">
             <div className="flex items-center justify-between px-1">
-              <h4 className="text-xs text-zinc-500 font-medium">
-                Best issuer fits for <span className="text-zinc-300">{matchPublisher}</span>
+              <h4 className="text-micro text-text-tertiary font-medium">
+                Best issuer fits for <span className="text-text-secondary">{matchPublisher}</span>
               </h4>
               {dowMeta && (
-                <span className="text-[11px] text-zinc-600">
+                <span className="text-micro text-text-tertiary">
                   {dowMeta.usedDow
                     ? `Predicted ROAS based on historical ${dowMeta.selectedDay} performance (${dowMeta.dowSends} sends)`
                     : `Limited ${dowMeta.selectedDay} data (${dowMeta.dowSends} sends) — showing overall average`}
@@ -4034,32 +4025,32 @@ function PublisherMatchView({
               )}
             </div>
             {results.map((r, i) => (
-              <div key={i} className="bg-zinc-900 border border-zinc-700 rounded-xl p-4 flex gap-4 items-start">
-                <div className="text-2xl font-bold text-zinc-600 w-8 shrink-0 text-right leading-none pt-0.5">{i + 1}</div>
+              <Card key={i} padding="md" className="flex gap-4 items-start">
+                <div className="text-2xl font-bold text-text-tertiary w-8 shrink-0 text-right leading-none pt-0.5">{i + 1}</div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-start justify-between gap-4">
-                    <p className="text-sm font-semibold text-white">{r.client}</p>
+                    <p className="text-body font-semibold text-text">{r.client}</p>
                     <div className="text-right shrink-0 w-24">
-                      <p className={`text-sm font-bold tabular-nums ${roasColor(r.weightedScore)}`}>{fmtRoas(r.weightedScore)}</p>
-                      <p className="text-[10px] text-zinc-600 tabular-nums">{r.historicalSends} sends</p>
+                      <p className={`text-body font-bold tabular-nums ${dsRoasColor(r.weightedScore)}`}>{fmtRoas(r.weightedScore)}</p>
+                      <p className="text-micro text-text-tertiary tabular-nums">{r.historicalSends} sends</p>
                     </div>
                   </div>
                   {r.campaignStageNote && (
-                    <p className="text-xs text-zinc-500 mt-1">{r.campaignStageNote}</p>
+                    <p className="text-micro text-text-tertiary mt-1">{r.campaignStageNote}</p>
                   )}
-                  {r.reasoning && <p className="text-xs text-zinc-400 mt-2">{r.reasoning}</p>}
+                  {r.reasoning && <p className="text-micro text-text-secondary mt-2">{r.reasoning}</p>}
                   <div className="flex justify-end mt-2">
                     <button
                       onClick={() => setChatPendingQ(`Why was ${r.client} recommended for ${matchPublisher}?`)}
-                      className="text-[11px] text-teal-500 hover:text-teal-300 transition-colors"
+                      className="text-micro text-accent hover:text-accent-hover transition-colors"
                     >
                       Ask why →
                     </button>
                   </div>
                 </div>
-              </div>
+              </Card>
             ))}
-            <p className="text-[11px] text-zinc-600 px-1 pt-1">Recommendations based on 2024+ sends only. Use Newsletter Library for full historical data.</p>
+            <p className="text-micro text-text-tertiary px-1 pt-1">Recommendations based on 2024+ sends only. Use Newsletter Library for full historical data.</p>
           </div>
         )}
       </div>
@@ -4095,14 +4086,18 @@ function MatchmakerView({
   const [mode, setMode] = useState<'issuer' | 'publisher'>(initialState ? 'issuer' : 'issuer');
   return (
     <div className="space-y-4">
-      {/* Prominent segmented control */}
+      <PageHeader title="Dynamic Inventory System" subtitle="Match issuers to publishers, or publishers to issuers, using historical send performance" />
+
+      {/* Prominent segmented control — a big decision point (which direction to plan from),
+          not a small nav toggle, so this stays its own bespoke card-button pair rather than
+          the compact ds/Tab component; only the colors are tokenized. */}
       <div className="grid grid-cols-2 gap-2">
         <button
           onClick={() => setMode('issuer')}
-          className={`flex items-center gap-3 px-5 py-4 rounded-xl border-2 transition-all text-left ${
+          className={`flex items-center gap-3 px-5 py-4 rounded-[var(--radius)] border-2 transition-all text-left ${
             mode === 'issuer'
-              ? 'bg-cyan-500 border-cyan-500 text-zinc-900'
-              : 'bg-zinc-900 border-zinc-700 text-cyan-400 hover:border-cyan-600'
+              ? 'bg-accent border-accent text-white'
+              : 'bg-surface border-border text-accent hover:border-accent'
           }`}
         >
           {/* Calendar icon */}
@@ -4113,16 +4108,16 @@ function MatchmakerView({
             <line x1="3" y1="10" x2="21" y2="10" />
           </svg>
           <div>
-            <p className={`text-sm font-bold leading-tight ${mode === 'issuer' ? 'text-zinc-900' : 'text-white'}`}>Plan a Campaign</p>
-            <p className={`text-xs mt-0.5 leading-snug ${mode === 'issuer' ? 'text-zinc-700' : 'text-zinc-500'}`}>Start with an issuer → get publisher recommendations</p>
+            <p className={`text-body font-bold leading-tight ${mode === 'issuer' ? 'text-white' : 'text-text'}`}>Plan a Campaign</p>
+            <p className={`text-micro mt-0.5 leading-snug ${mode === 'issuer' ? 'text-white/80' : 'text-text-tertiary'}`}>Start with an issuer → get publisher recommendations</p>
           </div>
         </button>
         <button
           onClick={() => setMode('publisher')}
-          className={`flex items-center gap-3 px-5 py-4 rounded-xl border-2 transition-all text-left ${
+          className={`flex items-center gap-3 px-5 py-4 rounded-[var(--radius)] border-2 transition-all text-left ${
             mode === 'publisher'
-              ? 'bg-cyan-500 border-cyan-500 text-zinc-900'
-              : 'bg-zinc-900 border-zinc-700 text-cyan-400 hover:border-cyan-600'
+              ? 'bg-accent border-accent text-white'
+              : 'bg-surface border-border text-accent hover:border-accent'
           }`}
         >
           {/* Newspaper icon */}
@@ -4133,8 +4128,8 @@ function MatchmakerView({
             <line x1="11" y1="16" x2="17" y2="16" />
           </svg>
           <div>
-            <p className={`text-sm font-bold leading-tight ${mode === 'publisher' ? 'text-zinc-900' : 'text-white'}`}>Fill a Placement</p>
-            <p className={`text-xs mt-0.5 leading-snug ${mode === 'publisher' ? 'text-zinc-700' : 'text-zinc-500'}`}>Start with a publisher date → get issuer recommendations</p>
+            <p className={`text-body font-bold leading-tight ${mode === 'publisher' ? 'text-white' : 'text-text'}`}>Fill a Placement</p>
+            <p className={`text-micro mt-0.5 leading-snug ${mode === 'publisher' ? 'text-white/80' : 'text-text-tertiary'}`}>Start with a publisher date → get issuer recommendations</p>
           </div>
         </button>
       </div>

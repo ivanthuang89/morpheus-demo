@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 
 // Publisher Hub design system — Stage 2. The single container primitive:
 // every other Stage 2 component (ControlStrip, DataTable, KPITile,
@@ -34,11 +34,14 @@ export interface CardProps {
    */
   accentRail?: boolean;
   className?: string;
+  /** Escape hatch for layout that can't be expressed as a class, e.g. a viewport-relative calc() height. */
+  style?: CSSProperties;
 }
 
-export default function Card({ children, padding = 'md', raised = false, borderStrong = false, accentRail = false, className = '' }: CardProps) {
+export default function Card({ children, padding = 'md', raised = false, borderStrong = false, accentRail = false, className = '', style }: CardProps) {
   return (
     <div
+      style={style}
       className={[
         raised ? 'bg-surface-raised' : 'bg-surface',
         'border',

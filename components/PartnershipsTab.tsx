@@ -87,7 +87,7 @@ function filterByRange(rows: PartnershipRow[], dateRange: string, customStart: s
   });
 }
 
-type LogSortCol = 'date' | 'spend' | 'traffic' | 'starts' | 'cpStart' | 'tofu' | 'cpTofu' | 'funded' | 'roas';
+type LogSortCol = 'date' | SendLogColumnKey;
 
 // Highlight matching text within a string
 function Highlight({ text, query }: { text: string; query: string }) {
@@ -119,10 +119,97 @@ function SkeletonCard() {
 // TODO: restore Content Intelligence when headline data is available. The AI agent handles content analysis instead.
 // const insightsCache: Record<string, string> = {};
 
-// Widths sized for label + inline sort arrow at text-label size without wrapping — several of
-// these (traffic/starts/cpStart/tofu/cpTofu/funded) were previously sized for the label alone,
-// which pushed the arrow onto its own line once ↕/↑/↓ needed room too.
-const DEFAULT_COL_WIDTHS: Record<string, number> = { date: 96, publisher: 144, placement: 144, spend: 96, traffic: 96, starts: 88, cpStart: 128, tofu: 104, cpTofu: 128, funded: 104, roas: 88 };
+// Only the 3 frozen identifier columns are user-resizable (and therefore state) — their widths
+// double as the sticky-column left offsets. The 19 metric columns are fixed-width, sized to
+// their content (see SEND_LOG_COLUMNS below), matching how a wide data grid like this is meant
+// to read: comfortable and un-cramped, not squeezed to fit a drag handle on every column.
+const DEFAULT_COL_WIDTHS: Record<string, number> = { date: 96, publisher: 144, placement: 144 };
+
+// Division that treats a missing/zero denominator as "no data" (→ "—", sorts to the bottom)
+// rather than a real zero — a real send can have zero traffic/starts/tofu, and showing "$0"
+// or "0%" for a ratio that was never actually computable would misrepresent it as a genuine
+// zero result instead of "not enough data to compute this."
+function safeDiv(num: number | undefined, den: number | undefined): number | null {
+  if (!den || den <= 0) return null;
+  return (num ?? 0) / den;
+}
+function safeDivPct(num: number | undefined, den: number | undefined): number | null {
+  const v = safeDiv(num, den);
+  return v === null ? null : v * 100;
+}
+
+type SendLogColumnKey =
+  | 'spend' | 'traffic' | 'starts' | 'tofu' | 'tofuAmount' | 'funded' | 'fundedDollars'
+  | 'cppv' | 'cpStart' | 'cpTofu' | 'cpFunded'
+  | 'startPct' | 'tofuPct' | 'fundedPct' | 'fundedDollarPct'
+  | 'tofuRoas' | 'roas'
+  | 'avgTofu' | 'avgFunded';
+
+interface SendLogColumn {
+  key: SendLogColumnKey;
+  label: string;
+  tooltip?: string;
+  group: string;
+  width: number;
+  /** 'money' = "$1,234"; 'percent' = "12%"; 'count' = "1,234" (default). */
+  format: 'money' | 'percent' | 'count';
+  /** Apply roasColor to the value — only the two ROAS columns are a performance-semantic color. */
+  roas?: boolean;
+  /** Full-emphasis text-text instead of muted text-text-secondary — the raw Totals, not derived math. */
+  primary?: boolean;
+  getValue: (r: PartnershipRow) => number | null;
+}
+
+// Column set + definitions locked to the Frontieras Partnerships Dashboard "Newsletters" tab
+// (G3:Y3). Order matches that sheet exactly — do not reorder without checking against it again.
+// Cost/Funded, Funded %, Funded $ %, and TOFU ROAS map Looker-native fields (verified live
+// against real rows to match the derivation shown in each comment) rather than re-deriving, so
+// they agree with the source dashboard exactly instead of independently reproducing its math.
+const SEND_LOG_COLUMNS: SendLogColumn[] = [
+  // ── Totals ──────────────────────────────────────────────────────────────────
+  { key: 'spend', label: 'Spend', group: 'Totals', width: 104, format: 'money', primary: true, getValue: r => r.spend },
+  { key: 'traffic', label: 'Traffic', group: 'Totals', width: 96, format: 'count', primary: true, getValue: r => r.traffic ?? 0 },
+  { key: 'starts', label: 'Starts', group: 'Totals', width: 92, format: 'count', primary: true, getValue: r => r.starts ?? 0 },
+  { key: 'tofu', label: 'TOFU', group: 'Totals', width: 92, format: 'count', primary: true, getValue: r => r.tofuCount ?? 0 },
+  { key: 'tofuAmount', label: 'TOFU $', group: 'Totals', width: 108, format: 'money', primary: true, getValue: r => r.tofuAmount ?? 0 },
+  { key: 'funded', label: 'Funded', group: 'Totals', width: 92, format: 'count', primary: true, getValue: r => r.funded ?? 0 },
+  { key: 'fundedDollars', label: 'Funded $', group: 'Totals', width: 108, format: 'money', primary: true, getValue: r => r.fundedDollars },
+  // ── Cost per Metrics ────────────────────────────────────────────────────────
+  { key: 'cppv', label: 'CPPV', tooltip: 'Cost per traffic (pageview): Spend ÷ Traffic', group: 'Cost per Metrics', width: 104, format: 'money', getValue: r => safeDiv(r.spend, r.traffic) },
+  { key: 'cpStart', label: 'Cost/Start', tooltip: 'Spend ÷ Starts', group: 'Cost per Metrics', width: 110, format: 'money', getValue: r => safeDiv(r.spend, r.starts) },
+  { key: 'cpTofu', label: 'Cost/TOFU', tooltip: 'Spend ÷ TOFU', group: 'Cost per Metrics', width: 110, format: 'money', getValue: r => safeDiv(r.spend, r.tofuCount) },
+  { key: 'cpFunded', label: 'Cost/Funded', tooltip: 'Spend ÷ Funded (Looker-native cost_per_funded_investor)', group: 'Cost per Metrics', width: 118, format: 'money', getValue: r => ((r.funded ?? 0) > 0 ? r.costPerFunded ?? null : null) },
+  // ── Conversion Rates ────────────────────────────────────────────────────────
+  { key: 'startPct', label: 'Start %', tooltip: 'Starts ÷ Traffic', group: 'Conversion Rates', width: 92, format: 'percent', getValue: r => safeDivPct(r.starts, r.traffic) },
+  { key: 'tofuPct', label: 'TOFU %', tooltip: 'TOFU ÷ Starts', group: 'Conversion Rates', width: 92, format: 'percent', getValue: r => safeDivPct(r.tofuCount, r.starts) },
+  { key: 'fundedPct', label: 'Funded %', tooltip: 'TOFU → Funded conversion (Looker-native tofu_to_funded_percentage)', group: 'Conversion Rates', width: 100, format: 'percent', getValue: r => ((r.tofuCount ?? 0) > 0 ? r.tofuToFundedPct ?? null : null) },
+  { key: 'fundedDollarPct', label: 'Funded $ %', tooltip: 'Funded $ ÷ TOFU $ (Looker-native funded_amount_percentage)', group: 'Conversion Rates', width: 106, format: 'percent', getValue: r => ((r.tofuAmount ?? 0) > 0 ? r.fundedDollarPct ?? null : null) },
+  // ── ROAS ────────────────────────────────────────────────────────────────────
+  { key: 'tofuRoas', label: 'TOFU ROAS', tooltip: 'TOFU $ ÷ Spend (Looker-native tofu_to_spend_ratio)', group: 'ROAS', width: 110, format: 'percent', roas: true, getValue: r => (r.spend > 0 ? r.tofuRoas ?? null : null) },
+  { key: 'roas', label: 'Funded ROAS', tooltip: 'Funded $ ÷ Spend', group: 'ROAS', width: 118, format: 'percent', roas: true, getValue: r => r.roas },
+  // ── Averages ────────────────────────────────────────────────────────────────
+  { key: 'avgTofu', label: 'Avg TOFU $', tooltip: 'TOFU $ ÷ TOFU count', group: 'Averages', width: 110, format: 'money', getValue: r => safeDiv(r.tofuAmount, r.tofuCount) },
+  { key: 'avgFunded', label: 'Avg Funded $', tooltip: 'Funded $ ÷ Funded count', group: 'Averages', width: 118, format: 'money', getValue: r => safeDiv(r.fundedDollars, r.funded) },
+];
+
+// Category banner spans — consecutive columns sharing a `group` collapse into one colSpan cell,
+// in the order SEND_LOG_COLUMNS already defines (which itself matches the source dashboard).
+const SEND_LOG_GROUPS: { name: string; count: number }[] = (() => {
+  const groups: { name: string; count: number }[] = [];
+  for (const col of SEND_LOG_COLUMNS) {
+    const last = groups[groups.length - 1];
+    if (last && last.name === col.group) last.count++;
+    else groups.push({ name: col.group, count: 1 });
+  }
+  return groups;
+})();
+
+function fmtSendLogValue(col: SendLogColumn, value: number | null): string {
+  if (value === null) return '—';
+  if (col.format === 'money') return fmtC(value);
+  if (col.format === 'percent') return fmtP(value);
+  return fmtN(value);
+}
 
 function ptIsWeekly(dateRange: string, customStart: string, customEnd: string): boolean {
   if (dateRange === 'ytd') return true;
@@ -139,78 +226,139 @@ function ptGetMondayKey(d: Date): string {
   return mon.toISOString().slice(0, 10);
 }
 
-function ArticlePreview({ caRow, headline }: { caRow: ContentAnalysisRow; headline?: string }) {
-  const [expanded, setExpanded] = useState(false);
-  const text = caRow.placementText ?? '';
-  const truncated = text.length > 200 ? text.slice(0, 200) + '…' : text;
-  const displayHeadline = headline || caRow.angle || '—';
-
-  return (
-    <div className="flex items-start gap-4" onClick={e => { e.stopPropagation(); setExpanded(x => !x); }}>
-      <div className="flex-1 min-w-0 cursor-pointer">
-        <p className="text-micro text-text-tertiary mb-0.5">
-          <span className="text-text-secondary font-medium">{caRow.publisher}</span>
-          {caRow.issuer && <><span className="mx-1.5 text-border-strong">·</span><span>{caRow.issuer}</span></>}
-          {caRow.placement && <><span className="mx-1.5 text-border-strong">·</span><span>{caRow.placement}</span></>}
-          {caRow.date && <><span className="mx-1.5 text-border-strong">·</span><span>{caRow.date}</span></>}
-        </p>
-        <p className="text-body font-semibold text-text leading-snug">{displayHeadline}</p>
-        {text && (
-          <div className="mt-1.5">
-            <p className="text-body font-normal text-text-secondary leading-relaxed">{expanded ? text : truncated}</p>
-            {expanded && caRow.pdfUrl && (
-              <a
-                href={safeExternalUrl(caRow.pdfUrl)}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={e => e.stopPropagation()}
-                className="inline-flex items-center gap-1 mt-2 text-micro font-semibold text-white bg-accent hover:bg-accent-hover rounded-[var(--radius-sm)] px-2 py-1 transition-colors"
-              >
-                ↗ View PDF
-              </a>
-            )}
-          </div>
-        )}
-      </div>
-      {caRow.roas > 0 ? (
-        <span className={`text-body font-semibold tabular-nums shrink-0 ${roasColor(caRow.roas)}`}>
-          {Math.round(caRow.roas)}%
-        </span>
-      ) : caRow.roasConfirmed ? (
-        <span className="text-body font-semibold tabular-nums shrink-0 text-negative" title="Ran but no funded investors — 0% ROAS.">0%</span>
-      ) : (
-        <span className="text-body font-semibold tabular-nums shrink-0 text-text-tertiary" title="No ROAS data available for this send.">—</span>
-      )}
-    </div>
-  );
-}
-
 // "Variation A" → "A" — VariantGroup's label pill wants a short form; the raw
-// variant_label from Looker ("Variation A"/"Variation B") is too long for it.
+// variant_label from Looker ("Variation A"/"Variation B") is too long for it. Also used to
+// pair a Looker variant with whichever content-analysis row captured that side's creative,
+// since the two datasets don't share an id — only this normalized label.
 function shortVariantLabel(label: string): string {
   const m = label.trim().match(/([A-Za-z0-9])$/);
   return m ? m[1].toUpperCase() : (label.trim() || '?');
 }
 
-// Per-variant breakdown for a split-tested (A/B) send. Metrics are apportioned by the
-// explore — these rows sum to the parent placement's totals shown on the collapsed row.
-// The extra metrics VariantGroup doesn't have dedicated columns for (spend, traffic,
-// starts, TOFU $, funded/funded $) go in its subhead line so no data is dropped.
-function VariantBreakdown({ variants }: { variants: PartnershipVariant[] }) {
+// Send Log row-click detail modal — an isolated reading canvas, deliberately outside the
+// table's frozen-column/horizontal-scroll layout (which is what made the old inline
+// expanded-row panel awkward). ROAS is deliberately NOT repeated here for a single send —
+// it's already the row's own dedicated column in the table underneath. Split sends are the
+// exception: each variant's own ROAS is the whole point of the comparison.
+function SendDetailModal({ row, caRow, variantCaRows, issuer, onClose }: {
+  row: PartnershipRow;
+  caRow: ContentAnalysisRow | null;
+  variantCaRows: ContentAnalysisRow[];
+  issuer: string;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const text = caRow?.placementText ?? '';
+  const headline = row.headline || caRow?.angle || '';
+  const displayIssuer = caRow?.issuer || variantCaRows[0]?.issuer || issuer;
+  const variants = row.variants ?? [];
+  const isSplit = variants.length > 1;
+
+  // Per-variant comparison data — Looker's variants (row.variants) are authoritative on which
+  // variants exist, their headline, and their stats; content-analysis rows only ever supply
+  // the full article copy + PDF, when that side's creative was captured. Paired by normalized
+  // label since the two datasets don't share an id.
   const confirmed = variants.filter(v => v.roas > 0);
   const maxRoas = confirmed.length > 1 ? Math.max(...confirmed.map(v => v.roas)) : null;
   const winnerCount = maxRoas !== null ? confirmed.filter(v => v.roas === maxRoas).length : 0;
 
-  const items: VariantGroupItem[] = variants.map(v => ({
-    id: v.variantRecordId,
-    label: shortVariantLabel(v.variantLabel || v.variantRecordId),
-    headline: v.headline || '(no headline captured)',
-    subhead: `Spend ${fmtC(v.spend)} · Traffic ${v.traffic > 0 ? fmtN(v.traffic) : '—'} · Starts ${v.starts > 0 ? fmtN(v.starts) : '—'} · TOFU ${v.tofuAmount > 0 ? fmtC(v.tofuAmount) : '—'} · Funded ${v.funded > 0 ? fmtN(v.funded) : '—'} (${fmtC(v.fundedDollars)})`,
-    roas: v.roas,
-    isWinner: winnerCount === 1 && v.roas === maxRoas,
-  }));
+  const vgItems: VariantGroupItem[] = variants.map((v: PartnershipVariant) => {
+    const vLabel = shortVariantLabel(v.variantLabel || v.variantRecordId);
+    const match = variantCaRows.find(r => shortVariantLabel(r.variantLabel || '') === vLabel);
+    return {
+      id: v.variantRecordId,
+      label: vLabel,
+      headline: v.headline || match?.angle || '(no headline captured)',
+      subhead: `Spend ${fmtC(v.spend)} · Traffic ${v.traffic > 0 ? fmtN(v.traffic) : '—'} · Starts ${v.starts > 0 ? fmtN(v.starts) : '—'} · TOFU ${v.tofuAmount > 0 ? fmtC(v.tofuAmount) : '—'} · Funded ${v.funded > 0 ? fmtN(v.funded) : '—'} (${fmtC(v.fundedDollars)})`,
+      roas: v.roas > 0 ? v.roas : null,
+      isWinner: winnerCount === 1 && v.roas === maxRoas,
+      pdfAction: match?.pdfUrl ? (
+        <a
+          href={safeExternalUrl(match.pdfUrl)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1 shrink-0 text-micro font-semibold text-white bg-accent hover:bg-accent-hover rounded-[var(--radius-sm)] px-2 py-1 transition-colors no-underline"
+        >
+          ↗ View PDF
+        </a>
+      ) : undefined,
+      body: match?.placementText ? (
+        <p className="max-w-[72ch] text-body text-text leading-relaxed whitespace-pre-line">{match.placementText}</p>
+      ) : (
+        <p className="max-w-[72ch] text-body text-text-tertiary">No article copy captured for this variant.</p>
+      ),
+    };
+  });
 
-  return <VariantGroup title={`Split test — ${variants.length} variants`} items={items} />;
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-[720px] max-h-[85vh] overflow-y-auto bg-surface border border-border-strong rounded-[var(--radius)] shadow-2xl"
+        onClick={e => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-4 px-6 py-5 border-b border-border">
+          <p className="text-section-heading text-text flex items-center flex-wrap gap-x-1.5 min-w-0">
+            <span>{row.publisher}</span>
+            {displayIssuer && <><span className="text-text-tertiary">·</span><span>{displayIssuer}</span></>}
+            <span className="text-text-tertiary">·</span>
+            <span>{row.placement}</span>
+            <span className="text-text-tertiary">·</span>
+            <span>{row.date}</span>
+            {isSplit && (
+              <span className="text-micro font-semibold px-1.5 py-0.5 rounded-full bg-accent-subtle text-accent">
+                {variants.length === 2 ? 'A/B' : `${variants.length}V`}
+              </span>
+            )}
+          </p>
+          <button
+            onClick={onClose}
+            aria-label="Close"
+            className="shrink-0 text-text-tertiary hover:text-text transition-colors text-body leading-none p-1 rounded-[var(--radius-sm)] hover:bg-surface-raised"
+          >
+            ✕
+          </button>
+        </div>
+        <div className="px-6 py-6">
+          {isSplit ? (
+            <VariantGroup title={row.placement} items={vgItems} raised />
+          ) : (
+            <>
+              {headline && <p className="text-section-heading text-text mb-3">{headline}</p>}
+              {caRow ? (
+                <div className="max-w-[72ch]">
+                  {text ? (
+                    <p className="text-body text-text leading-relaxed whitespace-pre-line">{text}</p>
+                  ) : (
+                    <p className="text-body text-text-tertiary">No article copy captured for this send.</p>
+                  )}
+                  {caRow.pdfUrl && (
+                    <a
+                      href={safeExternalUrl(caRow.pdfUrl)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 mt-5 text-body font-medium text-white bg-accent hover:bg-accent-hover rounded-[var(--radius-sm)] px-3 py-1.5 transition-colors no-underline"
+                    >
+                      ↗ View PDF
+                    </a>
+                  )}
+                </div>
+              ) : (
+                <p className="max-w-[72ch] text-body text-text-tertiary">Article Not Available</p>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function PartnershipsTrendChart({ rows, dateRange, customStart, customEnd, rangeLabel }: {
@@ -318,7 +466,7 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
   const [selectedPublisher, setSelectedPublisher] = useState('all');
   const [logSort, setLogSort] = useState<{ col: LogSortCol; dir: 'desc' | 'asc'; cycle: 1 | 2 } | null>(null);
   const [logSearch, setLogSearch] = useState('');
-  const [expandedRowKey, setExpandedRowKey] = useState<string | null>(null);
+  const [modalRow, setModalRow] = useState<PartnershipRow | null>(null);
   const [groupByPublisher, setGroupByPublisher] = useState(false);
   // Content Analysis data (from PDF pipeline)
   const [contentRows, setContentRows] = useState<ContentAnalysisRow[]>([]);
@@ -334,33 +482,10 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
   const abortRef   = useRef<AbortController | null>(null);
   const hasFetched = useRef(false);
 
-  // Triple scroll sync: top mirror ↔ table ↔ bottom mirror
-  const topScrollRef = useRef<HTMLDivElement>(null);
+  // Single scroll container for the Send Log grid — both axes, one native scrollbar each.
+  // (Previously mirrored a separate top/bottom scrollbar div via a scroll-sync effect; that's
+  // what produced the double-horizontal-scrollbar bug, so it's gone rather than fixed in place.)
   const tableWrapRef = useRef<HTMLDivElement>(null);
-  const botScrollRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const top = topScrollRef.current, tbl = tableWrapRef.current, bot = botScrollRef.current;
-    if (!top || !tbl) return;
-    let syncing = false;
-    const syncAll = (sl: number) => {
-      if (syncing) return; syncing = true;
-      top.scrollLeft = sl; tbl.scrollLeft = sl;
-      if (bot) bot.scrollLeft = sl;
-      syncing = false;
-    };
-    const onTop = () => syncAll(top.scrollLeft);
-    const onTbl = () => syncAll(tbl.scrollLeft);
-    const onBot = bot ? () => syncAll(bot.scrollLeft) : null;
-    top.addEventListener('scroll', onTop);
-    tbl.addEventListener('scroll', onTbl);
-    if (bot && onBot) bot.addEventListener('scroll', onBot);
-    return () => {
-      top.removeEventListener('scroll', onTop);
-      tbl.removeEventListener('scroll', onTbl);
-      if (bot && onBot) bot.removeEventListener('scroll', onBot);
-    };
-  }, [allRows]);
 
   // Re-fetch when date range changes; spinner only on initial load
   useEffect(() => {
@@ -421,6 +546,20 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
     return null;
   };
 
+  // For a split send's modal: every captured content-analysis row for this send's date +
+  // publisher + issuer, regardless of the sheet's per-variant placement text (which differs
+  // per side, e.g. "... - Half Send A" vs "... - Half Send B"). The modal pairs these to
+  // Looker's own variants (row.variants) by normalized label — see shortVariantLabel below.
+  const lookupVariantCaRows = (row: PartnershipRow): ContentAnalysisRow[] => {
+    if (!issuerLower) return [];
+    const iso = toIsoDate(row.date);
+    return contentRows.filter(r => {
+      if (toIsoDate(r.date) !== iso) return false;
+      if (r.publisher.toLowerCase() !== row.publisher.toLowerCase()) return false;
+      const caIssuer = r.issuer.toLowerCase();
+      return caIssuer === issuerLower || caIssuer.includes(issuerLower) || issuerLower.includes(caIssuer);
+    });
+  };
 
   // Reset publisher filter + search when date range changes
   useEffect(() => {
@@ -456,18 +595,13 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
       return base.sort((a, b) => (dateMs(a) - dateMs(b)) * dir);
     }
     const dir = logSort.dir === 'desc' ? -1 : 1;
-    const cpVal = (spend: number, count: number | undefined) =>
-      (count && count > 0) ? spend / count : (dir < 0 ? Infinity : -Infinity);
-    return base.sort((a, b) => {
-      if (logSort.col === 'spend')   return (a.spend - b.spend) * dir;
-      if (logSort.col === 'traffic') return ((a.traffic ?? 0) - (b.traffic ?? 0)) * dir;
-      if (logSort.col === 'starts')  return ((a.starts ?? 0) - (b.starts ?? 0)) * dir;
-      if (logSort.col === 'cpStart') return (cpVal(a.spend, a.starts) - cpVal(b.spend, b.starts)) * dir;
-      if (logSort.col === 'tofu')    return ((a.tofuAmount ?? 0) - (b.tofuAmount ?? 0)) * dir;
-      if (logSort.col === 'cpTofu')  return (cpVal(a.spend, a.tofuCount) - cpVal(b.spend, b.tofuCount)) * dir;
-      if (logSort.col === 'funded')  return (a.fundedDollars - b.fundedDollars) * dir;
-      return (a.roas - b.roas) * dir;
-    });
+    const col = SEND_LOG_COLUMNS.find(c => c.key === logSort.col);
+    if (!col) return base; // unreachable — logSort.col is always 'date' | SendLogColumnKey
+    // getValue() returning null means "no data" (safeDiv's zero-denominator case, or a
+    // Looker-native field with no underlying volume) — sorts to the bottom regardless of
+    // direction, same as the original cpVal helper this generalizes.
+    const val = (r: PartnershipRow) => { const v = col.getValue(r); return v === null ? (dir < 0 ? Infinity : -Infinity) : v; };
+    return base.sort((a, b) => (val(a) - val(b)) * dir);
   }, [displayRows, logSort]);
 
   // Apply keyword search across Send Log (including content analysis fields)
@@ -485,6 +619,14 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
       );
     });
   }, [sorted, logSearch, contentMap, issuerLower]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Sticky-column left offsets, derived from the (user-resizable) identifier widths — Publisher
+  // sits right of Date, Placement right of both. Recomputed on every resize automatically since
+  // it just reads colWidths directly, no separate state to keep in sync.
+  const stickyLeft = { date: 0, publisher: colWidths.date, placement: colWidths.date + colWidths.publisher };
+  const identifiersWidth = stickyLeft.placement + colWidths.placement;
+  const metricsWidth = SEND_LOG_COLUMNS.reduce((s, c) => s + c.width, 0);
+  const totalTableWidth = identifiersWidth + metricsWidth;
 
   // KPI totals from filtered rows
   const totalSpend      = filtered.reduce((s, r) => s + r.spend, 0);
@@ -788,150 +930,189 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
         />
       ) : (
         <Card padding="none">
-          <>
-            {/* Top scroll mirror */}
-            <div ref={topScrollRef} className="overflow-x-auto overflow-y-hidden bg-surface-raised border-b border-border" style={{ height: '10px' }}>
-              <div style={{ width: '1100px', height: '1px' }} />
+          {displayRows.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-16 text-text-tertiary gap-2">
+              <p className="text-body font-medium text-text-secondary">No sends in this date range</p>
+              <p className="text-micro">Try a wider date range</p>
             </div>
-
-            <div ref={tableWrapRef} className="overflow-x-auto">
-              {displayRows.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-16 text-text-tertiary gap-2">
-                  <p className="text-body font-medium text-text-secondary">No sends in this date range</p>
-                  <p className="text-micro">Try a wider date range</p>
-                </div>
-              ) : searchFiltered.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-16 text-text-tertiary gap-2">
-                  <p className="text-body font-medium text-text-secondary">No sends match &ldquo;{logSearch}&rdquo;</p>
-                  <Button variant="ghost" className="text-micro" onClick={() => setLogSearch('')}>Clear search</Button>
-                </div>
-              ) : (
-                <table className="w-full text-body" style={{ minWidth: '1100px', tableLayout: 'fixed' }}>
-                  <thead>
-                    <tr className="bg-surface-raised border-b border-border text-text-secondary font-medium">
-                      <th onClick={() => handleLogSort('date')} style={{ width: colWidths.date, position: 'relative' }} className="text-left px-4 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none whitespace-nowrap">
-                        <span className="inline-flex items-center whitespace-nowrap">Date {logSortArrow('date')}</span>
-                        <div onMouseDown={e => startResize('date', e)} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
+          ) : searchFiltered.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-16 text-text-tertiary gap-2">
+              <p className="text-body font-medium text-text-secondary">No sends match &ldquo;{logSearch}&rdquo;</p>
+              <Button variant="ghost" className="text-micro" onClick={() => setLogSearch('')}>Clear search</Button>
+            </div>
+          ) : (
+            // Single scroll container, both axes — one native scrollbar per axis (no more
+            // separate top/bottom mirror divs, which is what produced two horizontal
+            // scrollbars). Bounded height means the horizontal scrollbar sits at a fixed,
+            // always-reachable position at the bottom of THIS box regardless of row count —
+            // Google Sheets behavior — instead of at the bottom of the whole page.
+            // w-fit + max-w-full: the scroll container hugs the table's actual rendered width
+            // (identifiersWidth + metricsWidth) instead of always stretching to the Card's full
+            // available width. Without this, whenever the table is narrower than the page (e.g.
+            // after the trailing chevron column was removed), the container stayed page-wide and
+            // the leftover space showed up as dead gutter between the last column and the
+            // vertical scrollbar. max-w-full still lets it shrink to the viewport and scroll
+            // horizontally when the table IS wider than the page.
+            <div ref={tableWrapRef} className="thick-scrollbar overflow-auto max-h-[70vh] w-fit max-w-full">
+              <table className="text-body" style={{ width: totalTableWidth, tableLayout: 'fixed', borderCollapse: 'separate', borderSpacing: 0 }}>
+                {/* Explicit per-column widths via colgroup — with a spanning banner row as the
+                    table's first row, table-layout:fixed has no single-column width to read
+                    from row 1, which let rendered column widths drift out of sync with the
+                    sticky `left` offsets computed below (the Placement-column-shifts bug).
+                    colgroup is unambiguous regardless of header row spans. */}
+                <colgroup>
+                  <col style={{ width: colWidths.date }} />
+                  <col style={{ width: colWidths.publisher }} />
+                  <col style={{ width: colWidths.placement }} />
+                  {SEND_LOG_COLUMNS.map(col => <col key={col.key} style={{ width: col.width }} />)}
+                </colgroup>
+                {/* The whole <thead> sticks as ONE unit (rather than each row computing its own
+                    `top` offset independently) — the two header rows are then guaranteed to sit
+                    flush against each other with zero seam, regardless of the banner row's actual
+                    rendered height. A hardcoded per-row offset drifted from the real height by a
+                    pixel or two, which is what let body content bleed through the gap. An explicit
+                    background here is the only thing masking rows scrolling up underneath. */}
+                <thead style={{ position: 'sticky', top: 0, zIndex: 20 }} className="bg-surface-raised">
+                  {/* Category banner row — mirrors the source dashboard's grouped header. The
+                      frozen identifier columns sit under one "Send" banner; each metric group
+                      gets its own spanning cell with a separator after it. Only the left-frozen
+                      "Send" cell needs its own `position: sticky` (for the horizontal freeze) —
+                      vertical stickiness now comes from the <thead> itself. */}
+                  <tr className="bg-surface-raised text-text-secondary font-semibold">
+                    <th
+                      colSpan={3}
+                      style={{ position: 'sticky', left: 0, zIndex: 21, width: identifiersWidth }}
+                      className="bg-surface-raised text-left px-4 py-2 text-label uppercase border-b border-r-2 border-border border-r-border-strong"
+                    >
+                      Send
+                    </th>
+                    {SEND_LOG_GROUPS.map((g, gi) => (
+                      <th
+                        key={g.name}
+                        colSpan={g.count}
+                        className={`bg-surface-raised text-center px-3 py-2 text-label uppercase border-b border-border ${gi < SEND_LOG_GROUPS.length - 1 ? 'border-r' : ''}`}
+                      >
+                        {g.name}
                       </th>
-                      <th style={{ width: colWidths.publisher, position: 'relative' }} className="text-left px-3 py-2.5 text-label uppercase select-none whitespace-nowrap">Publisher
-                        <div onMouseDown={e => startResize('publisher', e)} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
-                      </th>
-                      <th style={{ width: colWidths.placement, position: 'relative' }} className="text-left px-3 py-2.5 text-label uppercase select-none whitespace-nowrap" title="Placement name — hover any truncated row value below for the full text">Placement
-                        <div onMouseDown={e => startResize('placement', e)} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
-                      </th>
-                      <th onClick={() => handleLogSort('spend')} style={{ width: colWidths.spend, position: 'relative' }} className="text-center px-3 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none whitespace-nowrap">
-                        <span className="inline-flex items-center whitespace-nowrap">Spend {logSortArrow('spend')}</span>
-                        <div onMouseDown={e => { e.stopPropagation(); startResize('spend', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
-                      </th>
-                      <th onClick={() => handleLogSort('traffic')} style={{ width: colWidths.traffic, position: 'relative' }} className="text-center px-3 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none whitespace-nowrap">
-                        <span className="inline-flex items-center whitespace-nowrap">Traffic {logSortArrow('traffic')}</span>
-                        <div onMouseDown={e => { e.stopPropagation(); startResize('traffic', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
-                      </th>
-                      <th onClick={() => handleLogSort('starts')} style={{ width: colWidths.starts, position: 'relative' }} className="text-center px-3 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none whitespace-nowrap">
-                        <span className="inline-flex items-center whitespace-nowrap">Starts {logSortArrow('starts')}</span>
-                        <div onMouseDown={e => { e.stopPropagation(); startResize('starts', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
-                      </th>
-                      <th onClick={() => handleLogSort('cpStart')} style={{ width: colWidths.cpStart, position: 'relative' }} className="text-center px-3 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none whitespace-nowrap">
-                        <span className="inline-flex items-center whitespace-nowrap">Cost/Start {logSortArrow('cpStart')}</span>
-                        <div onMouseDown={e => { e.stopPropagation(); startResize('cpStart', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
-                      </th>
-                      <th onClick={() => handleLogSort('tofu')} style={{ width: colWidths.tofu, position: 'relative' }} className="text-center px-3 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none whitespace-nowrap">
-                        <span className="inline-flex items-center whitespace-nowrap">TOFU $ {logSortArrow('tofu')}</span>
-                        <div onMouseDown={e => { e.stopPropagation(); startResize('tofu', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
-                      </th>
-                      <th onClick={() => handleLogSort('cpTofu')} style={{ width: colWidths.cpTofu, position: 'relative' }} className="text-center px-3 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none whitespace-nowrap">
-                        <span className="inline-flex items-center whitespace-nowrap">Cost/TOFU {logSortArrow('cpTofu')}</span>
-                        <div onMouseDown={e => { e.stopPropagation(); startResize('cpTofu', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
-                      </th>
-                      <th onClick={() => handleLogSort('funded')} style={{ width: colWidths.funded, position: 'relative' }} className="text-center px-3 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none whitespace-nowrap">
-                        <span className="inline-flex items-center whitespace-nowrap">Funded $ {logSortArrow('funded')}</span>
-                        <div onMouseDown={e => { e.stopPropagation(); startResize('funded', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
-                      </th>
-                      <th onClick={() => handleLogSort('roas')} style={{ width: colWidths.roas, position: 'relative' }} className="text-center px-3 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none whitespace-nowrap">
-                        <span className="inline-flex items-center whitespace-nowrap">ROAS {logSortArrow('roas')}</span>
-                        <div onMouseDown={e => { e.stopPropagation(); startResize('roas', e); }} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
-                      </th>
-                      <th style={{ width: 32 }} className="px-2 py-2.5" />
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {searchFiltered.map((row, i) => {
-                      const rowKey = `${row.date}|${row.publisher}|${row.placement}|${i}`;
-                      const isOpen = expandedRowKey === rowKey;
-                      const roas = row.spend > 0 ? Math.round((row.fundedDollars / row.spend) * 100) : 0;
-
-                      // Match content repo article (issuer-scoped to prevent cross-issuer bleed)
-                      const caRow = lookupCaRow(row);
-
+                    ))}
+                  </tr>
+                  {/* Column-label row */}
+                  <tr className="bg-surface-raised text-text-secondary font-medium">
+                    <th
+                      onClick={() => handleLogSort('date')}
+                      style={{ width: colWidths.date, position: 'sticky', left: stickyLeft.date, zIndex: 21 }}
+                      className="bg-surface-raised text-left px-4 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none whitespace-nowrap border-b border-border"
+                    >
+                      <span className="inline-flex items-center whitespace-nowrap">Date {logSortArrow('date')}</span>
+                      <div onMouseDown={e => startResize('date', e)} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
+                    </th>
+                    <th
+                      style={{ width: colWidths.publisher, position: 'sticky', left: stickyLeft.publisher, zIndex: 21 }}
+                      className="bg-surface-raised text-left px-3 py-2.5 text-label uppercase select-none whitespace-nowrap border-b border-border"
+                    >
+                      Publisher
+                      <div onMouseDown={e => startResize('publisher', e)} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
+                    </th>
+                    <th
+                      style={{ width: colWidths.placement, position: 'sticky', left: stickyLeft.placement, zIndex: 21 }}
+                      className="bg-surface-raised text-left px-3 py-2.5 text-label uppercase select-none whitespace-nowrap border-b border-r-2 border-border border-r-border-strong"
+                      title="Placement name — hover any truncated row value below for the full text"
+                    >
+                      Placement
+                      <div onMouseDown={e => startResize('placement', e)} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
+                    </th>
+                    {SEND_LOG_COLUMNS.map((col, i) => {
+                      const isGroupEnd = i === SEND_LOG_COLUMNS.length - 1 || SEND_LOG_COLUMNS[i + 1].group !== col.group;
+                      const isLast = i === SEND_LOG_COLUMNS.length - 1;
                       return (
-                        <React.Fragment key={rowKey}>
-                          <tr
-                            className={`transition-colors align-middle cursor-pointer group ${isOpen ? 'bg-surface-raised' : 'hover:bg-surface-raised'}`}
-                            onClick={() => setExpandedRowKey(isOpen ? null : rowKey)}
-                          >
-                            <td className="px-4 py-3 text-text-secondary whitespace-nowrap overflow-hidden text-ellipsis">{row.date}</td>
-                            <td className="px-3 py-3 text-text font-medium overflow-hidden">
-                              <div className="truncate"><Highlight text={row.publisher} query={logSearch} /></div>
-                            </td>
-                            <td className="px-3 py-3 text-text-secondary overflow-hidden">
-                              <div className="truncate flex items-center gap-1.5" title={row.placement}>
-                                <Highlight text={row.placement} query={logSearch} />
-                                {row.variants && row.variants.length > 1 && (
-                                  <span
-                                    className="shrink-0 text-micro font-semibold px-1.5 py-0.5 rounded-full bg-accent-subtle text-accent"
-                                    title={`Split-tested — ${row.variants.length} variants`}
-                                  >
-                                    {row.variants.length === 2 ? 'A/B' : `${row.variants.length}V`}
-                                  </span>
-                                )}
-                              </div>
-                            </td>
-                            <td className="px-3 py-3 text-center font-mono tabular-nums text-text">{fmtC(row.spend)}</td>
-                            <td className="px-3 py-3 text-center font-mono tabular-nums text-text-secondary">{(row.traffic ?? 0) > 0 ? fmtN(row.traffic!) : '—'}</td>
-                            <td className="px-3 py-3 text-center font-mono tabular-nums text-text-secondary">{(row.starts ?? 0) > 0 ? fmtN(row.starts!) : '—'}</td>
-                            <td className="px-3 py-3 text-center font-mono tabular-nums text-text-secondary">{(row.starts ?? 0) > 0 ? fmtC(row.spend / row.starts!) : '—'}</td>
-                            <td className="px-3 py-3 text-center font-mono tabular-nums text-text-secondary">{(row.tofuAmount ?? 0) > 0 ? fmtC(row.tofuAmount!) : '—'}</td>
-                            <td className="px-3 py-3 text-center font-mono tabular-nums text-text-secondary">{(row.tofuCount ?? 0) > 0 ? fmtC(row.spend / row.tofuCount!) : '—'}</td>
-                            <td className="px-3 py-3 text-center font-mono tabular-nums text-text">{fmtC(row.fundedDollars)}</td>
-                            <td className={`px-3 py-3 text-center font-mono tabular-nums font-semibold ${roasColor(roas)}`}>{fmtP(roas)}</td>
-                            <td className="px-2 py-3 text-right">
-                              <span className={`text-text-tertiary transition-colors text-body leading-none ${isOpen ? 'text-text-secondary' : 'opacity-0 group-hover:opacity-100'}`}>
-                                {isOpen ? '▲' : '▼'}
+                        <th
+                          key={col.key}
+                          onClick={() => handleLogSort(col.key)}
+                          className={`relative bg-surface-raised text-center py-2.5 text-label uppercase cursor-pointer hover:text-text select-none whitespace-nowrap border-b border-border ${isLast ? 'pl-3 pr-5' : 'px-3'} ${isGroupEnd ? 'border-r' : ''}`}
+                        >
+                          <span className="inline-flex items-center justify-center gap-1 whitespace-nowrap">
+                            {col.tooltip ? (
+                              <span className="relative group/thcol">
+                                {col.label}
+                                <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-50 invisible group-hover/thcol:visible opacity-0 group-hover/thcol:opacity-100 transition-opacity duration-150 pointer-events-none whitespace-nowrap bg-surface-raised border border-border rounded-[var(--radius-sm)] px-2.5 py-1.5 text-micro text-text shadow-xl font-normal normal-case">
+                                  {col.tooltip}
+                                </span>
                               </span>
-                            </td>
-                          </tr>
-                          {isOpen && (
-                            <tr className="border-b border-border">
-                              <td colSpan={12} className="p-0">
-                                <div className="px-5 py-4 space-y-4 bg-surface-raised">
-                                  {row.variants && row.variants.length > 1 && (
-                                    <VariantBreakdown variants={row.variants} />
-                                  )}
-                                  {caRow ? (
-                                    <ArticlePreview caRow={caRow} headline={row.headline} />
-                                  ) : (
-                                    <p className="text-body text-text-tertiary italic">Article Not Available</p>
-                                  )}
-                                </div>
-                              </td>
-                            </tr>
-                          )}
-                        </React.Fragment>
+                            ) : col.label}
+                            {logSortArrow(col.key)}
+                          </span>
+                        </th>
                       );
                     })}
-                  </tbody>
-                </table>
-              )}
-            </div>
+                  </tr>
+                </thead>
+                <tbody>
+                  {searchFiltered.map((row, i) => {
+                    const rowKey = `${row.date}|${row.publisher}|${row.placement}|${i}`;
+                    // Sticky cells need an explicit, opaque background — a sticky cell's own
+                    // background is the only thing masking the metric columns of ITS OWN row
+                    // sliding underneath during horizontal scroll; the <tr>'s background does
+                    // not paint through to cover that on its own.
+                    const stickyBg = 'bg-surface group-hover:bg-surface-raised';
 
-            {/* Bottom scroll mirror */}
-            <div ref={botScrollRef} className="overflow-x-auto overflow-y-hidden bg-surface-raised border-t border-border" style={{ height: '10px' }}>
-              <div style={{ width: '1100px', height: '1px' }} />
+                    return (
+                      <tr
+                        key={rowKey}
+                        className="transition-colors align-middle cursor-pointer group hover:bg-surface-raised"
+                        onClick={() => setModalRow(row)}
+                      >
+                        <td style={{ position: 'sticky', left: stickyLeft.date, zIndex: 10 }} className={`px-4 py-3.5 text-text-secondary whitespace-nowrap overflow-hidden text-ellipsis border-b border-border ${stickyBg}`}>{row.date}</td>
+                        <td style={{ position: 'sticky', left: stickyLeft.publisher, zIndex: 10 }} className={`px-3 py-3.5 text-text font-medium overflow-hidden border-b border-border ${stickyBg}`}>
+                          <div className="truncate"><Highlight text={row.publisher} query={logSearch} /></div>
+                        </td>
+                        <td style={{ position: 'sticky', left: stickyLeft.placement, zIndex: 10 }} className={`px-3 py-3.5 text-text-secondary overflow-hidden border-b border-r-2 border-border border-r-border-strong ${stickyBg}`}>
+                          <div className="truncate flex items-center gap-1.5" title={row.placement}>
+                            <Highlight text={row.placement} query={logSearch} />
+                            {row.variants && row.variants.length > 1 && (
+                              <span
+                                className="shrink-0 text-micro font-semibold px-1.5 py-0.5 rounded-full bg-accent-subtle text-accent"
+                                title={`Split-tested — ${row.variants.length} variants`}
+                              >
+                                {row.variants.length === 2 ? 'A/B' : `${row.variants.length}V`}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        {SEND_LOG_COLUMNS.map((col, ci) => {
+                          const isGroupEnd = ci === SEND_LOG_COLUMNS.length - 1 || SEND_LOG_COLUMNS[ci + 1].group !== col.group;
+                          const isLast = ci === SEND_LOG_COLUMNS.length - 1;
+                          const value = col.getValue(row);
+                          const colorCls = col.roas
+                            ? (value === null ? 'text-text-tertiary' : roasColor(Math.round(value)))
+                            : (col.primary ? 'text-text' : 'text-text-secondary');
+                          return (
+                            <td
+                              key={col.key}
+                              className={`text-center font-mono tabular-nums py-3.5 border-b border-border ${isLast ? 'pl-3 pr-5' : 'px-3'} ${col.roas ? 'font-semibold' : ''} ${colorCls} ${isGroupEnd ? 'border-r' : ''}`}
+                            >
+                              {fmtSendLogValue(col, value)}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
-          </>
+          )}
         </Card>
       )}
 
+      {modalRow && (
+        <SendDetailModal
+          row={modalRow}
+          caRow={lookupCaRow(modalRow)}
+          variantCaRows={modalRow.variants && modalRow.variants.length > 1 ? lookupVariantCaRows(modalRow) : []}
+          issuer={accountName}
+          onClose={() => setModalRow(null)}
+        />
+      )}
     </div>
   );
 }

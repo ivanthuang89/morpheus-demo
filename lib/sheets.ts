@@ -302,6 +302,16 @@ export interface PartnershipRow {
   // Present only when this send was split-tested (>1 distinct variant_record_id).
   // Additive metadata only — never used to compute this row's own totals above.
   variants?: PartnershipVariant[];
+  // Looker-native ratios for the Send Log's extended metric columns — mapped directly from
+  // int_partnership_metrics instead of re-derived client-side, so values match Looker's own
+  // definitions exactly (verified against live data: each equals spend/funded, funded/tofu,
+  // fundedDollars/tofuAmount, and tofuAmount/spend respectively). Looker returns these as raw
+  // 0-1-ish ratios except costPerFunded, which is already a dollar amount — the other three are
+  // pre-multiplied by 100 at the mapping site to match roas's percentage convention.
+  costPerFunded?: number;     // int_partnership_metrics.cost_per_funded_investor — "Cost/Funded"
+  tofuToFundedPct?: number;   // int_partnership_metrics.tofu_to_funded_percentage * 100 — "Funded %"
+  fundedDollarPct?: number;   // int_partnership_metrics.funded_amount_percentage * 100 — "Funded $ %"
+  tofuRoas?: number;          // int_partnership_metrics.tofu_to_spend_ratio * 100 — "TOFU ROAS"
 }
 
 const partnershipsCaches = new Map<string, { data: PartnershipRow[]; ts: number }>();

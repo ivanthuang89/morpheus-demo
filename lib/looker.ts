@@ -731,6 +731,12 @@ export async function fetchPartnershipsData(portalId?: string): Promise<Partners
         starts:             n(r['int_partnership_metrics.total_started_count']),
         tofuAmount:         n(r['int_partnership_metrics.total_tofu_amount']),
         tofuCount:          n(r['int_partnership_metrics.total_tofu_count']),
+        // Send Log's extended metric columns — Looker-native, not re-derived (see PartnershipRow
+        // for the verified definitions). Already-fetched fields, previously discarded here.
+        costPerFunded:      n(r['int_partnership_metrics.cost_per_funded_investor']),
+        tofuToFundedPct:    n(r['int_partnership_metrics.tofu_to_funded_percentage']) * 100,
+        fundedDollarPct:    n(r['int_partnership_metrics.funded_amount_percentage']) * 100,
+        tofuRoas:           n(r['int_partnership_metrics.tofu_to_spend_ratio']) * 100,
       };
     });
 

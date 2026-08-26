@@ -199,3 +199,26 @@ html {
     color: black;
   }
 }
+
+/* ── Wide data grid scrollbar (Placement Performance Send Log) ───────────────
+   Default OS scrollbars are too thin to comfortably grab on a wide table.
+   Firefox: scrollbar-color/-width. Chromium/Safari: the ::-webkit- rules. */
+.thick-scrollbar {
+  scrollbar-width: auto;
+  scrollbar-color: var(--color-border-strong) var(--color-surface);
+}
+.thick-scrollbar::-webkit-scrollbar {
+  width: 14px;
+  height: 14px;
+}
+.thick-scrollbar::-webkit-scrollbar-track {
+  background: var(--color-surface);
+}
+.thick-scrollbar::-webkit-scrollbar-thumb {
+  background-color: var(--color-border-strong);
+  border-radius: 7px;
+  border: 3px solid var(--color-surface);
+}
+.thick-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: var(--color-text-tertiary);
+}

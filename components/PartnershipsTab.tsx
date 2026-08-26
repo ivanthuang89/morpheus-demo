@@ -123,7 +123,7 @@ function SkeletonCard() {
 // double as the sticky-column left offsets. The 19 metric columns are fixed-width, sized to
 // their content (see SEND_LOG_COLUMNS below), matching how a wide data grid like this is meant
 // to read: comfortable and un-cramped, not squeezed to fit a drag handle on every column.
-const DEFAULT_COL_WIDTHS: Record<string, number> = { date: 96, publisher: 144, placement: 144 };
+const DEFAULT_COL_WIDTHS: Record<string, number> = { date: 96, publisher: 144, placement: 144, sendCategory: 128 };
 
 // Division that treats a missing/zero denominator as "no data" (→ "—", sorts to the bottom)
 // rather than a real zero — a real send can have zero traffic/starts/tofu, and showing "$0"
@@ -352,6 +352,13 @@ function SendDetailModal({ row, caRow, variantCaRows, issuer, onClose }: {
             <span>{row.placement}</span>
             <span className="text-text-tertiary">·</span>
             <span>{row.date}</span>
+            {row.sendCategory?.trim() ? (
+              <span className="text-micro font-medium px-1.5 py-0.5 rounded-full bg-surface-raised text-text-secondary">
+                {row.sendCategory}
+              </span>
+            ) : (
+              <span className="text-micro text-text-tertiary">Uncategorized</span>
+            )}
             {isSplit && (
               <span className="text-micro font-semibold px-1.5 py-0.5 rounded-full bg-accent-subtle text-accent">
                 {variants.length === 2 ? 'A/B' : `${variants.length}V`}
@@ -504,6 +511,8 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
 
   // Send Log state
   const [selectedPublisher, setSelectedPublisher] = useState('all');
+  // 'all' = no filter; 'uncategorized' = rows with no send_category; else an exact category value.
+  const [selectedSendCategory, setSelectedSendCategory] = useState('all');
   const [logSort, setLogSort] = useState<{ col: LogSortCol; dir: 'desc' | 'asc'; cycle: 1 | 2 } | null>(null);
   const [logSearch, setLogSearch] = useState('');
   const [modalRow, setModalRow] = useState<PartnershipRow | null>(null);
@@ -601,9 +610,10 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
     });
   };
 
-  // Reset publisher filter + search when date range changes
+  // Reset publisher/category filters + search when date range changes
   useEffect(() => {
     setSelectedPublisher('all');
+    setSelectedSendCategory('all');
     setLogSearch('');
     if (abortRef.current) { abortRef.current.abort(); abortRef.current = null; }
   }, [dateRange, customStart, customEnd]);
@@ -620,10 +630,29 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
     [filtered]
   );
 
-  // Apply publisher filter
+  // Send Category filter options — derived from whatever values are actually present in the
+  // filtered (date-range) period, never hardcoded, since Looker's send_category is a free-form
+  // dimension that can gain/lose values over time. hasUncategorized tracks whether any row in
+  // the period has no category, so that option only appears when it's actually meaningful.
+  const { sendCategoriesInPeriod, hasUncategorizedInPeriod } = useMemo(() => {
+    const set = new Set<string>();
+    let hasUncategorized = false;
+    for (const r of filtered) {
+      const c = (r.sendCategory ?? '').trim();
+      if (c) set.add(c); else hasUncategorized = true;
+    }
+    return { sendCategoriesInPeriod: Array.from(set).sort(), hasUncategorizedInPeriod: hasUncategorized };
+  }, [filtered]);
+
+  // Apply publisher + send-category filters
   const displayRows = useMemo(() =>
-    selectedPublisher === 'all' ? filtered : filtered.filter(r => r.publisher === selectedPublisher),
-    [filtered, selectedPublisher]
+    filtered.filter(r => {
+      if (selectedPublisher !== 'all' && r.publisher !== selectedPublisher) return false;
+      if (selectedSendCategory === 'uncategorized') return !(r.sendCategory ?? '').trim();
+      if (selectedSendCategory !== 'all' && r.sendCategory !== selectedSendCategory) return false;
+      return true;
+    }),
+    [filtered, selectedPublisher, selectedSendCategory]
   );
 
   // Sort Send Log — null = date desc (default)
@@ -673,7 +702,9 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
   const stickyLeft = { date: 0, publisher: colWidths.date, placement: colWidths.date + colWidths.publisher };
   const identifiersWidth = stickyLeft.placement + colWidths.placement;
   const metricsWidth = SEND_LOG_COLUMNS.reduce((s, c) => s + c.width, 0);
-  const totalTableWidth = identifiersWidth + metricsWidth;
+  // Send Category is a normal scrolling column (not frozen) — its width sits outside both the
+  // frozen identifiersWidth and the 19-metric metricsWidth, so it needs its own term here.
+  const totalTableWidth = identifiersWidth + colWidths.sendCategory + metricsWidth;
 
   // KPI totals — same computation, same input, as the Send Log's own grand-total row below.
   // Derived figures (ROAS) are recalculated from the summed raw totals, never averaged from
@@ -950,6 +981,19 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
             ))}
           </select>
         )}
+        {!groupByPublisher && (sendCategoriesInPeriod.length > 0 || hasUncategorizedInPeriod) && (
+          <select
+            value={selectedSendCategory}
+            onChange={e => setSelectedSendCategory(e.target.value)}
+            className="bg-surface-raised border border-border rounded-[var(--radius-sm)] px-2.5 py-1.5 text-body text-text focus:outline-none focus:border-accent cursor-pointer"
+          >
+            <option value="all">All categories</option>
+            {sendCategoriesInPeriod.map(c => (
+              <option key={c} value={c}>{c}</option>
+            ))}
+            {hasUncategorizedInPeriod && <option value="uncategorized">Uncategorized</option>}
+          </select>
+        )}
         {!groupByPublisher && (
           <div className="relative flex-1 min-w-[200px]">
             <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-text-tertiary pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1016,6 +1060,7 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
                   <col style={{ width: colWidths.date }} />
                   <col style={{ width: colWidths.publisher }} />
                   <col style={{ width: colWidths.placement }} />
+                  <col style={{ width: colWidths.sendCategory }} />
                   {SEND_LOG_COLUMNS.map(col => <col key={col.key} style={{ width: col.width }} />)}
                 </colgroup>
                 {/* The whole <thead> sticks as ONE unit (rather than each row computing its own
@@ -1038,6 +1083,10 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
                     >
                       Send
                     </th>
+                    {/* Blank banner cell over the Send Category column — it isn't part of the
+                        "Send" identifier group (that's frozen-only now) and isn't one of the 19
+                        metric columns' groups either, so it gets no label here. */}
+                    <th className="bg-surface-raised border-b border-border" />
                     {SEND_LOG_GROUPS.map((g, gi) => (
                       <th
                         key={g.name}
@@ -1072,6 +1121,15 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
                     >
                       Placement
                       <div onMouseDown={e => startResize('placement', e)} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
+                    </th>
+                    {/* First scrollable column — not frozen, just a normal column immediately
+                        after the frozen Placement, so category context reads before the metrics. */}
+                    <th
+                      style={{ width: colWidths.sendCategory }}
+                      className="relative bg-surface-raised text-center px-3 py-2.5 text-label uppercase select-none whitespace-nowrap border-b border-border"
+                    >
+                      Send Category
+                      <div onMouseDown={e => startResize('sendCategory', e)} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
                     </th>
                     {SEND_LOG_COLUMNS.map((col, i) => {
                       const isGroupEnd = i === SEND_LOG_COLUMNS.length - 1 || SEND_LOG_COLUMNS[i + 1].group !== col.group;
@@ -1130,6 +1188,21 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
                             )}
                           </div>
                         </td>
+                        {/* Not frozen — a normal scrolling column, first after Placement. Single
+                            neutral pill style regardless of which category it is: this is context
+                            for the reader to interpret, not a signal the app is coloring/judging. */}
+                        <td className="px-3 py-3.5 text-center overflow-hidden border-b border-border">
+                          {row.sendCategory?.trim() ? (
+                            <span
+                              className="inline-block max-w-full truncate align-bottom text-micro font-medium px-1.5 py-0.5 rounded-full bg-surface-raised text-text-secondary"
+                              title={row.sendCategory}
+                            >
+                              {row.sendCategory}
+                            </span>
+                          ) : (
+                            <span className="text-micro text-text-tertiary">Uncategorized</span>
+                          )}
+                        </td>
                         {SEND_LOG_COLUMNS.map((col, ci) => {
                           const isGroupEnd = ci === SEND_LOG_COLUMNS.length - 1 || SEND_LOG_COLUMNS[ci + 1].group !== col.group;
                           const isLast = ci === SEND_LOG_COLUMNS.length - 1;
@@ -1168,6 +1241,9 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
                       >
                         Total
                       </td>
+                      {/* Send Category has no meaningful total — left blank, same treatment as
+                          the rest of this row otherwise. */}
+                      <td className="bg-surface-raised px-3 py-3.5 border-t-2 border-t-border-strong" />
                       {SEND_LOG_COLUMNS.map((col, ci) => {
                         const isGroupEnd = ci === SEND_LOG_COLUMNS.length - 1 || SEND_LOG_COLUMNS[ci + 1].group !== col.group;
                         const isLast = ci === SEND_LOG_COLUMNS.length - 1;

@@ -670,6 +670,7 @@ export async function fetchPartnershipsData(portalId?: string): Promise<Partners
     'int_partnership_metrics.portal_name',
     'int_partnership_metrics.publisher',
     'int_partnership_metrics.placement',
+    'int_partnership_metrics.send_category',
     'int_partnership_metrics.total_cost',
     'int_partnership_metrics.total_traffic_count',
     'int_partnership_metrics.total_started_count',
@@ -720,6 +721,9 @@ export async function fetchPartnershipsData(portalId?: string): Promise<Partners
         dateEnd:            endIso ? isoToAppDate(endIso) : undefined,
         publisher:          String(r['int_partnership_metrics.publisher'] ?? ''),
         placement:          String(r['int_partnership_metrics.placement'] ?? ''),
+        // Native Looker dimension — '' (not "Uncategorized") at this layer so the UI decides
+        // how to label a missing value; ~19% of rows have no category (verified live).
+        sendCategory:       String(r['int_partnership_metrics.send_category'] ?? ''),
         previewUrl:         '',
         headline:           '',
         spend,

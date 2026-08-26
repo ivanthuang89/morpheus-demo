@@ -286,6 +286,10 @@ export interface PartnershipRow {
   dateEnd?: string;
   publisher: string;
   placement: string;
+  // int_partnership_metrics.send_category — Looker-native buy-type classification (e.g.
+  // "Committed", "Remnant", "Ongoing", "Sponsored Content"). '' when Looker has no category
+  // for the row (~19% of rows) — never rendered raw, the UI shows "Uncategorized" instead.
+  sendCategory?: string;
   previewUrl: string;
   headline: string;
   spend: number;

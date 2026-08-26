@@ -299,7 +299,21 @@ function KeyDateCountdown({ accountId }: { accountId: string }) {
 
 export default function Home() {
   const [navMode, setNavMode] = useState<NavMode>('dis');
-  const [disView, setDisView] = useState<PubHubView>(() => { if (typeof window === 'undefined') return 'library'; const t = new URLSearchParams(window.location.search).get('tab'); if (t === 'dis') return 'matchmaker'; if (t === 'content-repo') return 'content-repo'; if (t === 'dis-agents') return 'agents'; if (t === 'ad-network') return 'ad-network'; return 'library'; });
+  // 'ad-network'/'placement-performance' is deliberately NOT resolved synchronously here,
+  // unlike the other tab values — it's the only PubHubView that flips a boolean used to decide
+  // which of two SIBLING divs gets CSS-hidden (see the two `disView === 'ad-network'` checks
+  // near the render below). That boolean is 'false' on the server (which always renders the
+  // 'library' default) — resolving it to 'true' in this lazy initializer would make the
+  // client's very first render disagree with the server-rendered HTML on that className, and
+  // React's hydration reconciler does not patch attribute-only mismatches like this (logs "This
+  // won't be patched up" and leaves the stale server className in the DOM even though internal
+  // state is already correct) — verified live: the tab silently stuck on Newsletter Library
+  // despite disView actually being 'ad-network'. The other tab values above don't hit this: for
+  // them the "is this ad-network" boolean is false on both server and client, so there's no
+  // flip to mismatch on. Deferring ad-network/placement-performance to the mount effect below
+  // (which calls setDisView after hydration) turns it into a genuine post-mount state
+  // transition instead of a hydration diff, which DOES correctly re-render.
+  const [disView, setDisView] = useState<PubHubView>(() => { if (typeof window === 'undefined') return 'library'; const t = new URLSearchParams(window.location.search).get('tab'); if (t === 'dis') return 'matchmaker'; if (t === 'content-repo') return 'content-repo'; if (t === 'dis-agents') return 'agents'; return 'library'; });
   // DISTab's own `view` prop only knows about its 4 internal sub-tabs, not 'ad-network'
   // (that one renders as DISTab's sibling, not inside it — see the two CSS-hidden blocks
   // below). DISTab stays mounted even while Placement Performance is active, so it still
@@ -348,6 +362,13 @@ export default function Home() {
   // issuer" empty state rather than auto-loading an account the user has no relation to.
   const [hubAccountId, setHubAccountId] = useState<string | null>(null);
   const hubAccountInitialized = useRef(false);
+  // ?issuer=<name> deep link — captured synchronously from the URL during the first render
+  // (same SSR-safe pattern as disView's own initializer above), NOT inside a mount effect,
+  // so its value exists before any effect runs and there's no ordering dependency on when
+  // this ref gets populated relative to the matching effect below.
+  const pendingIssuerParamRef = useRef<string | null>(
+    typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('issuer')
+  );
   useEffect(() => {
     if (navMode !== 'dis' || disView !== 'ad-network' || hubAccountInitialized.current) return;
     if (accountContextActive) {
@@ -355,6 +376,26 @@ export default function Home() {
       setHubAccountId(selectedAccountId);
     }
   }, [navMode, disView, accountContextActive, selectedAccountId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Resolve the ?issuer= deep link against the accounts list — re-runs every time `accounts`
+  // changes, which is exactly the race this guards against: `accounts` starts as the hardcoded
+  // AD_ACCOUNTS fallback and gets replaced by the real /api/accounts fetch shortly after mount.
+  // Matching only once on mount (like the ?account= path below) would miss any issuer that's
+  // only present in the dynamic list. The hubAccountInitialized guard means this always loses
+  // to a match that already happened (e.g. Portfolio Overview carryover), and a non-match here
+  // simply leaves hubAccountId null — the picker renders by default, no extra fallback needed.
+  useEffect(() => {
+    if (disView !== 'ad-network' || hubAccountInitialized.current) return;
+    const pending = pendingIssuerParamRef.current;
+    if (!pending) return;
+    const needle = pending.trim().toLowerCase();
+    const found = accounts.find(a => a.name.trim().toLowerCase() === needle)
+      ?? accounts.find(a => a.id === pending || a.portalId === pending);
+    if (found) {
+      hubAccountInitialized.current = true;
+      setHubAccountId(found.id);
+      pendingIssuerParamRef.current = null;
+    }
+  }, [accounts, disView]);
 
   const handleAccountChange = (accountId: string) => {
     setSelectedAccountId(accountId);
@@ -408,10 +449,13 @@ export default function Home() {
     else if (tab === 'dis') { setNavMode('dis'); setDisView('matchmaker'); }
     else if (tab === 'content-repo') { setNavMode('dis'); setDisView('content-repo'); }
     else if (tab === 'dis-agents') { setNavMode('dis'); setDisView('agents'); }
-    else if (tab === 'ad-network') {
+    else if (tab === 'ad-network' || tab === 'placement-performance') {
       setNavMode('dis'); setDisView('ad-network');
-      // Deep-link the issuer dropdown — same ?account= convention Pacing/Overview read below.
-      if (account) {
+      // ?issuer=<name> takes priority when present — resolved by the accounts-list-watching
+      // effect above (pendingIssuerParamRef), since accounts loads async and a name match
+      // can't be trusted against the pre-fetch hardcoded fallback alone. ?account=<id/portalId>
+      // stays supported as the older deep-link convention (same one Pacing/Overview read below).
+      if (!pendingIssuerParamRef.current && account) {
         const found = AD_ACCOUNTS.find(a => a.portalId === account || a.id === account);
         if (found) { setHubAccountId(found.id); hubAccountInitialized.current = true; }
       }
@@ -457,9 +501,16 @@ export default function Home() {
     let viewKey = '';
 
     if (navMode === 'dis') {
-      const disTabMap: Record<PubHubView, string> = { library: 'newsletter', matchmaker: 'dis', 'content-repo': 'content-repo', agents: 'dis-agents', 'ad-network': 'ad-network' };
+      // 'placement-performance' is the canonical URL value written from here on; 'ad-network'
+      // is still accepted on READ (both mount-time resolvers above) so existing shared links
+      // and Slack digest URLs keep working.
+      const disTabMap: Record<PubHubView, string> = { library: 'newsletter', matchmaker: 'dis', 'content-repo': 'content-repo', agents: 'dis-agents', 'ad-network': 'placement-performance' };
       viewKey = disTabMap[disView];
       params.set('tab', viewKey);
+      if (disView === 'ad-network' && hubAccountId) {
+        const issuerName = accounts.find(a => a.id === hubAccountId)?.name;
+        if (issuerName) params.set('issuer', issuerName);
+      }
     } else if (activeTab !== 'overview') {
       const tabUrlMap: Record<Tab, string> = { overview: 'overview', pacing: 'pacing', ivanbot: 'agents' };
       viewKey = tabUrlMap[activeTab];
@@ -488,7 +539,7 @@ export default function Home() {
     // without updating the URL, which resets state to URL-derived defaults and bounces the
     // user back to Newsletter Library. The History API write is a pure URL update.
     window.history.replaceState(null, '', newPath);
-  }, [urlInitialized, navMode, activeTab, disView, selectedAccountId, dateRange, customStart, customEnd, urlSyncTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [urlInitialized, navMode, activeTab, disView, selectedAccountId, hubAccountId, accounts, dateRange, customStart, customEnd, urlSyncTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
 
   // ── Sheets data for AlertPanel ─────────────────────────────────────────────

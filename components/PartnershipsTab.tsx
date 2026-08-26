@@ -211,6 +211,46 @@ function fmtSendLogValue(col: SendLogColumn, value: number | null): string {
   return fmtN(value);
 }
 
+// Send Log grand-total row. The 7 Totals columns are plain sums; every derived column (cost-
+// per, %, ROAS, averages) is RECOMPUTED from those summed raw totals using the exact same
+// formula/scaling its per-row cell uses (see the tooltips in SEND_LOG_COLUMNS) — never summed
+// or averaged from the per-row values. This matters most for cpFunded/fundedPct/fundedDollarPct/
+// tofuRoas, whose per-row values come straight from Looker-native fields (costPerFunded,
+// tofuToFundedPct, fundedDollarPct, tofuRoas) that have no meaningful sum/average of their own;
+// their totals must go back through the raw counts instead.
+function computeSendLogTotals(rows: PartnershipRow[]): Record<SendLogColumnKey, number | null> {
+  const sum = (f: (r: PartnershipRow) => number) => rows.reduce((s, r) => s + f(r), 0);
+  const totalSpend = sum(r => r.spend);
+  const totalTraffic = sum(r => r.traffic ?? 0);
+  const totalStarts = sum(r => r.starts ?? 0);
+  const totalTofuCount = sum(r => r.tofuCount ?? 0);
+  const totalTofuAmount = sum(r => r.tofuAmount ?? 0);
+  const totalFundedCount = sum(r => r.funded ?? 0);
+  const totalFundedDollars = sum(r => r.fundedDollars);
+
+  return {
+    spend: totalSpend,
+    traffic: totalTraffic,
+    starts: totalStarts,
+    tofu: totalTofuCount,
+    tofuAmount: totalTofuAmount,
+    funded: totalFundedCount,
+    fundedDollars: totalFundedDollars,
+    cppv: safeDiv(totalSpend, totalTraffic),
+    cpStart: safeDiv(totalSpend, totalStarts),
+    cpTofu: safeDiv(totalSpend, totalTofuCount),
+    cpFunded: safeDiv(totalSpend, totalFundedCount),
+    startPct: safeDivPct(totalStarts, totalTraffic),
+    tofuPct: safeDivPct(totalTofuCount, totalStarts),
+    fundedPct: safeDivPct(totalFundedCount, totalTofuCount),
+    fundedDollarPct: safeDivPct(totalFundedDollars, totalTofuAmount),
+    tofuRoas: safeDivPct(totalTofuAmount, totalSpend),
+    roas: safeDivPct(totalFundedDollars, totalSpend),
+    avgTofu: safeDiv(totalTofuAmount, totalTofuCount),
+    avgFunded: safeDiv(totalFundedDollars, totalFundedCount),
+  };
+}
+
 function ptIsWeekly(dateRange: string, customStart: string, customEnd: string): boolean {
   if (dateRange === 'ytd') return true;
   if (dateRange === 'custom' && customStart && customEnd)
@@ -620,6 +660,13 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
     });
   }, [sorted, logSearch, contentMap, issuerLower]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Single source of truth for "what's actually visible in the Send Log right now" — date
+  // range, publisher filter, and search all apply through `searchFiltered` already. In grouped-
+  // by-publisher mode the publisher/search controls are hidden (there's nothing left to narrow
+  // beyond the date range), so the table falls back to `filtered`. The KPI tiles and the Send
+  // Log's own totals row both read from this exact set, so they can never disagree.
+  const effectiveRows = groupByPublisher ? filtered : searchFiltered;
+
   // Sticky-column left offsets, derived from the (user-resizable) identifier widths — Publisher
   // sits right of Date, Placement right of both. Recomputed on every resize automatically since
   // it just reads colWidths directly, no separate state to keep in sync.
@@ -628,14 +675,17 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
   const metricsWidth = SEND_LOG_COLUMNS.reduce((s, c) => s + c.width, 0);
   const totalTableWidth = identifiersWidth + metricsWidth;
 
-  // KPI totals from filtered rows
-  const totalSpend      = filtered.reduce((s, r) => s + r.spend, 0);
-  const totalFunded     = filtered.reduce((s, r) => s + r.fundedDollars, 0);
-  const totalTraffic    = filtered.reduce((s, r) => s + (r.traffic ?? 0), 0);
-  const totalStarts     = filtered.reduce((s, r) => s + (r.starts ?? 0), 0);
-  const totalTofuAmount = filtered.reduce((s, r) => s + (r.tofuAmount ?? 0), 0);
-  const totalFundedCount = filtered.reduce((s, r) => s + (r.funded ?? 0), 0);
-  const overallRoas     = totalSpend > 0 ? (totalFunded / totalSpend) * 100 : 0;
+  // KPI totals — same computation, same input, as the Send Log's own grand-total row below.
+  // Derived figures (ROAS) are recalculated from the summed raw totals, never averaged from
+  // per-row values (see computeSendLogTotals).
+  const sendLogTotals = useMemo(() => computeSendLogTotals(effectiveRows), [effectiveRows]);
+  const totalSpend       = sendLogTotals.spend ?? 0;
+  const totalFunded      = sendLogTotals.fundedDollars ?? 0;
+  const totalTraffic     = sendLogTotals.traffic ?? 0;
+  const totalStarts      = sendLogTotals.starts ?? 0;
+  const totalTofuAmount  = sendLogTotals.tofuAmount ?? 0;
+  const totalFundedCount = sendLogTotals.funded ?? 0;
+  const overallRoas      = sendLogTotals.roas ?? 0;
 
   // Publisher aggregates — used for grouped Send Log view and Top Publishers sidebar
   const publisherAggregates = useMemo(() => {
@@ -849,20 +899,22 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
         );
       })()}
 
-      {/* KPI tiles — six Looker metrics in two rows plus one full-width total */}
+      {/* KPI tiles — ordered to match the Send Log's own column order (Totals group, then
+          ROAS): Spend/Traffic/Starts, then TOFU $/Funded/Funded $, then ROAS alone as the
+          full-width hero tile. */}
       <div className="space-y-2">
         <div className="grid grid-cols-3 gap-2">
+          <KPITile label="Spend" value={fmtC(totalSpend)} />
           <KPITile label="Traffic" value={fmtN(totalTraffic)} />
           <KPITile label="Starts" value={fmtN(totalStarts)} />
+        </div>
+        <div className="grid grid-cols-3 gap-2">
           <KPITile label="TOFU $" value={totalTofuAmount > 0 ? fmtC(totalTofuAmount) : '—'} />
-        </div>
-        <div className="grid grid-cols-3 gap-2">
+          <KPITile label="Funded" value={fmtN(totalFundedCount)} />
           <KPITile label="Funded $" value={fmtC(totalFunded)} />
-          <KPITile label="Total Spend" value={fmtC(totalSpend)} />
-          <KPITile label="ROAS" value={fmtP(overallRoas)} valueClassName={roasColor(overallRoas)} />
         </div>
         <div className="grid grid-cols-3 gap-2">
-          <KPITile label="Total # of Funded Investments" value={fmtN(totalFundedCount)} className="col-span-3" />
+          <KPITile label="ROAS" value={fmtP(overallRoas)} valueClassName={roasColor(overallRoas)} className="col-span-3" />
         </div>
       </div>
 
@@ -1098,7 +1150,43 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
                     );
                   })}
                 </tbody>
-              </table>
+                {/* Grand-total row, pinned to the bottom of the scroll viewport — same
+                    construction as the sticky <thead> above (a whole sticky section, not
+                    per-row `top`/`bottom` offsets computed by hand), so it's frozen on both
+                    axes: `position: sticky; bottom: 0` on the <tfoot> pins it vertically, and
+                    the frozen identifier cell keeps its own `left: 0` sticky for the horizontal
+                    freeze. Borders live on the cells, not the <tr> — under `border-collapse:
+                    separate` (required for the sticky header not to bleed), a <tr>'s own border
+                    never paints. z-index 20 matches the header's own sticky layer so body rows
+                    scrolling underneath either edge are correctly covered by both. */}
+                  <tfoot style={{ position: 'sticky', bottom: 0, zIndex: 20 }} className="bg-surface-raised">
+                    <tr className="font-semibold">
+                      <td
+                        colSpan={3}
+                        style={{ position: 'sticky', left: 0, zIndex: 21 }}
+                        className="bg-surface-raised px-4 py-3.5 text-text border-t-2 border-r-2 border-t-border-strong border-r-border-strong"
+                      >
+                        Total
+                      </td>
+                      {SEND_LOG_COLUMNS.map((col, ci) => {
+                        const isGroupEnd = ci === SEND_LOG_COLUMNS.length - 1 || SEND_LOG_COLUMNS[ci + 1].group !== col.group;
+                        const isLast = ci === SEND_LOG_COLUMNS.length - 1;
+                        const value = sendLogTotals[col.key];
+                        const colorCls = col.roas
+                          ? (value === null ? 'text-text-tertiary' : roasColor(Math.round(value)))
+                          : 'text-text';
+                        return (
+                          <td
+                            key={col.key}
+                            className={`bg-surface-raised text-center font-mono tabular-nums py-3.5 border-t-2 border-t-border-strong ${isLast ? 'pl-3 pr-5' : 'px-3'} ${colorCls} ${isGroupEnd ? 'border-r border-border' : ''}`}
+                          >
+                            {fmtSendLogValue(col, value)}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  </tfoot>
+                </table>
             </div>
           )}
         </Card>

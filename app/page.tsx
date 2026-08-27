@@ -434,10 +434,25 @@ export default function Home() {
   // ── Shareable URL state ────────────────────────────────────────────────────
   const [urlInitialized, setUrlInitialized] = useState(false);
 
-  // Deep filter params (managed by child components via onDeepStateChange)
+  // Deep filter params (managed by child components via onDeepStateChange). Resolved via a
+  // lazy useState initializer — NOT an effect — because child tabs (DISTab etc.) read this
+  // prop inside their OWN mount effect, which only ever runs once. An effect-populated version
+  // here updates on a SECOND commit, one tick after every child's once-only mount effect
+  // already ran against the {} default and found nothing — verified live: ?sort=... deep
+  // links silently never restored. Safe to resolve synchronously here unlike disView/tab
+  // above: nothing during RENDER reads this to decide a className, so there's no server/
+  // client hydration-mismatch risk — it's consumed exclusively inside downstream mount effects.
   const deepParamsRef = useRef<Record<string, string>>({});
   const [urlSyncTick, setUrlSyncTick] = useState(0);
-  const [initialDeepParams, setInitialDeepParams] = useState<Record<string, string>>({});
+  const [initialDeepParams] = useState<Record<string, string>>(() => {
+    if (typeof window === 'undefined') return {};
+    const p = new URLSearchParams(window.location.search);
+    const deepKeys = ['publisher', 'issuer', 'sort', 'nl_lens', 'dis_issuer', 'dis_publisher', 'dis_stage', 'channel_type', 'channel_status', 'channel', 'cr_publisher', 'cr_placement', 'cr_issuer', 'cr_sort'];
+    const deep: Record<string, string> = {};
+    for (const k of deepKeys) { const v = p.get(k); if (v) deep[k] = v; }
+    deepParamsRef.current = deep;
+    return deep;
+  });
   const onDeepStateChange = useCallback((params: Record<string, string | null>) => {
     for (const [k, v] of Object.entries(params)) {
       if (!v) delete deepParamsRef.current[k];
@@ -487,12 +502,6 @@ export default function Home() {
       if (valid.includes(range)) setDateRange(range);
     }
 
-    // Capture deep filter params for child components
-    const deepKeys = ['publisher', 'issuer', 'sort', 'dis_issuer', 'dis_publisher', 'dis_stage', 'channel_type', 'channel_status', 'channel', 'cr_publisher', 'cr_placement', 'cr_issuer', 'cr_sort'];
-    const deep: Record<string, string> = {};
-    for (const k of deepKeys) { const v = p.get(k); if (v) { deep[k] = v; deepParamsRef.current[k] = v; } }
-    setInitialDeepParams(deep);
-
     setUrlInitialized(true);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -501,9 +510,15 @@ export default function Home() {
     if (!urlInitialized) return;
     const params = new URLSearchParams();
 
-    // Deep param keys that belong to each view (only include relevant ones)
+    // Deep param keys that belong to each view (only include relevant ones). Keyed by the
+    // canonical URL `tab` value (matching what `viewKey` is actually set to below), NOT the
+    // internal PubHubView name — 'library' resolves to the URL value 'newsletter' via
+    // disTabMap, so a 'library' key here silently never matched and no Newsletter Library
+    // deep param (publisher/issuer/sort/nl_lens) ever made it into the URL on write. The
+    // other views' internal names happen to equal their own URL values, which is why only
+    // this one silently broke.
     const VIEW_DEEP: Record<string, string[]> = {
-      library:       ['publisher', 'issuer', 'sort'],
+      newsletter:    ['publisher', 'issuer', 'sort', 'nl_lens'],
       dis:           ['dis_issuer', 'dis_publisher', 'dis_stage'],
       'content-repo': ['cr_publisher', 'cr_placement', 'cr_issuer', 'cr_sort'],
       pacing:        ['channel_type', 'channel_status', 'channel'],

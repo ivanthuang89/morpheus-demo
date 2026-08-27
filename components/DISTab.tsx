@@ -4370,6 +4370,9 @@ export default function DISTab({
     // Library
     if (initialDeepParams.publisher) { setPublisherSearch(initialDeepParams.publisher); setSelectedPublisher(initialDeepParams.publisher); }
     if (initialDeepParams.issuer) setSelectedClient(initialDeepParams.issuer);
+    if (initialDeepParams.nl_lens === 'performance' || initialDeepParams.nl_lens === 'consistency') {
+      setLibraryLens(initialDeepParams.nl_lens);
+    }
     if (initialDeepParams.sort) {
       const last_ = initialDeepParams.sort.lastIndexOf('_');
       if (last_ > 0) {
@@ -4399,12 +4402,13 @@ export default function DISTab({
     onDeepStateChange({
       publisher: publisherSearch || null,
       issuer:    selectedClient || null,
+      nl_lens:   libraryLens !== 'performance' ? libraryLens : null,
       sort:      (sortKey !== 'avgRoas' || sortDir !== 'desc') ? `${sortKey}_${sortDir}` : null,
       date:      dateFilter !== 'all' ? dateFilter : null,
       start:     dateFilter === 'custom' && customStart ? customStart : null,
       end:       dateFilter === 'custom' && customEnd   ? customEnd   : null,
     });
-  }, [publisherSearch, selectedClient, sortKey, sortDir, dateFilter, customStart, customEnd]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [publisherSearch, selectedClient, libraryLens, sortKey, sortDir, dateFilter, customStart, customEnd]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Fetch data ───────────────────────────────────────────────────────────────
   useEffect(() => {

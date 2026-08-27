@@ -42,8 +42,12 @@ export interface DataTableProps<T> {
 }
 
 function alignClassFor<T>(col: DataTableColumn<T>): string {
-  if (col.numeric || col.align === 'right') return 'text-right';
+  // An explicit `align` always wins — otherwise `numeric` unconditionally forced text-right,
+  // which meant a numeric column could never be center-aligned (needed to match Placement
+  // Performance's center-aligned metric columns).
   if (col.align === 'center') return 'text-center';
+  if (col.align === 'right' || col.numeric) return 'text-right';
+  if (col.align === 'left') return 'text-left';
   return 'text-left';
 }
 

@@ -197,6 +197,20 @@ function fmtRoas(n: number): string {
   return Math.round(n).toLocaleString('en-US') + '%';
 }
 
+// Two-decimal variants for CPPV/Start % — those two are small enough (typically single- or
+// low-double-digit dollars/percent) that rounding to whole units loses the precision that
+// actually distinguishes publishers. fmtCurrency/fmtRoas stay whole-number for every other
+// (larger-magnitude) use across this file.
+function fmtCurrency2(n: number): string {
+  if (n === 0) return '—';
+  return '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function fmtPct2(n: number): string {
+  if (n === 0) return '—';
+  return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%';
+}
+
 function fmtInt(n: number): string {
   return n.toLocaleString('en-US');
 }
@@ -246,8 +260,11 @@ interface PublisherStat {
   totalFunded: number;
   avgRoas: number;
   cpa: number;
-  bestClient: string;
-  bestUrgencyLift: number | null;  // best urgency stage vs Evergreen
+  // Publisher-aggregate versions of Placement Performance's CPPV/Start % — computed from this
+  // publisher's SUMMED totals (spend/traffic/starts), not averaged per-row, same convention as
+  // PartnershipsTab's computeSendLogTotals.
+  cppv: number;
+  startPct: number;
 }
 
 interface ClientStat {
@@ -270,14 +287,18 @@ const DOW_ORDER = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satu
 
 // ── Aggregation helpers ───────────────────────────────────────────────────────
 
-function aggregatePublisher(rows: DisRow[]): Omit<PublisherStat, 'publisher' | 'bestClient' | 'bestUrgencyLift'> {
+function aggregatePublisher(rows: DisRow[]): Omit<PublisherStat, 'publisher'> {
   const totalSpend = rows.reduce((s, r) => s + r.spend, 0);
   const totalFundedDollars = rows.reduce((s, r) => s + r.fundedDollars, 0);
   const totalFunded = rows.reduce((s, r) => s + r.funded, 0);
+  const totalTraffic = rows.reduce((s, r) => s + (r.traffic ?? 0), 0);
+  const totalStarts = rows.reduce((s, r) => s + (r.starts ?? 0), 0);
   const sendsWithConversions = rows.filter(r => r.funded > 0).length;
   const avgRoas = totalSpend > 0 ? (totalFundedDollars / totalSpend) * 100 : 0;
   const cpa = totalFunded > 0 ? totalSpend / totalFunded : 0;
-  return { totalSends: rows.length, sendsWithConversions, totalSpend, totalFundedDollars, totalFunded, avgRoas, cpa };
+  const cppv = totalTraffic > 0 ? totalSpend / totalTraffic : 0;
+  const startPct = totalTraffic > 0 ? (totalStarts / totalTraffic) * 100 : 0;
+  return { totalSends: rows.length, sendsWithConversions, totalSpend, totalFundedDollars, totalFunded, avgRoas, cpa, cppv, startPct };
 }
 
 function computeStageRoas(rows: DisRow[]): StageStats[] {
@@ -307,14 +328,11 @@ function computeBestUrgencyLift(rows: DisRow[]): number | null {
   return best;
 }
 
-type SortKey = 'publisher' | 'totalSends' | 'avgRoas' | 'cpa' | 'totalFundedDollars' | 'totalFunded' | 'bestClient' | 'bestUrgencyLift';
+type SortKey = 'publisher' | 'totalSends' | 'totalSpend' | 'totalFundedDollars' | 'avgRoas' | 'cppv' | 'startPct';
 
 function sortStats(stats: PublisherStat[], key: SortKey, dir: 'asc' | 'desc'): PublisherStat[] {
   return [...stats].sort((a, b) => {
-    let cmp = 0;
-    if (key === 'publisher' || key === 'bestClient') cmp = a[key].localeCompare(b[key]);
-    else if (key === 'bestUrgencyLift') cmp = (a.bestUrgencyLift ?? -Infinity) - (b.bestUrgencyLift ?? -Infinity);
-    else cmp = (a[key] as number) - (b[key] as number);
+    const cmp = key === 'publisher' ? a[key].localeCompare(b[key]) : (a[key] as number) - (b[key] as number);
     return dir === 'asc' ? cmp : -cmp;
   });
 }
@@ -4237,7 +4255,7 @@ export default function DISTab({
   const [savedIssuerState, setSavedIssuerState] = useState<SavedIssuerState | null>(null);
   const [sortKey, setSortKey] = useState<SortKey>('avgRoas');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
-  const [dateFilter, setDateFilter] = useState<'all' | '2024' | '2025' | '2026' | 'custom'>('all');
+  const [dateFilter, setDateFilter] = useState<'all' | '2024' | '2025' | '2026' | 'custom'>('2026');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
 
@@ -4361,11 +4379,17 @@ export default function DISTab({
     const totalSpend = rows.reduce((s, r) => s + r.spend, 0);
     const totalFundedDollars = rows.reduce((s, r) => s + r.fundedDollars, 0);
     const totalFunded = rows.reduce((s, r) => s + r.funded, 0);
+    const totalTraffic = rows.reduce((s, r) => s + (r.traffic ?? 0), 0);
+    const totalStarts = rows.reduce((s, r) => s + (r.starts ?? 0), 0);
     return {
       totalSends: rows.length,
       withConversions: rows.filter(r => r.funded > 0).length,
       avgRoas: totalSpend > 0 ? (totalFundedDollars / totalSpend) * 100 : 0,
       cpa: totalFunded > 0 ? totalSpend / totalFunded : 0,
+      // Filter-reactive, recomputed from the filtered set's own totals — never averaged from
+      // per-row values — same convention as Placement Performance's computeSendLogTotals.
+      cppv: totalTraffic > 0 ? totalSpend / totalTraffic : 0,
+      startPct: totalTraffic > 0 ? (totalStarts / totalTraffic) * 100 : 0,
       totalFunded,
       totalFundedDollars,
       totalSpend,
@@ -4379,19 +4403,7 @@ export default function DISTab({
       if (!map.has(r.publisher)) map.set(r.publisher, []);
       map.get(r.publisher)!.push(r);
     }
-    return Array.from(map.entries()).map(([publisher, rows]) => {
-      const agg = aggregatePublisher(rows);
-      const clientMap = new Map<string, { spend: number; funded: number }>();
-      for (const r of rows) {
-        if (!r.client) continue;
-        if (!clientMap.has(r.client)) clientMap.set(r.client, { spend: 0, funded: 0 });
-        const c = clientMap.get(r.client)!; c.spend += r.spend; c.funded += r.fundedDollars;
-      }
-      const bestClient = Array.from(clientMap.entries())
-        .map(([c, d]) => ({ c, roas: d.spend > 0 ? (d.funded / d.spend) * 100 : 0 }))
-        .sort((a, b) => b.roas - a.roas)[0]?.c ?? '—';
-      return { publisher, ...agg, bestClient, bestUrgencyLift: computeBestUrgencyLift(rows) };
-    });
+    return Array.from(map.entries()).map(([publisher, rows]) => ({ publisher, ...aggregatePublisher(rows) }));
   }, [dateFilteredRows]);
 
   const displayedStats = useMemo(() => {
@@ -4416,22 +4428,29 @@ export default function DISTab({
     setSelectedPublisher(pub);
   };
 
+  // Highest Performing Placement (Urgency / Non-Urgency split) is NOT here — blocked pending
+  // data. It needs a per-send urgency classification, and the only field that exists at this
+  // grain (DisRow.campaignStage) is empirically 100% "Evergreen" across the live dataset (every
+  // row, verified live via /api/dis) — the sheet column it's sourced from carries no real
+  // signal today. The only WORKING urgency classifier (computeStage, using Looker critical
+  // periods) is fetched per-issuer on demand elsewhere (IssuerMatchView) and was never wired up
+  // for a bulk, all-issuers view like this one. Faking a split off a field that's always one
+  // value would be strictly worse than not shipping it.
   const publisherColumns: DataTableColumn<PublisherStat>[] = [
     { key: 'publisher', header: 'Publisher', sortable: true, render: p => <span className="font-medium">{p.publisher}</span> },
-    { key: 'totalSends', header: 'Sends', numeric: true, sortable: true, render: p => fmtInt(p.totalSends) },
-    { key: 'avgRoas', header: 'Avg Funded ROAS', numeric: true, sortable: true, render: p => <span className={`font-medium ${dsRoasColor(p.avgRoas)}`}>{fmtRoas(p.avgRoas)}</span> },
-    { key: 'cpa', header: 'Avg Cost per Funded', numeric: true, sortable: true, render: p => p.cpa > 0 ? fmtCurrency(p.cpa) : '—' },
-    { key: 'totalFundedDollars', header: 'Total Funded $', numeric: true, sortable: true, render: p => fmtCurrency(p.totalFundedDollars) },
-    { key: 'totalFunded', header: 'Funded Investors', numeric: true, sortable: true, render: p => fmtInt(p.totalFunded) },
+    { key: 'totalSends', header: 'Sends', numeric: true, align: 'center', sortable: true, render: p => fmtInt(p.totalSends) },
+    { key: 'totalSpend', header: 'Total Spend', numeric: true, align: 'center', sortable: true, render: p => fmtCurrency(p.totalSpend) },
+    { key: 'totalFundedDollars', header: 'Total Funded $', numeric: true, align: 'center', sortable: true, render: p => fmtCurrency(p.totalFundedDollars) },
+    { key: 'avgRoas', header: 'Avg Funded ROAS', numeric: true, align: 'center', sortable: true, render: p => <span className={`font-medium ${dsRoasColor(p.avgRoas)}`}>{fmtRoas(p.avgRoas)}</span> },
     {
-      key: 'bestClient', header: 'Best Client', sortable: true, truncate: true, width: '140px',
-      tooltip: 'Issuer with highest avg ROAS for this publisher',
-      render: p => p.bestClient,
+      key: 'cppv', header: 'CPPV', numeric: true, align: 'center', sortable: true,
+      tooltip: 'Cost per traffic (pageview): total spend ÷ total traffic',
+      render: p => fmtCurrency2(p.cppv),
     },
     {
-      key: 'bestUrgencyLift', header: 'Best Urgency Lift', numeric: true, sortable: true,
-      tooltip: '% difference in avg ROAS between urgency vs Evergreen sends',
-      render: p => { const f = fmtLift(p.bestUrgencyLift); return <span className={`font-medium ${f.cls}`}>{f.text}</span>; },
+      key: 'startPct', header: 'Start %', numeric: true, align: 'center', sortable: true,
+      tooltip: 'Total starts ÷ total traffic',
+      render: p => fmtPct2(p.startPct),
     },
   ];
 
@@ -4559,19 +4578,21 @@ export default function DISTab({
           {/* Portfolio trend chart — hidden when publisher detail is open */}
           {!selectedPublisher && <PortfolioTrendChart rows={dateFilteredRows} />}
 
-          {/* Summary tiles — hidden when publisher detail is open. Same 3-col/6-tile
-              layout PartnershipsTab's own KPI row uses, for a consistent look across tabs. */}
+          {/* Summary tiles — hidden when publisher detail is open. Same 3-col/6-tile layout
+              PartnershipsTab's own KPI row uses, for a consistent look across tabs. All filter-
+              reactive and recomputed from the filtered set's own totals (never averaged from
+              per-row values) — see the `summary` useMemo above. */}
           {!selectedPublisher && (
             <div className="space-y-2">
               <div className="grid grid-cols-3 gap-2">
                 <KPITile label="Total Sends" value={fmtInt(summary.totalSends)} />
                 <KPITile label="Total Spend" value={fmtCurrency(summary.totalSpend)} />
-                <KPITile label="Avg Funded ROAS" value={fmtRoas(summary.avgRoas)} valueClassName={dsRoasColor(summary.avgRoas)} />
+                <KPITile label="Total Funded $" value={fmtCurrency(summary.totalFundedDollars)} />
               </div>
               <div className="grid grid-cols-3 gap-2">
-                <KPITile label="Avg Cost per Funded" value={summary.cpa > 0 ? fmtCurrency(summary.cpa) : '—'} />
-                <KPITile label="Total Funded Investors" value={fmtInt(summary.totalFunded)} />
-                <KPITile label="Total Funded $" value={fmtCurrency(summary.totalFundedDollars)} />
+                <KPITile label="Average ROAS" value={fmtRoas(summary.avgRoas)} valueClassName={dsRoasColor(summary.avgRoas)} />
+                <KPITile label="CPPV" value={fmtCurrency2(summary.cppv)} />
+                <KPITile label="Start %" value={fmtPct2(summary.startPct)} />
               </div>
             </div>
           )}

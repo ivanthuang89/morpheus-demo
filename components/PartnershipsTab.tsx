@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { PartnershipRow, PartnershipVariant } from '@/lib/sheets';
 import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
 import { safeExternalUrl } from '@/lib/safe-url';
-import { Card, ControlStrip, PageHeader, DataTable, KPITile, Button, Tab, VariantGroup, roasColor } from '@/components/ds';
+import { Card, ControlStrip, PageHeader, DataTable, KPITile, Button, Tab, VariantGroup, roasColor, MultiSelectFilter } from '@/components/ds';
 import type { DataTableColumn, VariantGroupItem } from '@/components/ds';
 import { Line } from 'react-chartjs-2';
 import {
@@ -509,10 +509,14 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
   // const [digestHtmlUrl, setDigestHtmlUrl] = useState<string | null>(null);
   // const [digestError, setDigestError] = useState('');
 
-  // Send Log state
-  const [selectedPublisher, setSelectedPublisher] = useState('all');
-  // 'all' = no filter; 'uncategorized' = rows with no send_category; else an exact category value.
-  const [selectedSendCategory, setSelectedSendCategory] = useState('all');
+  // Send Log state — Publisher and Send Category are multi-select with an Include/Exclude
+  // mode (Looker/Google-dashboard style): empty array = no filtering on that dimension;
+  // Include shows only the selected values, Exclude shows everything but them. 'uncategorized'
+  // is a synthetic value in selectedSendCategories standing in for "no send_category".
+  const [selectedPublishers, setSelectedPublishers] = useState<string[]>([]);
+  const [publisherFilterMode, setPublisherFilterMode] = useState<'include' | 'exclude'>('include');
+  const [selectedSendCategories, setSelectedSendCategories] = useState<string[]>([]);
+  const [sendCategoryFilterMode, setSendCategoryFilterMode] = useState<'include' | 'exclude'>('include');
   const [logSort, setLogSort] = useState<{ col: LogSortCol; dir: 'desc' | 'asc'; cycle: 1 | 2 } | null>(null);
   const [logSearch, setLogSearch] = useState('');
   const [modalRow, setModalRow] = useState<PartnershipRow | null>(null);
@@ -612,8 +616,10 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
 
   // Reset publisher/category filters + search when date range changes
   useEffect(() => {
-    setSelectedPublisher('all');
-    setSelectedSendCategory('all');
+    setSelectedPublishers([]);
+    setPublisherFilterMode('include');
+    setSelectedSendCategories([]);
+    setSendCategoryFilterMode('include');
     setLogSearch('');
     if (abortRef.current) { abortRef.current.abort(); abortRef.current = null; }
   }, [dateRange, customStart, customEnd]);
@@ -644,15 +650,23 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
     return { sendCategoriesInPeriod: Array.from(set).sort(), hasUncategorizedInPeriod: hasUncategorized };
   }, [filtered]);
 
-  // Apply publisher + send-category filters
+  // Apply publisher + send-category filters — each is Include (show only selected) or
+  // Exclude (show everything but selected); empty selection never filters, in either mode.
   const displayRows = useMemo(() =>
     filtered.filter(r => {
-      if (selectedPublisher !== 'all' && r.publisher !== selectedPublisher) return false;
-      if (selectedSendCategory === 'uncategorized') return !(r.sendCategory ?? '').trim();
-      if (selectedSendCategory !== 'all' && r.sendCategory !== selectedSendCategory) return false;
+      if (selectedPublishers.length > 0) {
+        const isSelected = selectedPublishers.includes(r.publisher);
+        if (publisherFilterMode === 'include' ? !isSelected : isSelected) return false;
+      }
+      if (selectedSendCategories.length > 0) {
+        const cat = (r.sendCategory ?? '').trim();
+        const key = cat || 'uncategorized';
+        const isSelected = selectedSendCategories.includes(key);
+        if (sendCategoryFilterMode === 'include' ? !isSelected : isSelected) return false;
+      }
       return true;
     }),
-    [filtered, selectedPublisher, selectedSendCategory]
+    [filtered, selectedPublishers, publisherFilterMode, selectedSendCategories, sendCategoryFilterMode]
   );
 
   // Sort Send Log — null = date desc (default)
@@ -959,7 +973,7 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
             ? `${publisherAggregates.length} publishers in selected period`
             : logSearch.trim()
               ? `Showing ${searchFiltered.length} of ${displayRows.length} sends`
-              : `${displayRows.length} sends${selectedPublisher !== 'all' ? ` · ${selectedPublisher}` : ' in selected period'}`}
+              : `${displayRows.length} sends${selectedPublishers.length > 0 ? ` · ${publisherFilterMode === 'exclude' ? 'excluding ' : ''}${selectedPublishers.join(', ')}` : ' in selected period'}`}
         </p>
       </div>
 
@@ -970,29 +984,26 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
           Group by Publisher
         </Tab>
         {!groupByPublisher && publishersInPeriod.length > 1 && (
-          <select
-            value={selectedPublisher}
-            onChange={e => setSelectedPublisher(e.target.value)}
-            className="bg-surface-raised border border-border rounded-[var(--radius-sm)] px-2.5 py-1.5 text-body text-text focus:outline-none focus:border-accent cursor-pointer"
-          >
-            <option value="all">All Publishers</option>
-            {publishersInPeriod.map(p => (
-              <option key={p} value={p}>{p}</option>
-            ))}
-          </select>
+          <MultiSelectFilter
+            options={publishersInPeriod}
+            selected={selectedPublishers}
+            onChangeSelected={setSelectedPublishers}
+            mode={publisherFilterMode}
+            onChangeMode={setPublisherFilterMode}
+            emptyLabel="All Publishers"
+            searchPlaceholder={publishersInPeriod.length > 8 ? 'Search publishers…' : undefined}
+          />
         )}
         {!groupByPublisher && (sendCategoriesInPeriod.length > 0 || hasUncategorizedInPeriod) && (
-          <select
-            value={selectedSendCategory}
-            onChange={e => setSelectedSendCategory(e.target.value)}
-            className="bg-surface-raised border border-border rounded-[var(--radius-sm)] px-2.5 py-1.5 text-body text-text focus:outline-none focus:border-accent cursor-pointer"
-          >
-            <option value="all">All categories</option>
-            {sendCategoriesInPeriod.map(c => (
-              <option key={c} value={c}>{c}</option>
-            ))}
-            {hasUncategorizedInPeriod && <option value="uncategorized">Uncategorized</option>}
-          </select>
+          <MultiSelectFilter
+            options={hasUncategorizedInPeriod ? [...sendCategoriesInPeriod, 'uncategorized'] : sendCategoriesInPeriod}
+            selected={selectedSendCategories}
+            onChangeSelected={setSelectedSendCategories}
+            mode={sendCategoryFilterMode}
+            onChangeMode={setSendCategoryFilterMode}
+            emptyLabel="All categories"
+            optionLabels={{ uncategorized: 'Uncategorized' }}
+          />
         )}
         {!groupByPublisher && (
           <div className="relative flex-1 min-w-[200px]">

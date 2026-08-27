@@ -33,3 +33,6 @@ export type { StatRailProps, StatRailStats } from './StatRail';
 
 export { default as SearchableSelect } from './SearchableSelect';
 export type { SearchableSelectProps } from './SearchableSelect';
+
+export { default as MultiSelectFilter } from './MultiSelectFilter';
+export type { MultiSelectFilterProps } from './MultiSelectFilter';

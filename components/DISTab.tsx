@@ -211,6 +211,31 @@ function fmtPct2(n: number): string {
   return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%';
 }
 
+// A genuine 0% (a publisher that never cleared a bar) is real, meaningful data — unlike
+// fmtRoas/fmtPct2 above, this does NOT collapse 0 to "—"; only a non-finite result (which
+// shouldn't occur once totalSends is guaranteed >= 1) does.
+function fmtSharePct(n: number): string {
+  if (!isFinite(n)) return '—';
+  return Math.round(n) + '%';
+}
+
+// Consistency lens — Share >150%/>200% color tiers. Same semantic tokens ROAS coloring uses
+// (positive/warning/negative), applied to "share of sends that beat a ROAS bar" since that's a
+// performance-quality metric of the same kind — not a new color axis. >200% is a harder bar to
+// clear than >150%, so its cutoffs sit lower. Tune here.
+const SHARE_150_THRESHOLDS = { positive: 60, warning: 30 };
+const SHARE_200_THRESHOLDS = { positive: 40, warning: 20 };
+
+function shareColorClass(sharePct: number, totalSends: number, thresholds: { positive: number; warning: number }): string {
+  // No sends at all = no data to judge, not a performance failure — neutral, never negative.
+  // A publisher WITH sends that cleared the bar zero times is real, meaningfully bad data and
+  // correctly falls through to negative below.
+  if (totalSends === 0) return 'text-text-tertiary';
+  if (sharePct >= thresholds.positive) return 'text-positive';
+  if (sharePct >= thresholds.warning) return 'text-warning';
+  return 'text-negative';
+}
+
 function fmtInt(n: number): string {
   return n.toLocaleString('en-US');
 }
@@ -331,6 +356,62 @@ function computeBestUrgencyLift(rows: DisRow[]): number | null {
 type SortKey = 'publisher' | 'totalSends' | 'totalSpend' | 'totalFundedDollars' | 'avgRoas' | 'cppv' | 'startPct';
 
 function sortStats(stats: PublisherStat[], key: SortKey, dir: 'asc' | 'desc'): PublisherStat[] {
+  return [...stats].sort((a, b) => {
+    const cmp = key === 'publisher' ? a[key].localeCompare(b[key]) : (a[key] as number) - (b[key] as number);
+    return dir === 'asc' ? cmp : -cmp;
+  });
+}
+
+// ── Consistency lens — publisher reliability against fixed ROAS bars ───────────
+// "How often does this publisher clear 150%/200% Funded ROAS," not "what's their average" —
+// a publisher with a huge outlier send and otherwise-mediocre performance scores very
+// differently here than on the Performance table's avgRoas.
+
+interface ConsistencyStat {
+  publisher: string;
+  totalSends: number;
+  over150: number;
+  over200: number;
+  share150: number; // 0-100
+  share200: number; // 0-100
+}
+
+function computeConsistencyStats(rows: DisRow[]): ConsistencyStat[] {
+  // Group by a case-insensitive key so casing variants of the same publisher ("Ai Report" /
+  // "AI Report") collapse into one row, per spec — the Performance table groups by exact
+  // string and is intentionally left alone; this normalization is scoped to this view only.
+  const groups = new Map<string, { rows: DisRow[]; nameCounts: Map<string, number> }>();
+  for (const r of rows) {
+    const name = r.publisher?.trim();
+    if (!name) continue;
+    if (!r.year || isNaN(parseInt(r.year, 10))) continue; // skip rows with no valid year
+    const key = name.toLowerCase();
+    if (!groups.has(key)) groups.set(key, { rows: [], nameCounts: new Map() });
+    const g = groups.get(key)!;
+    g.rows.push(r);
+    g.nameCounts.set(name, (g.nameCounts.get(name) ?? 0) + 1);
+  }
+
+  return Array.from(groups.values()).map(({ rows: pubRows, nameCounts }) => {
+    // Canonical display name = whichever exact casing appears most often for this publisher.
+    const publisher = Array.from(nameCounts.entries()).sort((a, b) => b[1] - a[1])[0][0];
+    const totalSends = pubRows.length;
+    const over150 = pubRows.filter(r => r.fundedRoas >= 150).length;
+    const over200 = pubRows.filter(r => r.fundedRoas >= 200).length;
+    return {
+      publisher,
+      totalSends,
+      over150,
+      over200,
+      share150: totalSends > 0 ? (over150 / totalSends) * 100 : 0,
+      share200: totalSends > 0 ? (over200 / totalSends) * 100 : 0,
+    };
+  });
+}
+
+type ConsistencySortKey = 'publisher' | 'totalSends' | 'over150' | 'over200' | 'share150' | 'share200';
+
+function sortConsistencyStats(stats: ConsistencyStat[], key: ConsistencySortKey, dir: 'asc' | 'desc'): ConsistencyStat[] {
   return [...stats].sort((a, b) => {
     const cmp = key === 'publisher' ? a[key].localeCompare(b[key]) : (a[key] as number) - (b[key] as number);
     return dir === 'asc' ? cmp : -cmp;
@@ -4258,6 +4339,12 @@ export default function DISTab({
   const [dateFilter, setDateFilter] = useState<'all' | '2024' | '2025' | '2026' | 'custom'>('2026');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
+  // Consistency lens — second angle on the same filtered dataset (see the shared
+  // ControlStrip/dateFilter above), own sort state since its columns are unrelated to
+  // Performance's.
+  const [libraryLens, setLibraryLens] = useState<'performance' | 'consistency'>('performance');
+  const [consistencySortKey, setConsistencySortKey] = useState<ConsistencySortKey>('share200');
+  const [consistencySortDir, setConsistencySortDir] = useState<'asc' | 'desc'>('desc');
 
   // Agent prefill (set by "Ask morpheus" button)
   const [agentPrefill, setAgentPrefill] = useState('');
@@ -4412,6 +4499,16 @@ export default function DISTab({
     return sortStats(stats, sortKey, sortDir);
   }, [publisherStats, publisherSearch, sortKey, sortDir]);
 
+  // Consistency lens — same dateFilteredRows (year filter + client search already applied)
+  // as the Performance table, just a different aggregation over it.
+  const consistencyStats = useMemo(() => computeConsistencyStats(dateFilteredRows), [dateFilteredRows]);
+
+  const displayedConsistencyStats = useMemo(() => {
+    let stats = consistencyStats;
+    if (publisherSearch.trim()) { const q = publisherSearch.toLowerCase(); stats = stats.filter(p => p.publisher.toLowerCase().includes(q)); }
+    return sortConsistencyStats(stats, consistencySortKey, consistencySortDir);
+  }, [consistencyStats, publisherSearch, consistencySortKey, consistencySortDir]);
+
   const detailRows = useMemo(() => {
     if (!selectedPublisher) return [];
     return dateFilteredRows.filter(r => r.publisher === selectedPublisher);
@@ -4420,6 +4517,11 @@ export default function DISTab({
   const handleSort = (col: SortKey) => {
     if (col === sortKey) setSortDir(d => d === 'desc' ? 'asc' : 'desc');
     else { setSortKey(col); setSortDir('desc'); }
+  };
+
+  const handleConsistencySort = (col: ConsistencySortKey) => {
+    if (col === consistencySortKey) setConsistencySortDir(d => d === 'desc' ? 'asc' : 'desc');
+    else { setConsistencySortKey(col); setConsistencySortDir('desc'); }
   };
 
   const handleViewPublisher = (pub: string, issuerState: SavedIssuerState) => {
@@ -4451,6 +4553,37 @@ export default function DISTab({
       key: 'startPct', header: 'Start %', numeric: true, align: 'center', sortable: true,
       tooltip: 'Total starts ÷ total traffic',
       render: p => fmtPct2(p.startPct),
+    },
+  ];
+
+  // Consistency lens columns — same DataTable, same header/row/hover treatment, different
+  // question: how RELIABLY does this publisher clear the 150%/200% Funded ROAS bar, not what's
+  // their average (a single outlier send can't carry this the way it carries avgRoas).
+  const consistencyColumns: DataTableColumn<ConsistencyStat>[] = [
+    { key: 'publisher', header: 'Publisher', sortable: true, render: p => <span className="font-medium">{p.publisher}</span> },
+    { key: 'totalSends', header: 'Total Sends', numeric: true, align: 'center', sortable: true, render: p => fmtInt(p.totalSends) },
+    {
+      key: 'over150', header: '>150% ROAS', numeric: true, align: 'center', sortable: true,
+      tooltip: 'Count of sends with Funded ROAS ≥ 150%',
+      render: p => fmtInt(p.over150),
+    },
+    {
+      key: 'over200', header: '>200% ROAS', numeric: true, align: 'center', sortable: true,
+      tooltip: 'Count of sends with Funded ROAS ≥ 200%',
+      render: p => fmtInt(p.over200),
+    },
+    {
+      key: 'share150', header: 'Share >150%', numeric: true, align: 'center', sortable: true,
+      tooltip: '>150% ROAS sends ÷ total sends',
+      // Not roasColor here — that scale's thresholds (≥200 / ≥100) are calibrated for ROAS
+      // values, not a 0-100% reliability share. Own thresholds via shareColorClass instead,
+      // same tokens (text-positive/warning/negative), text-only — no background fill.
+      render: p => <span className={`font-medium ${shareColorClass(p.share150, p.totalSends, SHARE_150_THRESHOLDS)}`}>{fmtSharePct(p.share150)}</span>,
+    },
+    {
+      key: 'share200', header: 'Share >200%', numeric: true, align: 'center', sortable: true,
+      tooltip: '>200% ROAS sends ÷ total sends',
+      render: p => <span className={`font-medium ${shareColorClass(p.share200, p.totalSends, SHARE_200_THRESHOLDS)}`}>{fmtSharePct(p.share200)}</span>,
     },
   ];
 
@@ -4531,6 +4664,28 @@ export default function DISTab({
               rows (same fix as Content Repository's filter strip). */}
           <div className="sticky top-14 z-20 bg-bg pt-3 pb-2 space-y-2">
             <ControlStrip>
+              {/* Lens toggle — same accent-fill/bordered treatment as the DIS mode toggle
+                  (Plan a Campaign / Fill a Placement), scaled down to a compact inline pill so
+                  it sits naturally as the leading control in this strip rather than as its own
+                  full-width card row. */}
+              <div className="inline-flex rounded-[var(--radius)] border-2 border-border overflow-hidden shrink-0">
+                <button
+                  onClick={() => setLibraryLens('performance')}
+                  className={`px-3 py-1.5 text-body font-bold transition-colors ${
+                    libraryLens === 'performance' ? 'bg-accent text-white' : 'bg-surface text-accent hover:bg-surface-raised'
+                  }`}
+                >
+                  Performance
+                </button>
+                <button
+                  onClick={() => setLibraryLens('consistency')}
+                  className={`px-3 py-1.5 text-body font-bold transition-colors border-l-2 border-border ${
+                    libraryLens === 'consistency' ? 'bg-accent text-white' : 'bg-surface text-accent hover:bg-surface-raised'
+                  }`}
+                >
+                  Consistency
+                </button>
+              </div>
               {(['all', '2024', '2025', '2026', 'custom'] as const).map(f => (
                 <Tab key={f} active={dateFilter === f} onClick={() => setDateFilter(f)}>
                   {f === 'all' ? 'All Time' : f === 'custom' ? 'Custom' : f}
@@ -4575,8 +4730,11 @@ export default function DISTab({
             </ControlStrip>
           </div>
 
-          {/* Portfolio trend chart — hidden when publisher detail is open */}
-          {!selectedPublisher && <PortfolioTrendChart rows={dateFilteredRows} />}
+          {/* Portfolio trend chart — hidden when publisher detail is open, and on the
+              Consistency lens (it's a spend/ROAS-over-time chart; it doesn't answer "how
+              reliably does this publisher clear the ROAS bar," so it'd just be dead space
+              above a table it has nothing to do with). */}
+          {!selectedPublisher && libraryLens === 'performance' && <PortfolioTrendChart rows={dateFilteredRows} />}
 
           {/* Summary tiles — hidden when publisher detail is open. Same 3-col/6-tile layout
               PartnershipsTab's own KPI row uses, for a consistent look across tabs. All filter-
@@ -4597,8 +4755,10 @@ export default function DISTab({
             </div>
           )}
 
-          {/* Publisher detail or table */}
-          {selectedPublisher ? (
+          {/* Publisher detail, Performance table, or Consistency table — switching lenses
+              never navigates away from this shell, it just swaps which table renders below
+              the same header/filters/tiles. */}
+          {selectedPublisher && libraryLens === 'performance' ? (
             <Card padding="md">
               <PublisherDetail
                 rows={detailRows}
@@ -4614,7 +4774,7 @@ export default function DISTab({
                 contentRows={contentRows}
               />
             </Card>
-          ) : (
+          ) : libraryLens === 'performance' ? (
             <div className="space-y-2">
               <div>
                 <h3 className="text-section-heading text-text">Publisher Performance</h3>
@@ -4638,6 +4798,35 @@ export default function DISTab({
                 onRowClick={p => { setSelectedPublisher(p.publisher); setSavedIssuerState(null); }}
                 sort={{ key: sortKey, direction: sortDir }}
                 onSortChange={key => handleSort(key as SortKey)}
+                emptyMessage="No publishers match your search"
+              />
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <div>
+                <h3 className="text-section-heading text-text">Publisher Consistency</h3>
+                <p className="text-micro text-text-tertiary mt-0.5">
+                  How consistently each publisher clears the 150%/200% Funded ROAS bar — a
+                  reliability read, not an average, so one outlier send can&apos;t carry a score.
+                  {' '}
+                  {publisherSearch.trim() || selectedClient
+                    ? `Showing ${displayedConsistencyStats.length} of ${consistencyStats.length} publishers`
+                    : `${displayedConsistencyStats.length} publishers`}
+                  {dateFilter !== 'all' && (
+                    <span className="ml-1.5 text-accent">
+                      · {dateFilter === 'custom'
+                        ? `${customStart || '?'} – ${customEnd || '?'}`
+                        : `${dateFilter} only`} ({dateFilteredRows.length.toLocaleString('en-US')} sends)
+                    </span>
+                  )}
+                </p>
+              </div>
+              <DataTable
+                columns={consistencyColumns}
+                rows={displayedConsistencyStats}
+                rowKey={p => p.publisher}
+                sort={{ key: consistencySortKey, direction: consistencySortDir }}
+                onSortChange={key => handleConsistencySort(key as ConsistencySortKey)}
                 emptyMessage="No publishers match your search"
               />
             </div>

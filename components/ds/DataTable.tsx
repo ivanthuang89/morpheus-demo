@@ -67,14 +67,18 @@ export default function DataTable<T>({
         <table className="w-full text-body">
           <thead>
             <tr className="border-b border-border">
-              {columns.map(col => {
+              {columns.map((col, i) => {
                 const isSorted = sort?.key === col.key;
+                // Faint inter-column divider, same --border token/weight as the row dividers
+                // below — omitted after the last column so it doesn't double up against the
+                // Card's own right edge.
+                const isLastCol = i === columns.length - 1;
                 return (
                   <th
                     key={col.key}
                     style={col.width ? { width: col.width } : undefined}
                     onClick={col.sortable && onSortChange ? () => onSortChange(col.key) : undefined}
-                    className={`px-3 py-2.5 text-label text-text-secondary uppercase whitespace-nowrap ${alignClassFor(col)} ${
+                    className={`px-3 py-2.5 text-label text-text-secondary uppercase whitespace-nowrap ${alignClassFor(col)} ${isLastCol ? '' : 'border-r border-border'} ${
                       col.sortable ? 'cursor-pointer select-none hover:text-text' : ''
                     }`}
                   >
@@ -117,10 +121,10 @@ export default function DataTable<T>({
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
                   className={`transition-colors ${onRowClick ? 'cursor-pointer hover:bg-surface-raised group' : ''}`}
                 >
-                  {columns.map(col => (
+                  {columns.map((col, i) => (
                     <td
                       key={col.key}
-                      className={`px-3 py-2.5 text-text ${alignClassFor(col)} ${
+                      className={`px-3 py-2.5 text-text ${alignClassFor(col)} ${i === columns.length - 1 ? '' : 'border-r border-border'} ${
                         col.numeric ? 'tabular-nums font-mono' : ''
                       }`}
                     >

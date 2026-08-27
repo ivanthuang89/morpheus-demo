@@ -1102,14 +1102,14 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
                     <th
                       onClick={() => handleLogSort('date')}
                       style={{ width: colWidths.date, position: 'sticky', left: stickyLeft.date, zIndex: 21 }}
-                      className="bg-surface-raised text-left px-4 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none whitespace-nowrap border-b border-border"
+                      className="bg-surface-raised text-left px-4 py-2.5 text-label uppercase cursor-pointer hover:text-text select-none whitespace-nowrap border-b border-r border-border"
                     >
                       <span className="inline-flex items-center whitespace-nowrap">Date {logSortArrow('date')}</span>
                       <div onMouseDown={e => startResize('date', e)} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
                     </th>
                     <th
                       style={{ width: colWidths.publisher, position: 'sticky', left: stickyLeft.publisher, zIndex: 21 }}
-                      className="bg-surface-raised text-left px-3 py-2.5 text-label uppercase select-none whitespace-nowrap border-b border-border"
+                      className="bg-surface-raised text-left px-3 py-2.5 text-label uppercase select-none whitespace-nowrap border-b border-r border-border"
                     >
                       Publisher
                       <div onMouseDown={e => startResize('publisher', e)} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
@@ -1132,13 +1132,15 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
                       <div onMouseDown={e => startResize('sendCategory', e)} className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-accent/30 z-10" />
                     </th>
                     {SEND_LOG_COLUMNS.map((col, i) => {
-                      const isGroupEnd = i === SEND_LOG_COLUMNS.length - 1 || SEND_LOG_COLUMNS[i + 1].group !== col.group;
                       const isLast = i === SEND_LOG_COLUMNS.length - 1;
                       return (
                         <th
                           key={col.key}
                           onClick={() => handleLogSort(col.key)}
-                          className={`relative bg-surface-raised text-center py-2.5 text-label uppercase cursor-pointer hover:text-text select-none whitespace-nowrap border-b border-border ${isLast ? 'pl-3 pr-5' : 'px-3'} ${isGroupEnd ? 'border-r' : ''}`}
+                          // Faint inter-column divider on every column now, not just group
+                          // boundaries — same --border token/weight as the horizontal row
+                          // dividers, so the grid reads as one consistent, understated whole.
+                          className={`relative bg-surface-raised text-center py-2.5 text-label uppercase cursor-pointer hover:text-text select-none whitespace-nowrap border-b border-r border-border ${isLast ? 'pl-3 pr-5' : 'px-3'}`}
                         >
                           <span className="inline-flex items-center justify-center gap-1 whitespace-nowrap">
                             {col.tooltip ? (
@@ -1171,8 +1173,8 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
                         className="transition-colors align-middle cursor-pointer group hover:bg-surface-raised"
                         onClick={() => setModalRow(row)}
                       >
-                        <td style={{ position: 'sticky', left: stickyLeft.date, zIndex: 10 }} className={`px-4 py-3.5 text-text-secondary whitespace-nowrap overflow-hidden text-ellipsis border-b border-border ${stickyBg}`}>{row.date}</td>
-                        <td style={{ position: 'sticky', left: stickyLeft.publisher, zIndex: 10 }} className={`px-3 py-3.5 text-text font-medium overflow-hidden border-b border-border ${stickyBg}`}>
+                        <td style={{ position: 'sticky', left: stickyLeft.date, zIndex: 10 }} className={`px-4 py-3.5 text-text-secondary whitespace-nowrap overflow-hidden text-ellipsis border-b border-r border-border ${stickyBg}`}>{row.date}</td>
+                        <td style={{ position: 'sticky', left: stickyLeft.publisher, zIndex: 10 }} className={`px-3 py-3.5 text-text font-medium overflow-hidden border-b border-r border-border ${stickyBg}`}>
                           <div className="truncate"><Highlight text={row.publisher} query={logSearch} /></div>
                         </td>
                         <td style={{ position: 'sticky', left: stickyLeft.placement, zIndex: 10 }} className={`px-3 py-3.5 text-text-secondary overflow-hidden border-b border-r-2 border-border border-r-border-strong ${stickyBg}`}>
@@ -1204,7 +1206,6 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
                           )}
                         </td>
                         {SEND_LOG_COLUMNS.map((col, ci) => {
-                          const isGroupEnd = ci === SEND_LOG_COLUMNS.length - 1 || SEND_LOG_COLUMNS[ci + 1].group !== col.group;
                           const isLast = ci === SEND_LOG_COLUMNS.length - 1;
                           const value = col.getValue(row);
                           const colorCls = col.roas
@@ -1213,7 +1214,7 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
                           return (
                             <td
                               key={col.key}
-                              className={`text-center font-mono tabular-nums py-3.5 border-b border-border ${isLast ? 'pl-3 pr-5' : 'px-3'} ${col.roas ? 'font-semibold' : ''} ${colorCls} ${isGroupEnd ? 'border-r' : ''}`}
+                              className={`text-center font-mono tabular-nums py-3.5 border-b border-r border-border ${isLast ? 'pl-3 pr-5' : 'px-3'} ${col.roas ? 'font-semibold' : ''} ${colorCls}`}
                             >
                               {fmtSendLogValue(col, value)}
                             </td>
@@ -1245,7 +1246,6 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
                           the rest of this row otherwise. */}
                       <td className="bg-surface-raised px-3 py-3.5 border-t-2 border-t-border-strong" />
                       {SEND_LOG_COLUMNS.map((col, ci) => {
-                        const isGroupEnd = ci === SEND_LOG_COLUMNS.length - 1 || SEND_LOG_COLUMNS[ci + 1].group !== col.group;
                         const isLast = ci === SEND_LOG_COLUMNS.length - 1;
                         const value = sendLogTotals[col.key];
                         const colorCls = col.roas
@@ -1254,7 +1254,7 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
                         return (
                           <td
                             key={col.key}
-                            className={`bg-surface-raised text-center font-mono tabular-nums py-3.5 border-t-2 border-t-border-strong ${isLast ? 'pl-3 pr-5' : 'px-3'} ${colorCls} ${isGroupEnd ? 'border-r border-border' : ''}`}
+                            className={`bg-surface-raised text-center font-mono tabular-nums py-3.5 border-t-2 border-t-border-strong border-r border-border ${isLast ? 'pl-3 pr-5' : 'px-3'} ${colorCls}`}
                           >
                             {fmtSendLogValue(col, value)}
                           </td>

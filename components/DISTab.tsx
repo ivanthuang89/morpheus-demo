@@ -3400,6 +3400,103 @@ function DISChatPanel({
   );
 }
 
+// ── Match decision card ───────────────────────────────────────────────────────
+// A match result reimagined as "a recommendation with evidence," not a functional row: the
+// name + weighted fit score are the hero (mirroring how ROAS is the hero on Content
+// Repository's StatRail), and the supporting signals — confidence, historical ROAS, sample
+// size — sit in a contained evidence rail beside it instead of scattered badges. The #1 result
+// (both views already sort by weightedScore descending, so this is always index 0) gets the
+// same "bounded, important unit" treatment VariantGroup uses for its own winner: an accent
+// rail + stronger border, not a semantic (ROAS) color, since being the top pick is a ranking
+// fact, not a performance judgment.
+//
+// Audience/day-of-week fit is deliberately NOT in the rail yet: affinityScore is still wired
+// to a hardcoded `[]` rankings array (see the "TODO: restore age affinity scoring" comments in
+// IssuerMatchView/PublisherMatchView), so it always resolves to the neutral 50 fallback —
+// showing it here would render the exact same number on every single card, which is worse
+// than showing nothing. Restoring the real Age Match integration is a separate, logic-level
+// task; this pass is presentation-only.
+function MatchResultCard({
+  rank, isTop, name, weightedScore, confidence, predictedRoas, sends, secondaryNote, reasoning, contentBrief, onClick, onAskWhy,
+}: {
+  rank: number;
+  isTop: boolean;
+  name: string;
+  weightedScore: number;
+  confidence: ConfidenceTier;
+  predictedRoas: number;
+  sends: number;
+  secondaryNote?: string;
+  reasoning?: string;
+  contentBrief?: { label: string; angle: string; avgRoas: number; count: number } | null;
+  onClick?: () => void;
+  onAskWhy: () => void;
+}) {
+  return (
+    <div
+      onClick={onClick}
+      className={`rounded-[var(--radius)] p-4 flex gap-4 items-start transition-colors border ${onClick ? 'cursor-pointer' : ''} ${
+        isTop
+          ? 'bg-surface-raised border-border-strong border-l-4 border-l-accent'
+          : 'bg-surface border-border hover:border-border-strong hover:bg-surface-raised'
+      }`}
+    >
+      <div className="text-2xl font-bold text-text-tertiary w-8 shrink-0 text-right leading-none pt-0.5">{rank}</div>
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-2 flex-wrap">
+          <p className="text-section-heading text-text font-semibold">{name}</p>
+          {isTop && (
+            <span className="text-micro font-semibold text-accent uppercase tracking-wide bg-accent-subtle border border-accent/30 rounded-full px-2 py-0.5">
+              Top Pick
+            </span>
+          )}
+        </div>
+        {secondaryNote && <p className="text-micro text-text-tertiary mt-1">{secondaryNote}</p>}
+        {reasoning && <p className="text-micro text-text-secondary mt-2 leading-relaxed">{reasoning}</p>}
+        {contentBrief && (
+          <div className="mt-2.5 pt-2.5 border-t border-border">
+            <p className="text-micro text-text-tertiary">
+              <span className="text-text-secondary">{contentBrief.label}:</span>{' '}
+              <span className="text-text">{contentBrief.angle}</span>{' '}
+              <span className="text-accent font-semibold">— {Math.round(contentBrief.avgRoas)}% avg ROAS</span>{' '}
+              <span className="text-text-tertiary">across {contentBrief.count} sends</span>
+            </p>
+          </div>
+        )}
+        <div className="flex justify-end mt-2">
+          <button
+            onClick={e => { e.stopPropagation(); onAskWhy(); }}
+            className="text-micro text-accent hover:text-accent-hover transition-colors"
+          >
+            Ask why →
+          </button>
+        </div>
+      </div>
+
+      {/* Evidence rail — the "here's why" companion to the hero pick, same nested-card
+          convention (`raised`) StatRail uses for sitting beside a row's content column. */}
+      <Card padding="sm" raised className="shrink-0 w-[200px] flex flex-col gap-2">
+        <div className="flex items-baseline justify-between gap-2 pb-2 border-b border-border">
+          <span className="text-label text-text-secondary uppercase">Projected Fit</span>
+          <span className={`text-page-title tabular-nums ${dsRoasColor(weightedScore)}`}>{fmtRoas(weightedScore)}</span>
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-label text-text-secondary uppercase">Confidence</span>
+          <span className={`text-micro font-semibold border rounded px-1.5 py-0.5 ${CONFIDENCE_STYLES[confidence]}`}>{confidence}</span>
+        </div>
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="text-label text-text-secondary uppercase">Hist. ROAS</span>
+          <span className="text-body text-text tabular-nums font-mono">{fmtRoas(predictedRoas)}</span>
+        </div>
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="text-label text-text-secondary uppercase">Sends</span>
+          <span className="text-body text-text tabular-nums font-mono">{sends}</span>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
 // ── Issuer Match view ─────────────────────────────────────────────────────────
 
 function IssuerMatchView({
@@ -3688,44 +3785,21 @@ function IssuerMatchView({
               }
 
               return (
-                <div
+                <MatchResultCard
                   key={i}
+                  rank={i + 1}
+                  isTop={i === 0}
+                  name={r.publisher}
+                  weightedScore={r.weightedScore}
+                  confidence={r.confidence}
+                  predictedRoas={r.predictedRoas}
+                  sends={r.relevantSends}
+                  secondaryNote={r.bestPlacement ? `Best: ${r.bestPlacement}` : undefined}
+                  reasoning={r.reasoning}
+                  contentBrief={contentBrief}
                   onClick={() => onViewPublisher(r.publisher, { issuerName, campaignStage, results })}
-                  className="bg-surface border border-border hover:border-border-strong hover:bg-surface-raised rounded-[var(--radius)] p-4 flex gap-4 items-start cursor-pointer transition-colors"
-                >
-                  <div className="text-2xl font-bold text-text-tertiary w-8 shrink-0 text-right leading-none pt-0.5">{i + 1}</div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-start justify-between gap-4">
-                      <p className="text-body font-semibold text-text">{r.publisher}</p>
-                      <div className="text-right shrink-0 w-24">
-                        <p className={`text-body font-bold tabular-nums ${dsRoasColor(r.weightedScore)}`}>{fmtRoas(r.weightedScore)}</p>
-                        <p className="text-micro text-text-tertiary tabular-nums">{r.relevantSends} sends</p>
-                      </div>
-                    </div>
-                    {r.bestPlacement && (
-                      <p className="text-micro text-text-tertiary mt-1">Best: {r.bestPlacement}</p>
-                    )}
-                    {r.reasoning && <p className="text-micro text-text-secondary mt-2">{r.reasoning}</p>}
-                    {contentBrief && (
-                      <div className="mt-2.5 pt-2.5 border-t border-border">
-                        <p className="text-micro text-text-tertiary">
-                          <span className="text-text-secondary">{contentBrief.label}:</span>{' '}
-                          <span className="text-text">{contentBrief.angle}</span>{' '}
-                          <span className="text-accent font-semibold">— {Math.round(contentBrief.avgRoas)}% avg ROAS</span>{' '}
-                          <span className="text-text-tertiary">across {contentBrief.count} sends</span>
-                        </p>
-                      </div>
-                    )}
-                    <div className="flex justify-end mt-2">
-                      <button
-                        onClick={e => { e.stopPropagation(); setChatPendingQ(`Why was ${r.publisher} recommended for ${issuerName}?`); }}
-                        className="text-micro text-accent hover:text-accent-hover transition-colors"
-                      >
-                        Ask why →
-                      </button>
-                    </div>
-                  </div>
-                </div>
+                  onAskWhy={() => setChatPendingQ(`Why was ${r.publisher} recommended for ${issuerName}?`)}
+                />
               );
             })}
             <p className="text-micro text-text-tertiary px-1 pt-1">Recommendations based on 2024+ sends only. Use Newsletter Library for full historical data.</p>
@@ -4021,30 +4095,19 @@ function PublisherMatchView({
               )}
             </div>
             {results.map((r, i) => (
-              <Card key={i} padding="md" className="flex gap-4 items-start">
-                <div className="text-2xl font-bold text-text-tertiary w-8 shrink-0 text-right leading-none pt-0.5">{i + 1}</div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-start justify-between gap-4">
-                    <p className="text-body font-semibold text-text">{r.client}</p>
-                    <div className="text-right shrink-0 w-24">
-                      <p className={`text-body font-bold tabular-nums ${dsRoasColor(r.weightedScore)}`}>{fmtRoas(r.weightedScore)}</p>
-                      <p className="text-micro text-text-tertiary tabular-nums">{r.historicalSends} sends</p>
-                    </div>
-                  </div>
-                  {r.campaignStageNote && (
-                    <p className="text-micro text-text-tertiary mt-1">{r.campaignStageNote}</p>
-                  )}
-                  {r.reasoning && <p className="text-micro text-text-secondary mt-2">{r.reasoning}</p>}
-                  <div className="flex justify-end mt-2">
-                    <button
-                      onClick={() => setChatPendingQ(`Why was ${r.client} recommended for ${matchPublisher}?`)}
-                      className="text-micro text-accent hover:text-accent-hover transition-colors"
-                    >
-                      Ask why →
-                    </button>
-                  </div>
-                </div>
-              </Card>
+              <MatchResultCard
+                key={i}
+                rank={i + 1}
+                isTop={i === 0}
+                name={r.client}
+                weightedScore={r.weightedScore}
+                confidence={r.confidence}
+                predictedRoas={r.predictedRoas}
+                sends={r.historicalSends}
+                secondaryNote={r.campaignStageNote}
+                reasoning={r.reasoning}
+                onAskWhy={() => setChatPendingQ(`Why was ${r.client} recommended for ${matchPublisher}?`)}
+              />
             ))}
             <p className="text-micro text-text-tertiary px-1 pt-1">Recommendations based on 2024+ sends only. Use Newsletter Library for full historical data.</p>
           </div>

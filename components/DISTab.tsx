@@ -1344,8 +1344,9 @@ function DISEnvelopeAvatar({ size = 'sm' }: { size?: 'sm' | 'xl' }) {
   const dim = size === 'xl' ? 'w-16 h-16' : 'w-7 h-7';
   const iconDim = size === 'xl' ? 'w-8 h-8' : 'w-3.5 h-3.5';
   return (
-    <div className={`${dim} rounded-full flex items-center justify-center shrink-0`}
-      style={{ backgroundColor: '#1a2d3d', color: '#00B4D8', boxShadow: size === 'xl' ? '0 0 20px 4px rgba(0,180,216,0.2)' : undefined, border: size === 'xl' ? '2px solid rgba(0,180,216,0.3)' : undefined }}>
+    <div
+      className={`${dim} rounded-full flex items-center justify-center shrink-0 bg-accent-subtle text-accent ${size === 'xl' ? 'border-2 border-accent/30 shadow-[0_0_20px_4px_var(--color-accent-subtle)]' : ''}`}
+    >
       <svg className={iconDim} fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={size === 'xl' ? 1.5 : 2}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
       </svg>
@@ -1357,10 +1358,10 @@ function DISTypingIndicator() {
   return (
     <div className="flex gap-3 justify-start">
       <DISEnvelopeAvatar size="sm" />
-      <div className="rounded-2xl rounded-tl-sm px-4 py-3 flex items-center gap-1.5" style={{ backgroundColor: '#1a2d3d' }}>
-        <span className="w-1.5 h-1.5 bg-cyan-400 rounded-full animate-bounce [animation-delay:0ms]" />
-        <span className="w-1.5 h-1.5 bg-cyan-400 rounded-full animate-bounce [animation-delay:150ms]" />
-        <span className="w-1.5 h-1.5 bg-cyan-400 rounded-full animate-bounce [animation-delay:300ms]" />
+      <div className="rounded-2xl rounded-tl-sm px-4 py-3 flex items-center gap-1.5 bg-surface-raised border border-border">
+        <span className="w-1.5 h-1.5 bg-text-tertiary rounded-full animate-bounce [animation-delay:0ms]" />
+        <span className="w-1.5 h-1.5 bg-text-tertiary rounded-full animate-bounce [animation-delay:150ms]" />
+        <span className="w-1.5 h-1.5 bg-text-tertiary rounded-full animate-bounce [animation-delay:300ms]" />
       </div>
     </div>
   );
@@ -1374,21 +1375,22 @@ function DISMessageBubble({ message, streaming }: { message: DISChatMessage; str
       {!isUser && <DISEnvelopeAvatar size="sm" />}
       <div className="flex flex-col gap-1 max-w-[82%]">
         <div
-          className={`relative group/bubble rounded-2xl px-4 py-3 text-sm leading-relaxed ${isUser ? 'bg-blue-600 text-white rounded-tr-sm' : 'text-zinc-200 rounded-tl-sm'}`}
-          style={!isUser ? { backgroundColor: '#1a2d3d' } : {}}
+          className={`relative group/bubble rounded-2xl px-4 py-3 text-body leading-relaxed ${
+            isUser ? 'bg-accent text-white rounded-tr-sm' : 'bg-surface-raised border border-border text-text rounded-tl-sm'
+          }`}
         >
           {isUser
             ? <span className="whitespace-pre-wrap">{message.content}</span>
             : <div dangerouslySetInnerHTML={{ __html: renderMdDIS(message.content) }} />
           }
-          {streaming && <span className="inline-block w-1.5 h-4 bg-zinc-400 ml-0.5 animate-pulse rounded-sm align-text-bottom" />}
+          {streaming && <span className="inline-block w-1.5 h-4 bg-accent ml-0.5 animate-pulse rounded-sm align-text-bottom" />}
           {!isUser && !streaming && message.content && (
             <button
               onClick={() => navigator.clipboard.writeText(message.content).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })}
-              className="absolute top-2 right-2 opacity-0 group-hover/bubble:opacity-100 transition-opacity duration-150 p-0.5 rounded text-zinc-500 hover:text-zinc-300"
+              className="absolute top-2 right-2 opacity-0 group-hover/bubble:opacity-100 transition-opacity duration-150 p-0.5 rounded text-text-tertiary hover:text-text-secondary"
             >
               {copied
-                ? <svg className="w-3.5 h-3.5 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
+                ? <svg className="w-3.5 h-3.5 text-positive" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
                 : <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
               }
             </button>
@@ -1396,8 +1398,8 @@ function DISMessageBubble({ message, streaming }: { message: DISChatMessage; str
         </div>
       </div>
       {isUser && (
-        <div className="w-7 h-7 rounded-full bg-zinc-700 flex items-center justify-center shrink-0 mt-0.5">
-          <svg className="w-3.5 h-3.5 text-zinc-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <div className="w-7 h-7 rounded-full bg-surface-raised border border-border flex items-center justify-center shrink-0 mt-0.5">
+          <svg className="w-3.5 h-3.5 text-text-secondary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
           </svg>
         </div>
@@ -1633,147 +1635,141 @@ function AgentsChatView({ rows, externalQuery, issuerName }: { rows: DisRow[]; e
   const isEmpty = messages.length === 0;
 
   return (
-    <div className="rounded-xl border border-zinc-700 flex flex-col overflow-hidden" style={{ backgroundColor: '#0f1a24', height: 'calc(100vh - 14rem)' }}>
+    <div className="space-y-4">
+      <PageHeader title="Planning Agent" subtitle="Ask about publishers, angles, and campaign planning across all issuers" />
+      <Card padding="none" className="flex flex-col overflow-hidden" style={{ height: 'calc(100vh - 18rem)' }}>
 
-      {/* Context label strip — always visible */}
-      {contextCount > 0 && (
-        <div className="shrink-0 px-4 py-1.5 text-xs text-zinc-600 text-center" style={{ borderBottom: '1px solid #1a2d3d' }}>
-          {contextCount} relevant sends loaded · all issuers
-        </div>
-      )}
+        {/* Context label strip — always visible */}
+        {contextCount > 0 && (
+          <div className="shrink-0 px-4 py-1.5 text-micro text-text-tertiary text-center border-b border-border">
+            {contextCount} relevant sends loaded · all issuers
+          </div>
+        )}
 
-      {/* Messages scroll area */}
-      <div className="flex-1 overflow-y-auto px-6 py-6 space-y-4">
+        {/* Messages scroll area */}
+        <div className="flex-1 overflow-y-auto px-6 py-6 space-y-4">
 
-        {/* Empty state */}
-        {isEmpty && (
-          <div className="flex flex-col items-center text-center gap-5 pt-8 pb-2">
-            <div className="flex flex-col items-center">
-              <div className="mb-4">
-                <DISEnvelopeAvatar size="xl" />
+          {/* Empty state */}
+          {isEmpty && (
+            <div className="flex flex-col items-center text-center gap-5 pt-8 pb-2">
+              <div className="flex flex-col items-center">
+                <div className="mb-4">
+                  <DISEnvelopeAvatar size="xl" />
+                </div>
+                <p className="text-text font-semibold text-body">Ad Network Planner</p>
+                <p className="text-text-secondary text-body mt-1.5">Ask about publishers, angles, and campaign planning</p>
               </div>
-              <p className="text-white font-semibold text-base">Ad Network Planner</p>
-              <p className="text-zinc-500 text-sm mt-1.5">Ask about publishers, angles, and campaign planning</p>
+              <div className="flex flex-wrap gap-2 justify-center max-w-lg">
+                {PLANNER_STARTERS.map(p => (
+                  <button
+                    key={p}
+                    onClick={() => sendMessage(p)}
+                    disabled={streaming}
+                    className="text-micro border border-border bg-surface-raised hover:bg-border text-text-secondary hover:text-text px-3 py-1.5 rounded-full transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    {p}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="flex flex-wrap gap-2 justify-center max-w-lg">
-              {PLANNER_STARTERS.map(p => (
+          )}
+
+          {/* Messages */}
+          {messages.map((msg, i) => {
+            if (streaming && i === messages.length - 1 && msg.role === 'assistant' && msg.content === '') {
+              return <DISTypingIndicator key={i} />;
+            }
+            return (
+              <DISMessageBubble
+                key={i}
+                message={msg}
+                streaming={streaming && i === messages.length - 1 && msg.role === 'assistant'}
+              />
+            );
+          })}
+
+          {error && (
+            <div className="rounded-[var(--radius)] px-4 py-3 text-body text-negative bg-negative/10 border border-negative/30">
+              {error}
+            </div>
+          )}
+
+          {/* Follow-up chips */}
+          {!streaming && followUpsLoading && (
+            <div className="flex flex-wrap gap-2 pt-1">
+              {[160, 200, 175].map((w, i) => (
+                <div key={i} className="h-11 rounded-[var(--radius-sm)] bg-surface-raised border-l-4 border-accent/30 animate-pulse" style={{ width: `${w}px` }} />
+              ))}
+            </div>
+          )}
+          {!streaming && !followUpsLoading && followUps.length > 0 && (
+            <div className="flex flex-wrap gap-2 pt-1">
+              {followUps.map((q, i) => (
                 <button
-                  key={p}
-                  onClick={() => sendMessage(p)}
-                  disabled={streaming}
-                  className="text-xs border text-zinc-300 px-3 py-1.5 rounded-full transition-colors hover:text-white"
-                  style={{ backgroundColor: '#1a2d3d', borderColor: '#2d4a63' }}
-                  onMouseEnter={e => { (e.currentTarget as HTMLElement).style.backgroundColor = '#223d54'; }}
-                  onMouseLeave={e => { (e.currentTarget as HTMLElement).style.backgroundColor = '#1a2d3d'; }}
+                  key={i}
+                  onClick={() => sendMessage(q)}
+                  className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-[var(--radius-sm)] text-left text-body text-text bg-surface-raised hover:bg-border border-l-4 border-accent transition-colors group/chip"
+                  style={{ minWidth: '160px', maxWidth: '280px' }}
                 >
-                  {p}
+                  <span className="leading-snug">{q}</span>
+                  <span className="text-accent shrink-0 opacity-60 group-hover/chip:opacity-100 transition-opacity">→</span>
                 </button>
               ))}
             </div>
-          </div>
-        )}
-
-        {/* Messages */}
-        {messages.map((msg, i) => {
-          if (streaming && i === messages.length - 1 && msg.role === 'assistant' && msg.content === '') {
-            return <DISTypingIndicator key={i} />;
-          }
-          return (
-            <DISMessageBubble
-              key={i}
-              message={msg}
-              streaming={streaming && i === messages.length - 1 && msg.role === 'assistant'}
-            />
-          );
-        })}
-
-        {error && (
-          <div className="rounded-xl px-4 py-3 text-red-300 text-sm" style={{ backgroundColor: '#2d0a0a', border: '1px solid rgba(220,38,38,0.4)' }}>
-            {error}
-          </div>
-        )}
-
-        {/* Follow-up chips */}
-        {!streaming && followUpsLoading && (
-          <div className="flex flex-wrap gap-2 pt-1">
-            {[160, 200, 175].map((w, i) => (
-              <div key={i} className="h-11 rounded-lg animate-pulse" style={{ width: `${w}px`, backgroundColor: '#1a2d3d', borderLeft: '4px solid rgba(0,180,216,0.3)' }} />
-            ))}
-          </div>
-        )}
-        {!streaming && !followUpsLoading && followUps.length > 0 && (
-          <div className="flex flex-wrap gap-2 pt-1">
-            {followUps.map((q, i) => (
-              <button
-                key={i}
-                onClick={() => sendMessage(q)}
-                className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-lg text-left text-sm text-white transition-all group/chip"
-                style={{ backgroundColor: '#1a2d3d', borderLeft: '4px solid #00B4D8', minWidth: '160px', maxWidth: '280px' }}
-                onMouseEnter={e => { (e.currentTarget as HTMLElement).style.backgroundColor = '#223d54'; (e.currentTarget as HTMLElement).style.boxShadow = '0 0 0 1px rgba(0,180,216,0.3)'; }}
-                onMouseLeave={e => { (e.currentTarget as HTMLElement).style.backgroundColor = '#1a2d3d'; (e.currentTarget as HTMLElement).style.boxShadow = 'none'; }}
-              >
-                <span className="leading-snug">{q}</span>
-                <span className="text-cyan-400 shrink-0 opacity-60 group-hover/chip:opacity-100 transition-opacity">→</span>
-              </button>
-            ))}
-          </div>
-        )}
-
-        <div ref={bottomRef} />
-      </div>
-
-      {/* Input bar */}
-      <div className="shrink-0 px-4 py-3" style={{ borderTop: '1px solid #1a2d3d' }}>
-        <div className="flex gap-2 items-end">
-          <textarea
-            ref={inputRef}
-            value={input}
-            onChange={e => setInput(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(input); } }}
-            placeholder="Ask about publishers, angles, or campaign planning… (Enter to send)"
-            disabled={streaming}
-            rows={1}
-            className="flex-1 border rounded-xl px-3 py-2.5 text-white text-sm placeholder-zinc-500 focus:outline-none focus:ring-1 focus:ring-cyan-500 focus:border-cyan-500 resize-none disabled:opacity-50 disabled:cursor-not-allowed"
-            style={{ backgroundColor: '#1a2d3d', borderColor: '#2d4a63', maxHeight: '120px', overflowY: 'auto' }}
-            onInput={e => { const t = e.currentTarget; t.style.height = 'auto'; t.style.height = `${Math.min(t.scrollHeight, 120)}px`; }}
-          />
-          {messages.length > 0 && !streaming && (
-            <button
-              onClick={() => { abortRef.current?.abort(); followUpAbortRef.current?.abort(); setMessages([]); setError(''); setFollowUps([]); setFollowUpsLoading(false); }}
-              className="w-9 h-9 rounded-xl flex items-center justify-center transition-colors text-zinc-500 hover:text-red-400"
-              style={{ backgroundColor: '#1a2d3d', border: '1px solid #2d4a63' }}
-              title="Clear conversation"
-            >
-              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-              </svg>
-            </button>
           )}
-          {streaming ? (
-            <button
-              onClick={() => abortRef.current?.abort()}
-              className="shrink-0 w-9 h-9 bg-red-700 hover:bg-red-600 rounded-xl flex items-center justify-center transition-colors"
-              title="Stop"
-            >
-              <svg className="w-3.5 h-3.5 text-white" fill="currentColor" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1" /></svg>
-            </button>
-          ) : (
-            <button
-              onClick={() => sendMessage(input)}
-              disabled={!input.trim()}
-              className="shrink-0 w-9 h-9 rounded-xl flex items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-              style={{ backgroundColor: input.trim() ? '#0284c7' : '#1a2d3d' }}
-              onMouseEnter={e => { if (input.trim()) (e.currentTarget as HTMLElement).style.backgroundColor = '#0369a1'; }}
-              onMouseLeave={e => { if (input.trim()) (e.currentTarget as HTMLElement).style.backgroundColor = '#0284c7'; }}
-              title="Send"
-            >
-              <svg className="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
-              </svg>
-            </button>
-          )}
+
+          <div ref={bottomRef} />
         </div>
-      </div>
+
+        {/* Input bar */}
+        <div className="shrink-0 px-4 py-3 border-t border-border">
+          <div className="flex gap-2 items-end">
+            <textarea
+              ref={inputRef}
+              value={input}
+              onChange={e => setInput(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(input); } }}
+              placeholder="Ask about publishers, angles, or campaign planning… (Enter to send)"
+              disabled={streaming}
+              rows={1}
+              className="flex-1 bg-surface-raised border border-border rounded-[var(--radius)] px-3 py-2.5 text-text text-body placeholder-text-tertiary focus:outline-none focus:border-accent resize-none disabled:opacity-50 disabled:cursor-not-allowed"
+              style={{ maxHeight: '120px', overflowY: 'auto' }}
+              onInput={e => { const t = e.currentTarget; t.style.height = 'auto'; t.style.height = `${Math.min(t.scrollHeight, 120)}px`; }}
+            />
+            {messages.length > 0 && !streaming && (
+              <button
+                onClick={() => { abortRef.current?.abort(); followUpAbortRef.current?.abort(); setMessages([]); setError(''); setFollowUps([]); setFollowUpsLoading(false); }}
+                className="w-9 h-9 rounded-[var(--radius)] flex items-center justify-center transition-colors bg-surface-raised border border-border text-text-tertiary hover:text-negative"
+                title="Clear conversation"
+              >
+                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                </svg>
+              </button>
+            )}
+            {streaming ? (
+              <button
+                onClick={() => abortRef.current?.abort()}
+                className="shrink-0 w-9 h-9 bg-negative hover:opacity-90 rounded-[var(--radius)] flex items-center justify-center transition-opacity"
+                title="Stop"
+              >
+                <svg className="w-3.5 h-3.5 text-white" fill="currentColor" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1" /></svg>
+              </button>
+            ) : (
+              <button
+                onClick={() => sendMessage(input)}
+                disabled={!input.trim()}
+                className={`shrink-0 w-9 h-9 rounded-[var(--radius)] flex items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${input.trim() ? 'bg-accent hover:bg-accent-hover' : 'bg-surface-raised'}`}
+                title="Send"
+              >
+                <svg className="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
+                </svg>
+              </button>
+            )}
+          </div>
+        </div>
+      </Card>
     </div>
   );
 }

@@ -313,7 +313,17 @@ export default function Home() {
   // flip to mismatch on. Deferring ad-network/placement-performance to the mount effect below
   // (which calls setDisView after hydration) turns it into a genuine post-mount state
   // transition instead of a hydration diff, which DOES correctly re-render.
-  const [disView, setDisView] = useState<PubHubView>(() => { if (typeof window === 'undefined') return 'library'; const t = new URLSearchParams(window.location.search).get('tab'); if (t === 'dis') return 'matchmaker'; if (t === 'content-repo') return 'content-repo'; if (t === 'dis-agents') return 'agents'; return 'library'; });
+  // Always 'library' on the very first render (both server and client) — every non-'library'
+  // tab value here is a boolean flip against the server's default for the nav button's own
+  // `disView === tab.id` active-class check (see the DIS_TABS nav render below), and React's
+  // hydration reconciler does not patch that class of attribute-only mismatch (same "won't be
+  // patched up" issue as the ad-network wrapper div bug — see the pendingIssuerParamRef comment
+  // above). Resolving any tab value here synchronously left the nav bar stuck highlighting
+  // "Newsletter Library" while the correct view rendered underneath it, confirmed live for a
+  // `?tab=dis-agents` deep link. The mount effect below already handles every tab value as a
+  // genuine post-mount state transition, which does correctly re-render — so it's the only
+  // place this needs to be resolved now.
+  const [disView, setDisView] = useState<PubHubView>('library');
   // DISTab's own `view` prop only knows about its 4 internal sub-tabs, not 'ad-network'
   // (that one renders as DISTab's sibling, not inside it — see the two CSS-hidden blocks
   // below). DISTab stays mounted even while Placement Performance is active, so it still

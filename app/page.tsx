@@ -315,6 +315,7 @@ export default function Home() {
     : disView === 'ad-network' ? 'placement-performance'
     : disView === 'library' ? 'newsletter'
     : disView === 'content-repo' ? 'content-repo'
+    : disView === 'matchmaker' ? 'dis'
     : null;
   return (
     <UrlStateProvider activeScope={activeScope}>
@@ -475,10 +476,11 @@ function HomeInner({ navMode, setNavMode, disView, setDisView }: HomeInnerProps)
   const [initialDeepParams] = useState<Record<string, string>>(() => {
     if (typeof window === 'undefined') return {};
     const p = new URLSearchParams(window.location.search);
-    // publisher/issuer/sort/nl_lens and cr_publisher/cr_placement/cr_issuer/cr_sort retired
-    // from here — Newsletter Library and Content Repository now own those via the shared
-    // UrlState layer (lib/urlState.ts), same as Placement Performance's pp_* keys.
-    const deepKeys = ['dis_issuer', 'dis_publisher', 'dis_stage', 'channel_type', 'channel_status', 'channel'];
+    // publisher/issuer/sort/nl_lens, cr_publisher/cr_placement/cr_issuer/cr_sort, and
+    // dis_issuer/dis_publisher/dis_stage retired from here — Newsletter Library, Content
+    // Repository, and Matchmaker now own those via the shared UrlState layer
+    // (lib/urlState.ts), same as Placement Performance's pp_* keys.
+    const deepKeys = ['channel_type', 'channel_status', 'channel'];
     const deep: Record<string, string> = {};
     for (const k of deepKeys) { const v = p.get(k); if (v) deep[k] = v; }
     deepParamsRef.current = deep;
@@ -544,11 +546,10 @@ function HomeInner({ navMode, setNavMode, disView, setDisView }: HomeInnerProps)
     // Deep param keys that belong to each view (only include relevant ones). Keyed by the
     // canonical URL `tab` value (matching what `viewKey` is actually set to below), NOT the
     // internal PubHubView name. Newsletter Library ('newsletter'), Placement Performance
-    // ('placement-performance'), and Content Repository ('content-repo') no longer have
-    // entries here at all — all three now own their own params exclusively via the shared
-    // UrlState layer (lib/urlState.ts).
+    // ('placement-performance'), Content Repository ('content-repo'), and Matchmaker ('dis')
+    // no longer have entries here at all — all four now own their own params exclusively via
+    // the shared UrlState layer (lib/urlState.ts). Only Pacing remains on this mechanism.
     const VIEW_DEEP: Record<string, string[]> = {
-      dis:    ['dis_issuer', 'dis_publisher', 'dis_stage'],
       pacing: ['channel_type', 'channel_status', 'channel'],
     };
 
@@ -866,8 +867,6 @@ function HomeInner({ navMode, setNavMode, disView, setDisView }: HomeInnerProps)
               initialPublisher={disInitialPublisher}
               onInitialPublisherConsumed={() => setDisInitialPublisher(null)}
               libraryResetKey={disLibraryResetKey}
-              onDeepStateChange={onDeepStateChange}
-              initialDeepParams={initialDeepParams}
             />
           </div>
         )}

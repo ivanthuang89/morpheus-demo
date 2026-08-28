@@ -37,7 +37,6 @@ function urlToStage(url: string): CampaignStage {
   const map: Record<string, CampaignStage> = { evergreen: 'Evergreen', key_period: 'Key Period', closing: 'Closing' };
   return map[url] ?? 'Evergreen';
 }
-type DeepStateCallback = (params: Record<string, string | null>) => void;
 
 interface IssuerMatchResult {
   publisher: string;
@@ -4271,7 +4270,25 @@ function MatchmakerView({
   onPublisherChange?: (pub: string) => void;
   initialDisPublisher?: string;
 }) {
-  const [mode, setMode] = useState<'issuer' | 'publisher'>(initialState ? 'issuer' : 'issuer');
+  // Was `useState(initialState ? 'issuer' : 'issuer')` — both ternary branches were the same
+  // value, a dead condition that always evaluated to 'issuer' regardless of props. That meant
+  // a ?dis_publisher= deep link (meant to land on Fill a Placement) silently stayed on Plan a
+  // Campaign — the value round-tripped and pre-filled correctly once you manually switched
+  // modes, but the mode itself never followed. Restored via dis_mode below now that URL state
+  // owns it directly; the plain default here only matters pre-restore.
+  const [mode, setMode] = useState<'issuer' | 'publisher'>('issuer');
+  const { initialValue: disModeInitial, setValue: setDisModeParam } = useDeepLink('dis_mode', raw => {
+    if (raw === 'issuer' || raw === 'publisher') setMode(raw);
+  });
+  // No explicit dis_mode — infer it from which selection is actually present, so an old-style
+  // ?dis_publisher= link (pre-dating dis_mode) still lands on Fill a Placement instead of
+  // silently staying on Plan a Campaign, the exact bug being fixed here.
+  useEffect(() => {
+    if (!disModeInitial && initialDisPublisher) setMode('publisher');
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    setDisModeParam(mode !== 'issuer' ? mode : null);
+  }, [mode]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="space-y-4">
       <PageHeader title="Dynamic Inventory System" subtitle="Match issuers to publishers, or publishers to issuers, using historical send performance" />
@@ -4342,15 +4359,12 @@ function MatchmakerView({
 
 export default function DISTab({
   view, onViewChange, initialPublisher, onInitialPublisherConsumed, libraryResetKey,
-  onDeepStateChange, initialDeepParams,
 }: {
   view: DISView;
   onViewChange: (v: DISView) => void;
   initialPublisher?: string | null;
   onInitialPublisherConsumed?: () => void;
   libraryResetKey?: number;
-  onDeepStateChange?: DeepStateCallback;
-  initialDeepParams?: Record<string, string>;
 }) {
   const [data, setData] = useState<{ rows: DisRow[]; publishers: string[]; clients: string[] } | null>(null);
   const [ageMatchData, setAgeMatchData] = useState<AgeMatchData | null>(null);
@@ -4394,14 +4408,16 @@ export default function DISTab({
     setPublisherSearch('');
   }, [libraryResetKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ── Restore deep state from URL on mount (Matchmaker — dis_issuer/dis_stage) ────────────────
-  // Library's own params (publisher/issuer/sort/nl_lens/date/start/end) moved OFF this old
-  // mechanism entirely — see the nl_* useDeepLink block below, via the shared UrlState layer
-  // (lib/urlState.ts). Matchmaker isn't converted yet, so it stays here untouched.
+  // ── Matchmaker (dis_*) URL deep-linking, via the shared UrlState layer ──────────────────────
+  // dis_issuer/dis_stage restore together (a stage without an issuer means nothing), so this
+  // reads both raw initialValues directly rather than two independent one-shot onRestore
+  // callbacks — applying either alone would build a half-formed SavedIssuerState.
+  const { initialValue: disIssuerInitial, setValue: setDisIssuerParam } = useDeepLink('dis_issuer', () => {});
+  const { initialValue: disStageInitial, setValue: setDisStageParam } = useDeepLink('dis_stage', () => {});
+  const { initialValue: disPublisherInitial, setValue: setDisPublisherParam } = useDeepLink('dis_publisher', () => {});
   useEffect(() => {
-    if (!initialDeepParams || Object.keys(initialDeepParams).length === 0) return;
-    if (initialDeepParams.dis_issuer) {
-      setSavedIssuerState({ issuerName: initialDeepParams.dis_issuer, campaignStage: urlToStage(initialDeepParams.dis_stage ?? ''), results: [] });
+    if (disIssuerInitial) {
+      setSavedIssuerState({ issuerName: disIssuerInitial, campaignStage: urlToStage(disStageInitial ?? ''), results: [] });
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -4690,9 +4706,9 @@ export default function DISTab({
           onViewPublisher={handleViewPublisher}
           initialState={savedIssuerState ?? undefined}
           ageMatchData={ageMatchData}
-          onIssuerStateChange={(issuerName, stage) => onDeepStateChange?.({ dis_issuer: issuerName || null, dis_stage: issuerName ? stageToUrl(stage) : null })}
-          onPublisherChange={(pub) => onDeepStateChange?.({ dis_publisher: pub || null })}
-          initialDisPublisher={initialDeepParams?.dis_publisher}
+          onIssuerStateChange={(issuerName, stage) => { setDisIssuerParam(issuerName || null); setDisStageParam(issuerName ? stageToUrl(stage) : null); }}
+          onPublisherChange={(pub) => setDisPublisherParam(pub || null)}
+          initialDisPublisher={disPublisherInitial}
         />
       </div>
 
@@ -4709,7 +4725,7 @@ export default function DISTab({
         <AgentsChatView
           rows={data?.rows ?? []}
           externalQuery={agentPrefill}
-          issuerName={selectedClient || savedIssuerState?.issuerName || initialDeepParams?.dis_issuer || undefined}
+          issuerName={selectedClient || savedIssuerState?.issuerName || disIssuerInitial || undefined}
         />
       </div>
 

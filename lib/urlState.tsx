@@ -70,6 +70,19 @@ export const URL_PARAM_SCHEMA: UrlParamDef[] = [
   { key: 'cr_start', scope: 'content-repo' },
   { key: 'cr_end', scope: 'content-repo' },
   { key: 'cr_search', scope: 'content-repo' },
+
+  // Matchmaker — scope 'dis' matches the canonical `tab` value (disTabMap's matchmaker ->
+  // 'dis'). dis_mode is a first-class param: 'issuer' (Plan a Campaign) or 'publisher' (Fill a
+  // Placement) — which mode is active decides which of dis_issuer/dis_stage vs dis_publisher
+  // means anything. dis_issuer/dis_stage/dis_publisher were already live on the old
+  // deepKeys/VIEW_DEEP mechanism under these exact names — no rename, so no legacyKeys needed.
+  // dis_mode itself is new: the mode toggle had no URL representation before (its own local
+  // state default was actually a dead ternary that always evaluated to 'issuer' regardless of
+  // props — see DISTab.tsx).
+  { key: 'dis_mode', scope: 'dis' },
+  { key: 'dis_issuer', scope: 'dis' },
+  { key: 'dis_stage', scope: 'dis' },
+  { key: 'dis_publisher', scope: 'dis' },
 ];
 
 function parseInitialParams(): Record<string, string> {

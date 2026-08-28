@@ -311,7 +311,10 @@ interface HomeInnerProps {
 export default function Home() {
   const [navMode, setNavMode] = useState<NavMode>('dis');
   const [disView, setDisView] = useState<PubHubView>('library');
-  const activeScope = navMode === 'dis' && disView === 'ad-network' ? 'placement-performance' : null;
+  const activeScope = navMode !== 'dis' ? null
+    : disView === 'ad-network' ? 'placement-performance'
+    : disView === 'library' ? 'newsletter'
+    : null;
   return (
     <UrlStateProvider activeScope={activeScope}>
       <HomeInner navMode={navMode} setNavMode={setNavMode} disView={disView} setDisView={setDisView} />
@@ -471,7 +474,9 @@ function HomeInner({ navMode, setNavMode, disView, setDisView }: HomeInnerProps)
   const [initialDeepParams] = useState<Record<string, string>>(() => {
     if (typeof window === 'undefined') return {};
     const p = new URLSearchParams(window.location.search);
-    const deepKeys = ['publisher', 'issuer', 'sort', 'nl_lens', 'dis_issuer', 'dis_publisher', 'dis_stage', 'channel_type', 'channel_status', 'channel', 'cr_publisher', 'cr_placement', 'cr_issuer', 'cr_sort'];
+    // publisher/issuer/sort/nl_lens retired from here — Newsletter Library now owns those via
+    // the shared UrlState layer (lib/urlState.ts), same as Placement Performance's pp_* keys.
+    const deepKeys = ['dis_issuer', 'dis_publisher', 'dis_stage', 'channel_type', 'channel_status', 'channel', 'cr_publisher', 'cr_placement', 'cr_issuer', 'cr_sort'];
     const deep: Record<string, string> = {};
     for (const k of deepKeys) { const v = p.get(k); if (v) deep[k] = v; }
     deepParamsRef.current = deep;
@@ -536,14 +541,10 @@ function HomeInner({ navMode, setNavMode, disView, setDisView }: HomeInnerProps)
 
     // Deep param keys that belong to each view (only include relevant ones). Keyed by the
     // canonical URL `tab` value (matching what `viewKey` is actually set to below), NOT the
-    // internal PubHubView name — 'library' resolves to the URL value 'newsletter' via
-    // disTabMap, so a 'library' key here silently never matched and no Newsletter Library
-    // deep param (publisher/issuer/sort/nl_lens) ever made it into the URL on write. The
-    // other views' internal names happen to equal their own URL values, which is why only
-    // this one silently broke. Placement Performance's own params (pp_*) no longer live here
-    // at all — see lib/urlState.ts — 'placement-performance' deliberately has no entry below.
+    // internal PubHubView name. Newsletter Library ('newsletter') and Placement Performance
+    // ('placement-performance') no longer have entries here at all — both now own their own
+    // params exclusively via the shared UrlState layer (lib/urlState.ts).
     const VIEW_DEEP: Record<string, string[]> = {
-      newsletter:    ['publisher', 'issuer', 'sort', 'nl_lens'],
       dis:           ['dis_issuer', 'dis_publisher', 'dis_stage'],
       'content-repo': ['cr_publisher', 'cr_placement', 'cr_issuer', 'cr_sort'],
       pacing:        ['channel_type', 'channel_status', 'channel'],

@@ -9,6 +9,7 @@ import {
   roasColor as dsRoasColor,
   type VariantGroupItem, type StatRailStats, type DataTableColumn,
 } from '@/components/ds';
+import { useDeepLink } from '@/lib/urlState';
 import { Line } from 'react-chartjs-2';
 import {
   Chart as ChartJS,
@@ -4364,51 +4365,79 @@ export default function DISTab({
     setPublisherSearch('');
   }, [libraryResetKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ── Restore deep state from URL on mount ──────────────────────────────────
+  // ── Restore deep state from URL on mount (Matchmaker — dis_issuer/dis_stage) ────────────────
+  // Library's own params (publisher/issuer/sort/nl_lens/date/start/end) moved OFF this old
+  // mechanism entirely — see the nl_* useDeepLink block below, via the shared UrlState layer
+  // (lib/urlState.ts). Matchmaker isn't converted yet, so it stays here untouched.
   useEffect(() => {
     if (!initialDeepParams || Object.keys(initialDeepParams).length === 0) return;
-    // Library
-    if (initialDeepParams.publisher) { setPublisherSearch(initialDeepParams.publisher); setSelectedPublisher(initialDeepParams.publisher); }
-    if (initialDeepParams.issuer) setSelectedClient(initialDeepParams.issuer);
-    if (initialDeepParams.nl_lens === 'performance' || initialDeepParams.nl_lens === 'consistency') {
-      setLibraryLens(initialDeepParams.nl_lens);
-    }
-    if (initialDeepParams.sort) {
-      const last_ = initialDeepParams.sort.lastIndexOf('_');
-      if (last_ > 0) {
-        const key = initialDeepParams.sort.slice(0, last_) as SortKey;
-        const dir = initialDeepParams.sort.slice(last_ + 1) as 'asc' | 'desc';
-        if (dir === 'asc' || dir === 'desc') { setSortKey(key); setSortDir(dir); }
-      }
-    }
-    // Date filter — restore preset or custom range
-    if (initialDeepParams.date) {
-      const d = initialDeepParams.date as 'all' | '2024' | '2025' | '2026' | 'custom';
-      setDateFilter(d);
-      if (d === 'custom') {
-        if (initialDeepParams.start) setCustomStart(initialDeepParams.start);
-        if (initialDeepParams.end)   setCustomEnd(initialDeepParams.end);
-      }
-    }
-    // Matchmaker — pre-populate savedIssuerState so IssuerMatchView picks it up
     if (initialDeepParams.dis_issuer) {
       setSavedIssuerState({ issuerName: initialDeepParams.dis_issuer, campaignStage: urlToStage(initialDeepParams.dis_stage ?? ''), results: [] });
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ── Sync library state to URL ─────────────────────────────────────────────
+  // ── Newsletter Library URL deep-linking, via the shared UrlState layer ──────────────────────
+  // nl_lens is a first-class param: nl_sort's column set is interpreted against whichever lens
+  // the URL itself names (nlLensInitial, the raw string) rather than the `libraryLens` React
+  // state — that state hasn't re-rendered yet from nl_lens's OWN restore below when nl_sort's
+  // restore runs, since both are separate mount effects firing within the same initial commit.
+  const { initialValue: nlLensInitial, setValue: setNlLensParam } = useDeepLink('nl_lens', raw => {
+    if (raw === 'performance' || raw === 'consistency') setLibraryLens(raw);
+  });
+  const { setValue: setNlPublisherParam } = useDeepLink('nl_publisher', raw => { setPublisherSearch(raw); setSelectedPublisher(raw); });
+  const { setValue: setNlClientParam } = useDeepLink('nl_client', raw => setSelectedClient(raw));
+  const { setValue: setNlYearParam } = useDeepLink('nl_year', raw => setDateFilter(raw as 'all' | '2024' | '2025' | '2026' | 'custom'));
+  const { setValue: setNlStartParam } = useDeepLink('nl_start', raw => setCustomStart(raw));
+  const { setValue: setNlEndParam } = useDeepLink('nl_end', raw => setCustomEnd(raw));
+  const { setValue: setNlSortParam } = useDeepLink('nl_sort', raw => {
+    const last_ = raw.lastIndexOf('_');
+    if (last_ <= 0) return;
+    const key = raw.slice(0, last_);
+    const dir = raw.slice(last_ + 1);
+    if (dir !== 'asc' && dir !== 'desc') return;
+    if (nlLensInitial === 'consistency') { setConsistencySortKey(key as ConsistencySortKey); setConsistencySortDir(dir); }
+    else { setSortKey(key as SortKey); setSortDir(dir); }
+  });
+  // nl_detail — the drilled-into publisher. `data.publishers` loads async (a fetch, not
+  // available on mount), so this can't validate in a one-shot restore the way the other nl_*
+  // keys do: it reads the raw initialValue directly and a SEPARATE effect (below, keyed on
+  // `data`) applies it once the publisher list actually exists, same race-safe pattern as
+  // pp_issuer's name match against the async accounts list in app/page.tsx. If the name isn't
+  // found once data has loaded, selectedPublisher simply never gets set — falls back to the
+  // list with no error, per spec.
+  const { initialValue: nlDetailInitial, setValue: setNlDetailParam } = useDeepLink('nl_detail', () => {});
+  const nlDetailAppliedRef = useRef(false);
   useEffect(() => {
-    if (!onDeepStateChange) return;
-    onDeepStateChange({
-      publisher: publisherSearch || null,
-      issuer:    selectedClient || null,
-      nl_lens:   libraryLens !== 'performance' ? libraryLens : null,
-      sort:      (sortKey !== 'avgRoas' || sortDir !== 'desc') ? `${sortKey}_${sortDir}` : null,
-      date:      dateFilter !== 'all' ? dateFilter : null,
-      start:     dateFilter === 'custom' && customStart ? customStart : null,
-      end:       dateFilter === 'custom' && customEnd   ? customEnd   : null,
-    });
-  }, [publisherSearch, selectedClient, libraryLens, sortKey, sortDir, dateFilter, customStart, customEnd]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (nlDetailAppliedRef.current || !nlDetailInitial || !data) return;
+    nlDetailAppliedRef.current = true;
+    if (data.publishers.includes(nlDetailInitial)) setSelectedPublisher(nlDetailInitial);
+  }, [data, nlDetailInitial]);
+
+  useEffect(() => {
+    setNlPublisherParam(publisherSearch || null);
+    setNlClientParam(selectedClient || null);
+    setNlLensParam(libraryLens !== 'performance' ? libraryLens : null);
+    setNlYearParam(dateFilter !== 'all' ? dateFilter : null);
+    setNlStartParam(dateFilter === 'custom' && customStart ? customStart : null);
+    setNlEndParam(dateFilter === 'custom' && customEnd ? customEnd : null);
+    if (selectedPublisher) {
+      setNlDetailParam(selectedPublisher);
+    } else if (!nlDetailInitial || nlDetailAppliedRef.current) {
+      // Only clear nl_detail once there's nothing left to restore — either the URL never had
+      // one, or the async restore above already ran (found or not). Otherwise this fires on
+      // mount with selectedPublisher still null (the `data` fetch it depends on hasn't
+      // resolved yet) and would blank a valid ?nl_detail= out of the address bar before the
+      // restore ever gets a chance to apply it — skip so paramsRef's already-seeded initial
+      // value rides through untouched until the restore effect resolves one way or the other.
+      setNlDetailParam(null);
+    }
+    if (libraryLens === 'consistency') {
+      const isDefault = consistencySortKey === 'share200' && consistencySortDir === 'desc';
+      setNlSortParam(isDefault ? null : `${consistencySortKey}_${consistencySortDir}`);
+    } else {
+      setNlSortParam((sortKey !== 'avgRoas' || sortDir !== 'desc') ? `${sortKey}_${sortDir}` : null);
+    }
+  }, [publisherSearch, selectedClient, libraryLens, dateFilter, customStart, customEnd, selectedPublisher, sortKey, sortDir, consistencySortKey, consistencySortDir, nlDetailInitial, data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Fetch data ───────────────────────────────────────────────────────────────
   useEffect(() => {

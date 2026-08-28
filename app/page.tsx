@@ -1,7 +1,7 @@
 'use client';
 
 import { Space_Grotesk } from 'next/font/google';
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 
 const spaceGrotesk = Space_Grotesk({ subsets: ['latin'], weight: '600' });
 import Image from 'next/image';
@@ -303,28 +303,34 @@ interface HomeInnerProps {
   setNavMode: (m: NavMode) => void;
   disView: PubHubView;
   setDisView: (v: PubHubView) => void;
+  activeTab: Tab;
+  setActiveTab: (t: Tab) => void;
 }
 
-// Outer wrapper — owns just enough state (navMode/disView) to compute which URL-state "scope"
-// is active, so it can mount UrlStateProvider as a genuine ancestor of HomeInner (which needs
-// to consume it via useUrlState/useDeepLink). Everything else stays in HomeInner, unchanged.
+// Outer wrapper — owns just enough state (navMode/disView/activeTab) to compute which
+// URL-state "scope" is active, so it can mount UrlStateProvider as a genuine ancestor of
+// HomeInner (which needs to consume it via useUrlState/useDeepLink). Everything else stays in
+// HomeInner, unchanged.
 export default function Home() {
   const [navMode, setNavMode] = useState<NavMode>('dis');
   const [disView, setDisView] = useState<PubHubView>('library');
-  const activeScope = navMode !== 'dis' ? null
-    : disView === 'ad-network' ? 'placement-performance'
-    : disView === 'library' ? 'newsletter'
-    : disView === 'content-repo' ? 'content-repo'
-    : disView === 'matchmaker' ? 'dis'
+  const [activeTab, setActiveTab] = useState<Tab>('overview');
+  const activeScope = navMode === 'dis'
+    ? (disView === 'ad-network' ? 'placement-performance'
+      : disView === 'library' ? 'newsletter'
+      : disView === 'content-repo' ? 'content-repo'
+      : disView === 'matchmaker' ? 'dis'
+      : null)
+    : activeTab === 'pacing' ? 'pacing'
     : null;
   return (
     <UrlStateProvider activeScope={activeScope}>
-      <HomeInner navMode={navMode} setNavMode={setNavMode} disView={disView} setDisView={setDisView} />
+      <HomeInner navMode={navMode} setNavMode={setNavMode} disView={disView} setDisView={setDisView} activeTab={activeTab} setActiveTab={setActiveTab} />
     </UrlStateProvider>
   );
 }
 
-function HomeInner({ navMode, setNavMode, disView, setDisView }: HomeInnerProps) {
+function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setActiveTab }: HomeInnerProps) {
   // 'ad-network'/'placement-performance' is deliberately NOT resolved synchronously here,
   // unlike the other tab values — it's the only PubHubView that flips a boolean used to decide
   // which of two SIBLING divs gets CSS-hidden (see the two `disView === 'ad-network'` checks
@@ -361,7 +367,9 @@ function HomeInner({ navMode, setNavMode, disView, setDisView }: HomeInnerProps)
   if (disView !== 'ad-network') lastDisSubViewRef.current = disView;
   const [disLibraryResetKey, setDisLibraryResetKey] = useState(0);
   const [disInitialPublisher, setDisInitialPublisher] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<Tab>('overview');
+  // activeTab/setActiveTab are now owned by the outer Home wrapper and passed down as props
+  // (see HomeInnerProps above) — UrlStateProvider needs navMode/disView/activeTab to compute
+  // activeScope, so it has to sit between Home and HomeInner as a genuine ancestor.
   const [pacingSubView, setPacingSubView] = useState<PacingSubView>('cross-channel');
   const [appData, setAppData] = useState<AppData>({ current: [] });
   const [thresholds, setThresholds] = useState<ThresholdSettings>(DEFAULT_THRESHOLDS);
@@ -463,37 +471,6 @@ function HomeInner({ navMode, setNavMode, disView, setDisView }: HomeInnerProps)
   // ── Shareable URL state ────────────────────────────────────────────────────
   const [urlInitialized, setUrlInitialized] = useState(false);
 
-  // Deep filter params (managed by child components via onDeepStateChange). Resolved via a
-  // lazy useState initializer — NOT an effect — because child tabs (DISTab etc.) read this
-  // prop inside their OWN mount effect, which only ever runs once. An effect-populated version
-  // here updates on a SECOND commit, one tick after every child's once-only mount effect
-  // already ran against the {} default and found nothing — verified live: ?sort=... deep
-  // links silently never restored. Safe to resolve synchronously here unlike disView/tab
-  // above: nothing during RENDER reads this to decide a className, so there's no server/
-  // client hydration-mismatch risk — it's consumed exclusively inside downstream mount effects.
-  const deepParamsRef = useRef<Record<string, string>>({});
-  const [urlSyncTick, setUrlSyncTick] = useState(0);
-  const [initialDeepParams] = useState<Record<string, string>>(() => {
-    if (typeof window === 'undefined') return {};
-    const p = new URLSearchParams(window.location.search);
-    // publisher/issuer/sort/nl_lens, cr_publisher/cr_placement/cr_issuer/cr_sort, and
-    // dis_issuer/dis_publisher/dis_stage retired from here — Newsletter Library, Content
-    // Repository, and Matchmaker now own those via the shared UrlState layer
-    // (lib/urlState.ts), same as Placement Performance's pp_* keys.
-    const deepKeys = ['channel_type', 'channel_status', 'channel'];
-    const deep: Record<string, string> = {};
-    for (const k of deepKeys) { const v = p.get(k); if (v) deep[k] = v; }
-    deepParamsRef.current = deep;
-    return deep;
-  });
-  const onDeepStateChange = useCallback((params: Record<string, string | null>) => {
-    for (const [k, v] of Object.entries(params)) {
-      if (!v) delete deepParamsRef.current[k];
-      else deepParamsRef.current[k] = v;
-    }
-    setUrlSyncTick(t => t + 1);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
   // Initialize state from URL on mount (client-only)
   useEffect(() => {
     const p = new URLSearchParams(window.location.search);
@@ -539,42 +516,31 @@ function HomeInner({ navMode, setNavMode, disView, setDisView }: HomeInnerProps)
     setUrlInitialized(true);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Sync URL whenever relevant state changes (after init)
+  // Sync URL whenever relevant state changes (after init). Only owns tab/account/range/
+  // start/end now — every tab's own deep filter params (pp_*/nl_*/cr_*/dis_*/pc_*) write
+  // independently via the shared UrlStateProvider layer (lib/urlState.ts); this mechanism
+  // used to also own a per-view VIEW_DEEP allowlist for that, but all five tabs have migrated
+  // off it, so that whole side of it is retired.
   useEffect(() => {
     if (!urlInitialized) return;
 
-    // Deep param keys that belong to each view (only include relevant ones). Keyed by the
-    // canonical URL `tab` value (matching what `viewKey` is actually set to below), NOT the
-    // internal PubHubView name. Newsletter Library ('newsletter'), Placement Performance
-    // ('placement-performance'), Content Repository ('content-repo'), and Matchmaker ('dis')
-    // no longer have entries here at all — all four now own their own params exclusively via
-    // the shared UrlState layer (lib/urlState.ts). Only Pacing remains on this mechanism.
-    const VIEW_DEEP: Record<string, string[]> = {
-      pacing: ['channel_type', 'channel_status', 'channel'],
-    };
-
     // Start from the CURRENT address bar and clear only the keys this mechanism itself owns —
-    // never rebuild from an empty URLSearchParams. Placement Performance's pp_* params now
-    // write independently via the UrlStateProvider layer; rebuilding from scratch here would
-    // wipe them out on every unrelated change this effect reacts to (e.g. switching the date
-    // range, which Placement Performance's own control also drives).
+    // never rebuild from an empty URLSearchParams. Every UrlStateProvider-owned param writes
+    // independently; rebuilding from scratch here would wipe those out on every unrelated
+    // change this effect reacts to (e.g. switching the date range, which Placement
+    // Performance's own control also drives).
     const params = new URLSearchParams(window.location.search);
-    const ownedKeys = ['tab', 'account', 'range', 'start', 'end', ...Object.values(VIEW_DEEP).flat()];
-    for (const k of ownedKeys) params.delete(k);
-
-    let viewKey = '';
+    for (const k of ['tab', 'account', 'range', 'start', 'end']) params.delete(k);
 
     if (navMode === 'dis') {
       // 'placement-performance' is the canonical URL value written from here on; 'ad-network'
       // is still accepted on READ (both mount-time resolvers above) so existing shared links
       // and Slack digest URLs keep working.
       const disTabMap: Record<PubHubView, string> = { library: 'newsletter', matchmaker: 'dis', 'content-repo': 'content-repo', agents: 'dis-agents', 'ad-network': 'placement-performance' };
-      viewKey = disTabMap[disView];
-      params.set('tab', viewKey);
+      params.set('tab', disTabMap[disView]);
     } else if (activeTab !== 'overview') {
       const tabUrlMap: Record<Tab, string> = { overview: 'overview', pacing: 'pacing', ivanbot: 'agents' };
-      viewKey = tabUrlMap[activeTab];
-      params.set('tab', viewKey);
+      params.set('tab', tabUrlMap[activeTab]);
       const portalId = AD_ACCOUNTS.find(a => a.id === selectedAccountId)?.portalId;
       params.set('account', portalId ?? selectedAccountId);
       if (dateRange === 'custom' && customStart && customEnd) {
@@ -583,11 +549,6 @@ function HomeInner({ navMode, setNavMode, disView, setDisView }: HomeInnerProps)
       } else if (dateRange !== 'custom') {
         params.set('range', dateRange);
       }
-    }
-
-    // Append relevant deep filter params for the active view
-    for (const k of VIEW_DEEP[viewKey] ?? []) {
-      if (deepParamsRef.current[k]) params.set(k, deepParamsRef.current[k]);
     }
 
     const query = params.toString();
@@ -599,7 +560,7 @@ function HomeInner({ navMode, setNavMode, disView, setDisView }: HomeInnerProps)
     // without updating the URL, which resets state to URL-derived defaults and bounces the
     // user back to Newsletter Library. The History API write is a pure URL update.
     window.history.replaceState(null, '', newPath);
-  }, [urlInitialized, navMode, activeTab, disView, selectedAccountId, dateRange, customStart, customEnd, urlSyncTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [urlInitialized, navMode, activeTab, disView, selectedAccountId, dateRange, customStart, customEnd]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Placement Performance's own date range, via the shared UrlState layer ─────────────────
   // dateRange/customStart/customEnd are the SAME global state Pacing/Overview use — Placement
@@ -1034,8 +995,6 @@ function HomeInner({ navMode, setNavMode, disView, setDisView }: HomeInnerProps)
                 accountId={selectedAccountId}
                 accountName={appData.accountName ?? AD_ACCOUNTS.find(a => a.id === selectedAccountId)?.name ?? ''}
                 onNavigateToPartnerships={() => { setNavMode('dis'); setDisView('ad-network'); }}
-                onDeepStateChange={onDeepStateChange}
-                initialDeepParams={initialDeepParams}
               />
             )}
             {pacingSubView === 'meta-ads-tracker' && (

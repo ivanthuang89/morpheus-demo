@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useDeepLink } from '@/lib/urlState';
 import { SheetRow } from '@/lib/sheets';
 import { Line } from 'react-chartjs-2';
 import {
@@ -26,8 +27,6 @@ interface PacingTabProps {
   accountName?: string;
   onNavigateToPartnerships?: () => void;
   onNavigateToOverview?: () => void;
-  onDeepStateChange?: (params: Record<string, string | null>) => void;
-  initialDeepParams?: Record<string, string>;
 }
 
 
@@ -768,7 +767,7 @@ function ChannelSubPage({ channel, daily, dateRange, customStart, customEnd, ran
   );
 }
 
-export default function PacingTab({ dateRange = 'last_30d', customStart = '', customEnd = '', accountId = '', accountName = '', onNavigateToPartnerships, onNavigateToOverview, onDeepStateChange, initialDeepParams }: PacingTabProps) {
+export default function PacingTab({ dateRange = 'last_30d', customStart = '', customEnd = '', accountId = '', accountName = '', onNavigateToPartnerships, onNavigateToOverview }: PacingTabProps) {
   const [data, setData] = useState<PacingData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -777,19 +776,27 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
   const [selectedChannel, setSelectedChannel] = useState<ChannelEntry | null>(null);
   const pendingChannelRef = useRef('');
 
+  // ── Pacing URL deep-linking (pc_* params, via the shared UrlState layer) ────────────────────
+  // pc_type/pc_status/pc_channel read raw initialValue directly rather than three independent
+  // one-shot onRestore callbacks — a channel deep link intentionally SKIPS type/status restore
+  // entirely (the linked channel should always be visible regardless of what type/status
+  // filters happened to be in a shared URL), which needs all three values available together
+  // to decide, not applied independently.
+  const { initialValue: pcTypeInitial, setValue: setPcTypeParam } = useDeepLink('pc_type', () => {});
+  const { initialValue: pcStatusInitial, setValue: setPcStatusParam } = useDeepLink('pc_status', () => {});
+  const { initialValue: pcChannelInitial, setValue: setPcChannelParam } = useDeepLink('pc_channel', () => {});
+
   // ── Restore filter state from URL on mount ─────────────────────────────────
   useEffect(() => {
-    if (!initialDeepParams || Object.keys(initialDeepParams).length === 0) return;
-    if (initialDeepParams.channel) {
+    if (pcChannelInitial) {
       // channel deep link: skip type/status restore so the linked channel is always visible
-      pendingChannelRef.current = initialDeepParams.channel;
+      pendingChannelRef.current = pcChannelInitial;
       return;
     }
-    const ct = initialDeepParams.channel_type as TypeFilter;
+    const ct = pcTypeInitial as TypeFilter;
     if (ct && ['paid', 'comms', 'referral', 'organic'].includes(ct)) setTypeFilter(ct);
-    const cs = initialDeepParams.channel_status;
-    if (cs) {
-      const values = cs.split(',')
+    if (pcStatusInitial) {
+      const values = pcStatusInitial.split(',')
         .map((s: string) => s.charAt(0).toUpperCase() + s.slice(1))
         .filter((s: string) => ['Scale', 'Monitor', 'Cut'].includes(s));
       if (values.length > 0) setStatusFilter(values);
@@ -836,17 +843,33 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
     });
   }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ── Sync filter + channel selection changes to URL ─────────────────────────
-  useEffect(() => {
-    onDeepStateChange?.({
-      channel_type:   selectedChannel ? null : (typeFilter || null),
-      channel_status: selectedChannel ? null : (statusFilter.length > 0 ? statusFilter.map(s => s.toLowerCase()).join(',') : null),
-      channel:        selectedChannel?.name ?? null,
-    });
-  }, [typeFilter, statusFilter, selectedChannel]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [chSortCol,       setChSortCol]       = useState<'name' | 'spend' | 'traffic' | 'starts' | 'cpStart' | 'tofu' | 'cpTofu' | 'funded' | 'fundedDollars' | 'cpFunded' | 'roas' | 'pixelFundedDollars' | 'pixelRoas' | 'clickToStart' | 'startToTofu' | 'tofuToFunded' | 'clickToFund' | 'costPerClick' | 'startToFunded'>('roas');
+  const CH_SORT_COLS = ['name', 'spend', 'traffic', 'starts', 'cpStart', 'tofu', 'cpTofu', 'funded', 'fundedDollars', 'cpFunded', 'roas', 'pixelFundedDollars', 'pixelRoas', 'clickToStart', 'startToTofu', 'tofuToFunded', 'clickToFund', 'costPerClick', 'startToFunded'] as const;
+  type ChSortCol = typeof CH_SORT_COLS[number];
+  const [chSortCol,       setChSortCol]       = useState<ChSortCol>('roas');
   const [chSortDir,       setChSortDir]       = useState<SortDir>('desc');
   const [chView,          setChView]          = useState<'performance' | 'funnel'>('performance');
+
+  const { setValue: setPcSortParam } = useDeepLink('pc_sort', raw => {
+    const last_ = raw.lastIndexOf('_');
+    if (last_ <= 0) return;
+    const col = raw.slice(0, last_);
+    const dir = raw.slice(last_ + 1);
+    if ((dir !== 'asc' && dir !== 'desc') || !CH_SORT_COLS.includes(col as ChSortCol)) return;
+    setChSortCol(col as ChSortCol);
+    setChSortDir(dir);
+  });
+  const { setValue: setPcViewParam } = useDeepLink('pc_view', raw => {
+    if (raw === 'performance' || raw === 'funnel') setChView(raw);
+  });
+
+  // ── Sync filter + channel selection + chart sort/view changes to URL ───────
+  useEffect(() => {
+    setPcTypeParam(selectedChannel ? null : (typeFilter || null));
+    setPcStatusParam(selectedChannel ? null : (statusFilter.length > 0 ? statusFilter.map(s => s.toLowerCase()).join(',') : null));
+    setPcChannelParam(selectedChannel?.name ?? null);
+    setPcSortParam((chSortCol !== 'roas' || chSortDir !== 'desc') ? `${chSortCol}_${chSortDir}` : null);
+    setPcViewParam(chView !== 'performance' ? chView : null);
+  }, [typeFilter, statusFilter, selectedChannel, chSortCol, chSortDir, chView]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const cacheKey = accountId ?? '';

@@ -83,6 +83,17 @@ export const URL_PARAM_SCHEMA: UrlParamDef[] = [
   { key: 'dis_issuer', scope: 'dis' },
   { key: 'dis_stage', scope: 'dis' },
   { key: 'dis_publisher', scope: 'dis' },
+
+  // Pacing — scope 'pacing' matches the canonical `tab` value (tabUrlMap's pacing -> 'pacing').
+  // pc_type/pc_status/pc_channel are RENAMED from the old bare channel_type/channel_status/
+  // channel (already live on the old mechanism) — legacyKeys alias those exact names so
+  // existing shared links keep reading correctly. pc_sort/pc_view are new: the chart's own
+  // sort column/direction and performance/funnel toggle had no URL representation before.
+  { key: 'pc_type', scope: 'pacing', legacyKeys: ['channel_type'] },
+  { key: 'pc_status', scope: 'pacing', legacyKeys: ['channel_status'] },
+  { key: 'pc_channel', scope: 'pacing', legacyKeys: ['channel'] },
+  { key: 'pc_sort', scope: 'pacing' },
+  { key: 'pc_view', scope: 'pacing' },
 ];
 
 function parseInitialParams(): Record<string, string> {

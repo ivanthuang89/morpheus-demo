@@ -20,6 +20,7 @@ import PartnershipsTab from '@/components/PartnershipsTab';
 import DISTab, { type DISView } from '@/components/DISTab';
 import OverviewTab from '@/components/OverviewTab';
 import { Button, SearchableSelect } from '@/components/ds';
+import { UrlStateProvider, useDeepLink } from '@/lib/urlState';
 
 type NavMode = 'morpheus' | 'dis';
 type Tab = 'overview' | 'pacing' | 'ivanbot';
@@ -297,8 +298,28 @@ function KeyDateCountdown({ accountId }: { accountId: string }) {
   );
 }
 
+interface HomeInnerProps {
+  navMode: NavMode;
+  setNavMode: (m: NavMode) => void;
+  disView: PubHubView;
+  setDisView: (v: PubHubView) => void;
+}
+
+// Outer wrapper — owns just enough state (navMode/disView) to compute which URL-state "scope"
+// is active, so it can mount UrlStateProvider as a genuine ancestor of HomeInner (which needs
+// to consume it via useUrlState/useDeepLink). Everything else stays in HomeInner, unchanged.
 export default function Home() {
   const [navMode, setNavMode] = useState<NavMode>('dis');
+  const [disView, setDisView] = useState<PubHubView>('library');
+  const activeScope = navMode === 'dis' && disView === 'ad-network' ? 'placement-performance' : null;
+  return (
+    <UrlStateProvider activeScope={activeScope}>
+      <HomeInner navMode={navMode} setNavMode={setNavMode} disView={disView} setDisView={setDisView} />
+    </UrlStateProvider>
+  );
+}
+
+function HomeInner({ navMode, setNavMode, disView, setDisView }: HomeInnerProps) {
   // 'ad-network'/'placement-performance' is deliberately NOT resolved synchronously here,
   // unlike the other tab values — it's the only PubHubView that flips a boolean used to decide
   // which of two SIBLING divs gets CSS-hidden (see the two `disView === 'ad-network'` checks
@@ -317,13 +338,14 @@ export default function Home() {
   // tab value here is a boolean flip against the server's default for the nav button's own
   // `disView === tab.id` active-class check (see the DIS_TABS nav render below), and React's
   // hydration reconciler does not patch that class of attribute-only mismatch (same "won't be
-  // patched up" issue as the ad-network wrapper div bug — see the pendingIssuerParamRef comment
-  // above). Resolving any tab value here synchronously left the nav bar stuck highlighting
+  // patched up" issue as the ad-network wrapper div bug above). Resolving any tab value here
+  // synchronously left the nav bar stuck highlighting
   // "Newsletter Library" while the correct view rendered underneath it, confirmed live for a
   // `?tab=dis-agents` deep link. The mount effect below already handles every tab value as a
   // genuine post-mount state transition, which does correctly re-render — so it's the only
-  // place this needs to be resolved now.
-  const [disView, setDisView] = useState<PubHubView>('library');
+  // place this needs to be resolved now. (disView/setDisView are now owned by the outer Home
+  // wrapper and passed down as props — see HomeInnerProps above — so UrlStateProvider can sit
+  // between them as a genuine ancestor of this component.)
   // DISTab's own `view` prop only knows about its 4 internal sub-tabs, not 'ad-network'
   // (that one renders as DISTab's sibling, not inside it — see the two CSS-hidden blocks
   // below). DISTab stays mounted even while Placement Performance is active, so it still
@@ -366,19 +388,20 @@ export default function Home() {
 
   // ── Publisher Hub Placement Performance issuer selector — local to the hub, no longer
   // inherited from the Portfolio Overview account context. Set once, the first time the tab
-  // is opened, to (in priority order): a URL deep-link (handled separately below, which sets
-  // hubAccountInitialized itself), or the Portfolio Overview selection if the user arrived
-  // with one active. Otherwise stays null deliberately — landing cold shows the "pick an
-  // issuer" empty state rather than auto-loading an account the user has no relation to.
+  // is opened, to (in priority order): a URL deep-link (pp_issuer, via the shared UrlState
+  // layer — aliases the old bare `issuer` param so the live Frontieras closing link keeps
+  // working), or the Portfolio Overview selection if the user arrived with one active.
+  // Otherwise stays null deliberately — landing cold shows the "pick an issuer" empty state
+  // rather than auto-loading an account the user has no relation to.
   const [hubAccountId, setHubAccountId] = useState<string | null>(null);
   const hubAccountInitialized = useRef(false);
-  // ?issuer=<name> deep link — captured synchronously from the URL during the first render
-  // (same SSR-safe pattern as disView's own initializer above), NOT inside a mount effect,
-  // so its value exists before any effect runs and there's no ordering dependency on when
-  // this ref gets populated relative to the matching effect below.
-  const pendingIssuerParamRef = useRef<string | null>(
-    typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('issuer')
-  );
+  // pp_issuer holds an issuer NAME, not an id — resolving it needs the accounts list, which
+  // loads async (starts as the hardcoded AD_ACCOUNTS fallback, replaced shortly after mount by
+  // the real /api/accounts fetch). useDeepLink's own restore effect only ever runs once, which
+  // would miss an issuer that's only present in the dynamic list — so this reads its raw
+  // `initialValue` directly instead of using the one-shot onRestore callback, and the match
+  // effect below retries every time `accounts` changes instead.
+  const { initialValue: pendingIssuerName, setValue: setPpIssuerParam } = useDeepLink('pp_issuer', () => {});
   useEffect(() => {
     if (navMode !== 'dis' || disView !== 'ad-network' || hubAccountInitialized.current) return;
     if (accountContextActive) {
@@ -386,26 +409,27 @@ export default function Home() {
       setHubAccountId(selectedAccountId);
     }
   }, [navMode, disView, accountContextActive, selectedAccountId]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Resolve the ?issuer= deep link against the accounts list — re-runs every time `accounts`
-  // changes, which is exactly the race this guards against: `accounts` starts as the hardcoded
-  // AD_ACCOUNTS fallback and gets replaced by the real /api/accounts fetch shortly after mount.
-  // Matching only once on mount (like the ?account= path below) would miss any issuer that's
-  // only present in the dynamic list. The hubAccountInitialized guard means this always loses
-  // to a match that already happened (e.g. Portfolio Overview carryover), and a non-match here
-  // simply leaves hubAccountId null — the picker renders by default, no extra fallback needed.
+  // Resolve the pp_issuer deep link against the accounts list — re-runs every time `accounts`
+  // changes, which is exactly the race this guards against (see comment above). The
+  // hubAccountInitialized guard means this always loses to a match that already happened (e.g.
+  // Portfolio Overview carryover), and a non-match here simply leaves hubAccountId null — the
+  // picker renders by default, no extra fallback needed.
   useEffect(() => {
     if (disView !== 'ad-network' || hubAccountInitialized.current) return;
-    const pending = pendingIssuerParamRef.current;
-    if (!pending) return;
-    const needle = pending.trim().toLowerCase();
+    if (!pendingIssuerName) return;
+    const needle = pendingIssuerName.trim().toLowerCase();
     const found = accounts.find(a => a.name.trim().toLowerCase() === needle)
-      ?? accounts.find(a => a.id === pending || a.portalId === pending);
+      ?? accounts.find(a => a.id === pendingIssuerName || a.portalId === pendingIssuerName);
     if (found) {
       hubAccountInitialized.current = true;
       setHubAccountId(found.id);
-      pendingIssuerParamRef.current = null;
     }
-  }, [accounts, disView]);
+  }, [accounts, disView, pendingIssuerName]);
+  // Write pp_issuer whenever the selected issuer changes — this is the ONLY place issuer
+  // writes to the URL now; the old mechanism's own write effect no longer touches `issuer`.
+  useEffect(() => {
+    setPpIssuerParam(accounts.find(a => a.id === hubAccountId)?.name ?? null);
+  }, [hubAccountId, accounts]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleAccountChange = (accountId: string) => {
     setSelectedAccountId(accountId);
@@ -476,11 +500,12 @@ export default function Home() {
     else if (tab === 'dis-agents') { setNavMode('dis'); setDisView('agents'); }
     else if (tab === 'ad-network' || tab === 'placement-performance') {
       setNavMode('dis'); setDisView('ad-network');
-      // ?issuer=<name> takes priority when present — resolved by the accounts-list-watching
-      // effect above (pendingIssuerParamRef), since accounts loads async and a name match
-      // can't be trusted against the pre-fetch hardcoded fallback alone. ?account=<id/portalId>
-      // stays supported as the older deep-link convention (same one Pacing/Overview read below).
-      if (!pendingIssuerParamRef.current && account) {
+      // pp_issuer (or its legacy alias ?issuer=<name>) takes priority when present — resolved
+      // by the accounts-list-watching effect above, since accounts loads async and a name
+      // match can't be trusted against the pre-fetch hardcoded fallback alone. ?account=
+      // <id/portalId> stays supported as the older deep-link convention (same one Pacing/
+      // Overview read below).
+      if (!pendingIssuerName && account) {
         const found = AD_ACCOUNTS.find(a => a.portalId === account || a.id === account);
         if (found) { setHubAccountId(found.id); hubAccountInitialized.current = true; }
       }
@@ -508,7 +533,6 @@ export default function Home() {
   // Sync URL whenever relevant state changes (after init)
   useEffect(() => {
     if (!urlInitialized) return;
-    const params = new URLSearchParams();
 
     // Deep param keys that belong to each view (only include relevant ones). Keyed by the
     // canonical URL `tab` value (matching what `viewKey` is actually set to below), NOT the
@@ -516,13 +540,24 @@ export default function Home() {
     // disTabMap, so a 'library' key here silently never matched and no Newsletter Library
     // deep param (publisher/issuer/sort/nl_lens) ever made it into the URL on write. The
     // other views' internal names happen to equal their own URL values, which is why only
-    // this one silently broke.
+    // this one silently broke. Placement Performance's own params (pp_*) no longer live here
+    // at all — see lib/urlState.ts — 'placement-performance' deliberately has no entry below.
     const VIEW_DEEP: Record<string, string[]> = {
       newsletter:    ['publisher', 'issuer', 'sort', 'nl_lens'],
       dis:           ['dis_issuer', 'dis_publisher', 'dis_stage'],
       'content-repo': ['cr_publisher', 'cr_placement', 'cr_issuer', 'cr_sort'],
       pacing:        ['channel_type', 'channel_status', 'channel'],
     };
+
+    // Start from the CURRENT address bar and clear only the keys this mechanism itself owns —
+    // never rebuild from an empty URLSearchParams. Placement Performance's pp_* params now
+    // write independently via the UrlStateProvider layer; rebuilding from scratch here would
+    // wipe them out on every unrelated change this effect reacts to (e.g. switching the date
+    // range, which Placement Performance's own control also drives).
+    const params = new URLSearchParams(window.location.search);
+    const ownedKeys = ['tab', 'account', 'range', 'start', 'end', ...Object.values(VIEW_DEEP).flat()];
+    for (const k of ownedKeys) params.delete(k);
+
     let viewKey = '';
 
     if (navMode === 'dis') {
@@ -532,10 +567,6 @@ export default function Home() {
       const disTabMap: Record<PubHubView, string> = { library: 'newsletter', matchmaker: 'dis', 'content-repo': 'content-repo', agents: 'dis-agents', 'ad-network': 'placement-performance' };
       viewKey = disTabMap[disView];
       params.set('tab', viewKey);
-      if (disView === 'ad-network' && hubAccountId) {
-        const issuerName = accounts.find(a => a.id === hubAccountId)?.name;
-        if (issuerName) params.set('issuer', issuerName);
-      }
     } else if (activeTab !== 'overview') {
       const tabUrlMap: Record<Tab, string> = { overview: 'overview', pacing: 'pacing', ivanbot: 'agents' };
       viewKey = tabUrlMap[activeTab];
@@ -564,8 +595,24 @@ export default function Home() {
     // without updating the URL, which resets state to URL-derived defaults and bounces the
     // user back to Newsletter Library. The History API write is a pure URL update.
     window.history.replaceState(null, '', newPath);
-  }, [urlInitialized, navMode, activeTab, disView, selectedAccountId, hubAccountId, accounts, dateRange, customStart, customEnd, urlSyncTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [urlInitialized, navMode, activeTab, disView, selectedAccountId, dateRange, customStart, customEnd, urlSyncTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // ── Placement Performance's own date range, via the shared UrlState layer ─────────────────
+  // dateRange/customStart/customEnd are the SAME global state Pacing/Overview use — Placement
+  // Performance doesn't get a separate copy, it just gets its own URL representation of
+  // whatever's currently selected, active only while pp_* is the live scope (see
+  // UrlStateProvider's write effect: writing pp_range while on another tab is harmless, since
+  // the schema only ever serializes it into the address bar under the placement-performance
+  // scope). VALID_RANGES mirrors DateRangePill's own option set.
+  const VALID_RANGES = ['last_7d', 'last_14d', 'last_30d', 'last_60d', 'last_90d', 'mtd', 'ytd', 'custom'];
+  const { setValue: setPpRangeParam } = useDeepLink('pp_range', raw => { if (VALID_RANGES.includes(raw)) setDateRange(raw); });
+  const { setValue: setPpStartParam } = useDeepLink('pp_start', raw => setCustomStart(raw));
+  const { setValue: setPpEndParam } = useDeepLink('pp_end', raw => setCustomEnd(raw));
+  useEffect(() => {
+    setPpRangeParam(dateRange !== 'last_7d' ? dateRange : null);
+    setPpStartParam(dateRange === 'custom' && customStart ? customStart : null);
+    setPpEndParam(dateRange === 'custom' && customEnd ? customEnd : null);
+  }, [dateRange, customStart, customEnd]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Sheets data for AlertPanel ─────────────────────────────────────────────
   const [sheetsData, setSheetsData] = useState<{ daily: SheetRow[]; forecast: SheetRow[] } | null>(null);

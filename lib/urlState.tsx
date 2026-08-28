@@ -1,0 +1,123 @@
+'use client';
+
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+
+// Shared URL-state layer — Stage 1 adoption is Placement Performance only (see
+// PartnershipsTab.tsx and the pp_issuer wiring in app/page.tsx). This REPLACES the old
+// deepKeys array + VIEW_DEEP switch in page.tsx for whichever tabs have migrated onto it.
+// Newsletter Library, Matchmaker, Content Repository, and Pacing still read/write their own
+// params through the old mechanism in page.tsx — untouched by this file, coexisting with it.
+// A key here is written to the URL only while its `scope` matches the provider's current
+// activeScope; every param not owned by this schema (tab, account, range/start/end, and every
+// old-mechanism deep key) is left completely alone by the write effect below.
+
+export interface UrlParamDef {
+  key: string;
+  scope: string;
+  /** Older/bare param names this key should still be READ from if `key` itself is absent —
+   * e.g. pp_issuer's predecessor was a bare `issuer` param, and a live shared link already
+   * uses that name. Never written going forward; read-only fallback. */
+  legacyKeys?: string[];
+}
+
+export const URL_PARAM_SCHEMA: UrlParamDef[] = [
+  { key: 'pp_issuer', scope: 'placement-performance', legacyKeys: ['issuer'] },
+  { key: 'pp_range', scope: 'placement-performance' },
+  { key: 'pp_start', scope: 'placement-performance' },
+  { key: 'pp_end', scope: 'placement-performance' },
+  { key: 'pp_publisher', scope: 'placement-performance' },
+  { key: 'pp_category', scope: 'placement-performance' },
+  { key: 'pp_search', scope: 'placement-performance' },
+  { key: 'pp_sort', scope: 'placement-performance' },
+  { key: 'pp_group', scope: 'placement-performance' },
+];
+
+function parseInitialParams(): Record<string, string> {
+  if (typeof window === 'undefined') return {};
+  const p = new URLSearchParams(window.location.search);
+  const result: Record<string, string> = {};
+  for (const def of URL_PARAM_SCHEMA) {
+    const direct = p.get(def.key);
+    if (direct != null) { result[def.key] = direct; continue; }
+    const legacy = def.legacyKeys?.map(k => p.get(k)).find(v => v != null);
+    if (legacy != null) result[def.key] = legacy;
+  }
+  return result;
+}
+
+interface UrlStateContextValue {
+  /** Values present on the URL at first load (post legacy-alias resolution). Read this once,
+   * inside a post-mount effect — never window.location directly. */
+  initialParams: Record<string, string>;
+  setParam: (key: string, value: string | null) => void;
+}
+
+const UrlStateContext = createContext<UrlStateContextValue | null>(null);
+
+export function UrlStateProvider({ activeScope, children }: { activeScope: string | null; children: ReactNode }) {
+  // ONE mount-time parse — a lazy useState initializer, not an effect, so every consumer's
+  // own post-mount restore effect (which only ever runs once, on ITS first commit) sees the
+  // real values immediately instead of racing a parent effect that populates this one commit
+  // later. That exact race is what silently broke Newsletter Library's deep links before
+  // nl_lens surfaced it — this layer makes the bug class impossible by construction.
+  const [initialParams] = useState<Record<string, string>>(parseInitialParams);
+  const paramsRef = useRef<Record<string, string>>({ ...initialParams });
+  const [tick, setTick] = useState(0);
+
+  const setParam = useCallback((key: string, value: string | null) => {
+    if (!value) delete paramsRef.current[key];
+    else paramsRef.current[key] = value;
+    setTick(t => t + 1);
+  }, []);
+
+  // ONE write effect. Merges onto the CURRENT address bar — never rebuilt from scratch — so
+  // this layer only ever touches the keys its schema owns for the active scope, and never
+  // clobbers `tab`, or any param the old mechanism in page.tsx still owns for other tabs.
+  useEffect(() => {
+    const current = new URLSearchParams(window.location.search);
+    for (const def of URL_PARAM_SCHEMA) {
+      const isActive = activeScope !== null && def.scope === activeScope;
+      const value = isActive ? paramsRef.current[def.key] : undefined;
+      if (value) current.set(def.key, value);
+      else current.delete(def.key);
+      // Once this layer owns a key, retire its legacy/bare alias so the URL doesn't carry
+      // both names for the same value going forward — old links still READ correctly via
+      // parseInitialParams above, this only affects what gets WRITTEN from here on.
+      for (const legacy of def.legacyKeys ?? []) current.delete(legacy);
+    }
+    const query = current.toString();
+    const newPath = query ? `/?${query}` : '/';
+    const currentPath = window.location.pathname + window.location.search;
+    if (newPath !== currentPath) window.history.replaceState(null, '', newPath);
+  }, [activeScope, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <UrlStateContext.Provider value={{ initialParams, setParam }}>
+      {children}
+    </UrlStateContext.Provider>
+  );
+}
+
+export function useUrlState(): UrlStateContextValue {
+  const ctx = useContext(UrlStateContext);
+  if (!ctx) throw new Error('useUrlState must be used within a UrlStateProvider');
+  return ctx;
+}
+
+/**
+ * Reads `key` from the URL once, post-mount (never a lazy initializer — the hydration-mismatch
+ * bug class this whole layer exists to make impossible), and hands the raw string to
+ * `onRestore` to apply to local state. Returns `setValue` to push local state changes back to
+ * the URL, and the raw `initialValue` for callers whose restore isn't a simple one-shot (e.g.
+ * pp_issuer's name→id match has to retry as an async account list loads).
+ */
+export function useDeepLink(key: string, onRestore: (raw: string) => void) {
+  const { initialParams, setParam } = useUrlState();
+  const initialValue = initialParams[key];
+  useEffect(() => {
+    if (initialValue !== undefined) onRestore(initialValue);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const setValue = useCallback((v: string | null) => setParam(key, v), [key, setParam]);
+  return { initialValue, setValue };
+}

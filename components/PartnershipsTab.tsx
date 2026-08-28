@@ -6,6 +6,7 @@ import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
 import { safeExternalUrl } from '@/lib/safe-url';
 import { Card, ControlStrip, PageHeader, DataTable, KPITile, Button, Tab, VariantGroup, roasColor, MultiSelectFilter } from '@/components/ds';
 import type { DataTableColumn, VariantGroupItem } from '@/components/ds';
+import { useDeepLink } from '@/lib/urlState';
 import { Line } from 'react-chartjs-2';
 import {
   Chart as ChartJS,
@@ -521,6 +522,54 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
   const [logSearch, setLogSearch] = useState('');
   const [modalRow, setModalRow] = useState<PartnershipRow | null>(null);
   const [groupByPublisher, setGroupByPublisher] = useState(false);
+
+  // ── URL deep-linking (pp_* params, via the shared UrlState layer — lib/urlState.ts) ────────
+  // Each filter restores once on mount (never a lazy initializer) and pushes its own changes
+  // back to the URL. Publisher/Send Category encode BOTH the selected list and the
+  // include/exclude mode into one param: a leading `!` marks exclude, values are comma-joined
+  // (publisher/category names in this dataset never contain commas — same assumption
+  // Pacing's channel_status already makes for its own comma-joined param).
+  const { setValue: setPpPublisherParam } = useDeepLink('pp_publisher', raw => {
+    const exclude = raw.startsWith('!');
+    const list = (exclude ? raw.slice(1) : raw).split(',').map(s => s.trim()).filter(Boolean);
+    if (list.length > 0) { setSelectedPublishers(list); setPublisherFilterMode(exclude ? 'exclude' : 'include'); }
+  });
+  useEffect(() => {
+    setPpPublisherParam(selectedPublishers.length > 0 ? (publisherFilterMode === 'exclude' ? '!' : '') + selectedPublishers.join(',') : null);
+  }, [selectedPublishers, publisherFilterMode]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const { setValue: setPpCategoryParam } = useDeepLink('pp_category', raw => {
+    const exclude = raw.startsWith('!');
+    const list = (exclude ? raw.slice(1) : raw).split(',').map(s => s.trim()).filter(Boolean);
+    if (list.length > 0) { setSelectedSendCategories(list); setSendCategoryFilterMode(exclude ? 'exclude' : 'include'); }
+  });
+  useEffect(() => {
+    setPpCategoryParam(selectedSendCategories.length > 0 ? (sendCategoryFilterMode === 'exclude' ? '!' : '') + selectedSendCategories.join(',') : null);
+  }, [selectedSendCategories, sendCategoryFilterMode]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const { setValue: setPpSearchParam } = useDeepLink('pp_search', raw => setLogSearch(raw));
+  useEffect(() => {
+    setPpSearchParam(logSearch || null);
+  }, [logSearch]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const { setValue: setPpSortParam } = useDeepLink('pp_sort', raw => {
+    const parts = raw.split('_');
+    if (parts.length !== 3) return;
+    const [col, dir, cycleRaw] = parts;
+    const validCol = col === 'date' || SEND_LOG_COLUMNS.some(c => c.key === col);
+    if (!validCol || (dir !== 'asc' && dir !== 'desc')) return;
+    const cycle = cycleRaw === '2' ? 2 : 1;
+    setLogSort({ col: col as LogSortCol, dir, cycle });
+  });
+  useEffect(() => {
+    setPpSortParam(logSort ? `${logSort.col}_${logSort.dir}_${logSort.cycle}` : null);
+  }, [logSort]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const { setValue: setPpGroupParam } = useDeepLink('pp_group', raw => { if (raw === '1') setGroupByPublisher(true); });
+  useEffect(() => {
+    setPpGroupParam(groupByPublisher ? '1' : null);
+  }, [groupByPublisher]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Content Analysis data (from PDF pipeline)
   const [contentRows, setContentRows] = useState<ContentAnalysisRow[]>([]);
 
@@ -614,8 +663,19 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
     });
   };
 
-  // Reset publisher/category filters + search when date range changes
+  // Reset publisher/category filters + search when date range ACTUALLY changes — compares
+  // against the last-seen value rather than a "have I mounted yet" boolean flag, because a
+  // boolean flag breaks under React Strict Mode's dev-only double-invoke-on-mount (effect
+  // runs, flips the flag, "cleanup" runs, effect runs AGAIN — the second run sees the flag
+  // already flipped and resets anyway). A value comparison is invocation-count-proof: it only
+  // fires on a genuine transition, so it can't wipe out what the pp_publisher/pp_category/
+  // pp_search deep-link restores above just set from the URL before the user ever touched the
+  // date range.
+  const lastDateKeyRef = useRef(`${dateRange}|${customStart}|${customEnd}`);
   useEffect(() => {
+    const key = `${dateRange}|${customStart}|${customEnd}`;
+    if (lastDateKeyRef.current === key) return;
+    lastDateKeyRef.current = key;
     setSelectedPublishers([]);
     setPublisherFilterMode('include');
     setSelectedSendCategories([]);

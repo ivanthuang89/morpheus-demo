@@ -52,6 +52,24 @@ export const URL_PARAM_SCHEMA: UrlParamDef[] = [
   // search-box filter, which happens to also open detail as a pre-existing side effect). No
   // legacy alias: this view wasn't URL-addressable before this key existed.
   { key: 'nl_detail', scope: 'newsletter' },
+
+  // Content Repository — scope 'content-repo' matches the canonical `tab` value (disTabMap's
+  // content-repo -> 'content-repo', same name on both sides). cr_publisher/cr_placement/
+  // cr_issuer/cr_sort were already live on the old deepKeys/VIEW_DEEP mechanism under these
+  // exact names before this migration — no rename, so no legacyKeys needed for them. cr_type,
+  // cr_view, cr_year/cr_start/cr_end, and cr_search are new: this view had no URL
+  // representation for send-type, the Sends/Insights toggle, its date filter, or free-text
+  // search before now.
+  { key: 'cr_publisher', scope: 'content-repo' },
+  { key: 'cr_placement', scope: 'content-repo' },
+  { key: 'cr_issuer', scope: 'content-repo' },
+  { key: 'cr_sort', scope: 'content-repo' },
+  { key: 'cr_type', scope: 'content-repo' },
+  { key: 'cr_view', scope: 'content-repo' },
+  { key: 'cr_year', scope: 'content-repo' },
+  { key: 'cr_start', scope: 'content-repo' },
+  { key: 'cr_end', scope: 'content-repo' },
+  { key: 'cr_search', scope: 'content-repo' },
 ];
 
 function parseInitialParams(): Record<string, string> {

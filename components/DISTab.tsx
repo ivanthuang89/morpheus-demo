@@ -833,10 +833,8 @@ function shortVariantLabel(label: string): string {
   return m ? m[1].toUpperCase() : (label.trim() || '?');
 }
 
-function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRows }: {
+function ContentRepoView({ caStats, disRows }: {
   caStats: { placements: number; publishers: number; issuers: number; yearRange: string } | null;
-  onDeepStateChange?: DeepStateCallback;
-  initialDeepParams?: Record<string, string>;
   disRows: DisRow[];
 }) {
   const [allRows, setAllRows] = useState<ContentAnalysisRow[]>([]);
@@ -859,37 +857,68 @@ function ContentRepoView({ caStats, onDeepStateChange, initialDeepParams, disRow
   const [exportFilename, setExportFilename] = useState('');
   const [showExportConfirm, setShowExportConfirm] = useState(false);
 
+  // ── Content Repository URL deep-linking, via the shared UrlState layer ──────────────────────
+  // cr_publisher/cr_placement/cr_issuer read their raw initialValue directly rather than using
+  // useDeepLink's own one-shot onRestore — this view's placement/issuer options CASCADE off
+  // pubFilter (placements is `[]` until pubFilter is set, issuers narrows by both), so a target
+  // value isn't valid to apply until its own dependent list actually contains it. That waiting
+  // logic (Phase 2/3 below) already existed before this layer did; only the value SOURCE moved
+  // off initialDeepParams onto this layer's initialParams — same synchronous-at-first-render
+  // guarantee (a lazy useState initializer at the provider's construction), so the timing this
+  // cascade already depended on is unchanged.
+  const { initialValue: crPublisherInitial, setValue: setCrPublisherParam } = useDeepLink('cr_publisher', () => {});
+  const { initialValue: crPlacementInitial, setValue: setCrPlacementParam } = useDeepLink('cr_placement', () => {});
+  const { initialValue: crIssuerInitial, setValue: setCrIssuerParam } = useDeepLink('cr_issuer', () => {});
+  const { setValue: setCrSortParam } = useDeepLink('cr_sort', raw => {
+    if (['newest', 'oldest', 'roas_desc', 'roas_asc'].includes(raw)) setRepoSortOrder(raw as typeof repoSortOrder);
+  });
+  const { setValue: setCrTypeParam } = useDeepLink('cr_type', raw => {
+    if (raw === 'all' || raw === 'split' || raw === 'standard') setSendTypeFilter(raw);
+  });
+  const { setValue: setCrViewParam } = useDeepLink('cr_view', raw => {
+    if (raw === 'sends' || raw === 'insights') setCrView(raw);
+  });
+  const { setValue: setCrYearParam } = useDeepLink('cr_year', raw => {
+    if (raw === 'all' || raw === '2025' || raw === '2026' || raw === 'custom') setRepoDateFilter(raw);
+  });
+  const { setValue: setCrStartParam } = useDeepLink('cr_start', raw => setRepoCustomStart(raw));
+  const { setValue: setCrEndParam } = useDeepLink('cr_end', raw => setRepoCustomEnd(raw));
+  const { setValue: setCrSearchParam } = useDeepLink('cr_search', raw => setKeyword(raw));
+
   // Refs for URL restore (immutable after mount — store target values from URL)
   const refPlacement = useRef('');
   const refIssuer = useRef('');
   const hasRestoredRef = useRef(false);
 
-  // ── Phase 1: store URL target values in refs, set publisher + sort on mount ─
+  // ── Phase 1: store URL target values in refs, set publisher on mount ────────
+  // Marking the whole cascade "done" whenever cr_publisher is absent would skip Phase 3 below
+  // even when cr_issuer was independently restorable — `issuers` only narrows by pubFilter, it
+  // doesn't require one (unlike `placements`, which is always publisher-scoped by nature of
+  // the UI). Only short-circuit when there's genuinely nothing left in the group to restore.
   useEffect(() => {
-    if (!initialDeepParams || Object.keys(initialDeepParams).length === 0) {
-      hasRestoredRef.current = true; return;
-    }
-    const s = initialDeepParams.cr_sort;
-    if (s && ['newest', 'oldest', 'roas_desc', 'roas_asc'].includes(s)) setRepoSortOrder(s as typeof repoSortOrder);
-    refPlacement.current = initialDeepParams.cr_placement ?? '';
-    refIssuer.current    = initialDeepParams.cr_issuer    ?? '';
-    if (initialDeepParams.cr_publisher) {
-      setPubFilter(initialDeepParams.cr_publisher);
+    refPlacement.current = crPlacementInitial ?? '';
+    refIssuer.current    = crIssuerInitial ?? '';
+    if (crPublisherInitial) {
+      setPubFilter(crPublisherInitial);
       if (!refPlacement.current && !refIssuer.current) hasRestoredRef.current = true;
-    } else {
+    } else if (!refPlacement.current && !refIssuer.current) {
       hasRestoredRef.current = true;
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Sync filter changes to URL ────────────────────────────────────────────
   useEffect(() => {
-    onDeepStateChange?.({
-      cr_publisher:  pubFilter || null,
-      cr_placement:  placementFilter || null,
-      cr_issuer:     issuerFilter || null,
-      cr_sort:       repoSortOrder !== 'newest' ? repoSortOrder : null,
-    });
-  }, [pubFilter, placementFilter, issuerFilter, repoSortOrder]); // eslint-disable-line react-hooks/exhaustive-deps
+    setCrPublisherParam(pubFilter || null);
+    setCrPlacementParam(placementFilter || null);
+    setCrIssuerParam(issuerFilter || null);
+    setCrSortParam(repoSortOrder !== 'newest' ? repoSortOrder : null);
+    setCrTypeParam(sendTypeFilter !== 'all' ? sendTypeFilter : null);
+    setCrViewParam(crView !== 'sends' ? crView : null);
+    setCrYearParam(repoDateFilter !== 'all' ? repoDateFilter : null);
+    setCrStartParam(repoDateFilter === 'custom' && repoCustomStart ? repoCustomStart : null);
+    setCrEndParam(repoDateFilter === 'custom' && repoCustomEnd ? repoCustomEnd : null);
+    setCrSearchParam(keyword || null);
+  }, [pubFilter, placementFilter, issuerFilter, repoSortOrder, sendTypeFilter, crView, repoDateFilter, repoCustomStart, repoCustomEnd, keyword]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     fetch('/api/content-analysis')
@@ -4672,7 +4701,7 @@ export default function DISTab({
           re-ran its own /api/content-analysis fetch (measured ~9s end-to-end) on every return
           visit — the likely source of "switching tabs feels unresponsive." */}
       <div className={view !== 'content-repo' ? 'hidden' : ''}>
-        <ContentRepoView caStats={caStats} onDeepStateChange={onDeepStateChange} initialDeepParams={initialDeepParams} disRows={data?.rows ?? []} />
+        <ContentRepoView caStats={caStats} disRows={data?.rows ?? []} />
       </div>
 
       {/* Agents view — always mounted to persist chat state across sub-tab switches */}

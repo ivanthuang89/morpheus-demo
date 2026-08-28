@@ -314,6 +314,7 @@ export default function Home() {
   const activeScope = navMode !== 'dis' ? null
     : disView === 'ad-network' ? 'placement-performance'
     : disView === 'library' ? 'newsletter'
+    : disView === 'content-repo' ? 'content-repo'
     : null;
   return (
     <UrlStateProvider activeScope={activeScope}>
@@ -474,9 +475,10 @@ function HomeInner({ navMode, setNavMode, disView, setDisView }: HomeInnerProps)
   const [initialDeepParams] = useState<Record<string, string>>(() => {
     if (typeof window === 'undefined') return {};
     const p = new URLSearchParams(window.location.search);
-    // publisher/issuer/sort/nl_lens retired from here — Newsletter Library now owns those via
-    // the shared UrlState layer (lib/urlState.ts), same as Placement Performance's pp_* keys.
-    const deepKeys = ['dis_issuer', 'dis_publisher', 'dis_stage', 'channel_type', 'channel_status', 'channel', 'cr_publisher', 'cr_placement', 'cr_issuer', 'cr_sort'];
+    // publisher/issuer/sort/nl_lens and cr_publisher/cr_placement/cr_issuer/cr_sort retired
+    // from here — Newsletter Library and Content Repository now own those via the shared
+    // UrlState layer (lib/urlState.ts), same as Placement Performance's pp_* keys.
+    const deepKeys = ['dis_issuer', 'dis_publisher', 'dis_stage', 'channel_type', 'channel_status', 'channel'];
     const deep: Record<string, string> = {};
     for (const k of deepKeys) { const v = p.get(k); if (v) deep[k] = v; }
     deepParamsRef.current = deep;
@@ -541,13 +543,13 @@ function HomeInner({ navMode, setNavMode, disView, setDisView }: HomeInnerProps)
 
     // Deep param keys that belong to each view (only include relevant ones). Keyed by the
     // canonical URL `tab` value (matching what `viewKey` is actually set to below), NOT the
-    // internal PubHubView name. Newsletter Library ('newsletter') and Placement Performance
-    // ('placement-performance') no longer have entries here at all — both now own their own
-    // params exclusively via the shared UrlState layer (lib/urlState.ts).
+    // internal PubHubView name. Newsletter Library ('newsletter'), Placement Performance
+    // ('placement-performance'), and Content Repository ('content-repo') no longer have
+    // entries here at all — all three now own their own params exclusively via the shared
+    // UrlState layer (lib/urlState.ts).
     const VIEW_DEEP: Record<string, string[]> = {
-      dis:           ['dis_issuer', 'dis_publisher', 'dis_stage'],
-      'content-repo': ['cr_publisher', 'cr_placement', 'cr_issuer', 'cr_sort'],
-      pacing:        ['channel_type', 'channel_status', 'channel'],
+      dis:    ['dis_issuer', 'dis_publisher', 'dis_stage'],
+      pacing: ['channel_type', 'channel_status', 'channel'],
     };
 
     // Start from the CURRENT address bar and clear only the keys this mechanism itself owns —

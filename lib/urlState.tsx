@@ -48,6 +48,10 @@ export const URL_PARAM_SCHEMA: UrlParamDef[] = [
   { key: 'nl_client', scope: 'newsletter', legacyKeys: ['issuer'] },
   { key: 'nl_publisher', scope: 'newsletter', legacyKeys: ['publisher'] },
   { key: 'nl_sort', scope: 'newsletter', legacyKeys: ['sort'] },
+  // nl_category — Send Category Include/Exclude filter, same encoding as Placement
+  // Performance's pp_category (leading `!` = exclude, values comma-joined). New: this
+  // dimension had no URL representation before.
+  { key: 'nl_category', scope: 'newsletter' },
   // The drilled-into publisher detail dashboard — distinct from nl_publisher (the list's own
   // search-box filter, which happens to also open detail as a pre-existing side effect). No
   // legacy alias: this view wasn't URL-addressable before this key existed.

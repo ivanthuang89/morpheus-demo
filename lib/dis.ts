@@ -6,6 +6,7 @@ export interface DisRow {
   date: string;
   publisher: string;
   placement: string;
+  sendCategory?: string;   // Looker int_partnership_metrics.send_category — Committed | Sponsored Content | Ongoing | Remnant | ... | '' (uncategorized)
   pdfUrl?: string;         // hyperlink from col D — Google Drive PDF link, if present
   spend: number;
   traffic: number;
@@ -81,6 +82,7 @@ export async function fetchDISRows(): Promise<DisRow[]> {
         portalId:      r.portalId || undefined,
         publisher:     r.publisher,
         placement:     r.placement,
+        sendCategory:  r.sendCategory,
         pdfUrl:        undefined,
         spend:         r.spend,
         traffic:       r.traffic,

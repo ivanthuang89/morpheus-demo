@@ -6,6 +6,7 @@ import { safeExternalUrl } from '@/lib/safe-url';
 import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
 import {
   Card, PageHeader, ControlStrip, Button, Tab, VariantGroup, StatRail, SearchableSelect, KPITile, DataTable,
+  MultiSelectFilter,
   roasColor as dsRoasColor,
   type VariantGroupItem, type StatRailStats, type DataTableColumn,
 } from '@/components/ds';
@@ -306,6 +307,39 @@ interface StageStats {
   stage: string;
   sends: number;
   roas: number;
+}
+
+// Publisher drill-in's Send Category breakdown — always computed from the publisher's FULL
+// row set (every category), independent of whatever Send Category filter is active at the
+// list level, so the blending Send Category exists to fix stays visible even when a user
+// hasn't (yet, or ever) applied that filter. 'Uncategorized' is the display label for a blank
+// sendCategory, same convention as the list-level filter's 'uncategorized' synthetic value.
+interface CategoryStat {
+  category: string;
+  sends: number;
+  spend: number;
+  fundedDollars: number;
+  funded: number;
+  roas: number;
+}
+
+function computeCategoryStats(rows: DisRow[]): CategoryStat[] {
+  const map = new Map<string, { spend: number; fundedDollars: number; funded: number; sends: number }>();
+  for (const r of rows) {
+    const cat = (r.sendCategory ?? '').trim() || 'Uncategorized';
+    if (!map.has(cat)) map.set(cat, { spend: 0, fundedDollars: 0, funded: 0, sends: 0 });
+    const c = map.get(cat)!;
+    c.spend += r.spend;
+    c.fundedDollars += r.fundedDollars;
+    c.funded += r.funded;
+    c.sends += 1;
+  }
+  return Array.from(map.entries())
+    .map(([category, d]) => ({
+      category, sends: d.sends, spend: d.spend, fundedDollars: d.fundedDollars, funded: d.funded,
+      roas: d.spend > 0 ? (d.fundedDollars / d.spend) * 100 : 0,
+    }))
+    .sort((a, b) => b.spend - a.spend);
 }
 
 const DOW_ORDER = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -2814,9 +2848,14 @@ function PerformanceTrendChart({ rows }: { rows: DisRow[] }) {
 }
 
 function PublisherDetail({
-  rows, publisher, dateRangeLabel, onAskMorpheus, onClose, onBackToIssuerMatch, ageMatchData, contentRows,
+  rows, allCategoryRows, publisher, dateRangeLabel, onAskMorpheus, onClose, onBackToIssuerMatch, ageMatchData, contentRows,
 }: {
-  rows: DisRow[]; publisher: string; dateRangeLabel: string;
+  rows: DisRow[];
+  /** Same publisher's rows, but WITHOUT the list-level Send Category filter applied — feeds
+   * the category breakdown table below so the Committed/Sponsored Content/etc. blend stays
+   * visible even when `rows` itself has already been narrowed to one category. */
+  allCategoryRows: DisRow[];
+  publisher: string; dateRangeLabel: string;
   onAskMorpheus: (query: string) => void;
   onClose: () => void;
   onBackToIssuerMatch?: () => void;
@@ -2826,6 +2865,7 @@ function PublisherDetail({
   const agg = useMemo(() => aggregatePublisher(rows), [rows]);
   const stageStats = useMemo(() => computeStageRoas(rows), [rows]);
   const bestUrgencyLift = useMemo(() => computeBestUrgencyLift(rows), [rows]);
+  const categoryStats = useMemo(() => computeCategoryStats(allCategoryRows), [allCategoryRows]);
   const clientStats = useMemo((): ClientStat[] => {
     const map = new Map<string, { spend: number; fundedDollars: number; funded: number; sends: number }>();
     for (const r of rows) {
@@ -3033,6 +3073,51 @@ function PublisherDetail({
           </p>
         </div>
       </div>
+
+      {/* Send Category breakdown — surfaces the exact blending problem Send Category
+          filtering exists to fix: this publisher's headline numbers above can mix Committed
+          newsletter sends with Sponsored Content/Ongoing/Remnant/Uncategorized, which can
+          inflate or distort them. Always computed from every category for this publisher
+          (allCategoryRows), regardless of whatever Send Category filter is active on the
+          list above — so the blend is visible here even with no filter applied. */}
+      {categoryStats.length > 1 && (
+        <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
+          <div className="px-4 py-3 border-b border-zinc-800">
+            <h4 className="text-sm font-semibold text-white">Performance by Send Category</h4>
+            <p className="text-[11px] text-zinc-500 mt-0.5">
+              How this publisher&apos;s spend and ROAS split across send types — the KPI cards above blend all of these together.
+            </p>
+          </div>
+          <table className="w-full text-xs">
+            <thead className="bg-zinc-900 border-b border-zinc-800">
+              <tr>
+                <th className="px-3 py-2 text-left font-medium text-zinc-400">Category</th>
+                <th className="px-3 py-2 text-right font-medium text-zinc-400">Sends</th>
+                <th className="px-3 py-2 text-right font-medium text-zinc-400">Spend</th>
+                <th className="px-3 py-2 text-right font-medium text-zinc-400">Funded $</th>
+                <th className="px-3 py-2 text-right font-medium text-zinc-400">Funded ROAS</th>
+              </tr>
+            </thead>
+            <tbody>
+              {categoryStats.map(c => (
+                <tr key={c.category} className="border-b border-zinc-800/50 last:border-b-0">
+                  <td className="px-3 py-2">
+                    {c.category === 'Uncategorized' ? (
+                      <span className="text-zinc-500">Uncategorized</span>
+                    ) : (
+                      <span className="text-micro font-medium px-1.5 py-0.5 rounded-full bg-zinc-800 text-zinc-300">{c.category}</span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2 text-right text-zinc-400">{fmtInt(c.sends)}</td>
+                  <td className="px-3 py-2 text-right text-zinc-300">{fmtCurrency(c.spend)}</td>
+                  <td className="px-3 py-2 text-right text-zinc-300">{fmtCurrency(c.fundedDollars)}</td>
+                  <td className={`px-3 py-2 text-right font-medium ${c.spend > 0 ? roasColor(c.roas) : 'text-zinc-600'}`}>{c.spend > 0 ? fmtRoas(c.roas) : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       {/* Send-level table */}
       <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
@@ -4388,6 +4473,12 @@ export default function DISTab({
   const [libraryLens, setLibraryLens] = useState<'performance' | 'consistency'>('performance');
   const [consistencySortKey, setConsistencySortKey] = useState<ConsistencySortKey>('share200');
   const [consistencySortDir, setConsistencySortDir] = useState<'asc' | 'desc'>('desc');
+  // Send Category filter — Include/Exclude, same convention as Placement Performance's
+  // pp_category. Feeds the SAME aggregation both lenses read (categoryFilteredRows below),
+  // so filtering to e.g. "Committed only" re-scopes the publisher table, tiles, AND
+  // Consistency's counts/shares consistently, not just one of them.
+  const [selectedSendCategories, setSelectedSendCategories] = useState<string[]>([]);
+  const [sendCategoryFilterMode, setSendCategoryFilterMode] = useState<'include' | 'exclude'>('include');
 
   // Agent prefill (set by "Ask morpheus" button)
   const [agentPrefill, setAgentPrefill] = useState('');
@@ -4442,6 +4533,13 @@ export default function DISTab({
     if (nlLensInitial === 'consistency') { setConsistencySortKey(key as ConsistencySortKey); setConsistencySortDir(dir); }
     else { setSortKey(key as SortKey); setSortDir(dir); }
   });
+  // nl_category — Send Category Include/Exclude, same leading-`!`-for-exclude +
+  // comma-joined encoding as Placement Performance's pp_category.
+  const { setValue: setNlCategoryParam } = useDeepLink('nl_category', raw => {
+    const exclude = raw.startsWith('!');
+    const list = (exclude ? raw.slice(1) : raw).split(',').map(s => s.trim()).filter(Boolean);
+    if (list.length > 0) { setSelectedSendCategories(list); setSendCategoryFilterMode(exclude ? 'exclude' : 'include'); }
+  });
   // nl_detail — the drilled-into publisher. `data.publishers` loads async (a fetch, not
   // available on mount), so this can't validate in a one-shot restore the way the other nl_*
   // keys do: it reads the raw initialValue directly and a SEPARATE effect (below, keyed on
@@ -4464,6 +4562,7 @@ export default function DISTab({
     setNlYearParam(dateFilter !== 'all' ? dateFilter : null);
     setNlStartParam(dateFilter === 'custom' && customStart ? customStart : null);
     setNlEndParam(dateFilter === 'custom' && customEnd ? customEnd : null);
+    setNlCategoryParam(selectedSendCategories.length > 0 ? (sendCategoryFilterMode === 'exclude' ? '!' : '') + selectedSendCategories.join(',') : null);
     if (selectedPublisher) {
       setNlDetailParam(selectedPublisher);
     } else if (!nlDetailInitial || nlDetailAppliedRef.current) {
@@ -4481,7 +4580,7 @@ export default function DISTab({
     } else {
       setNlSortParam((sortKey !== 'avgRoas' || sortDir !== 'desc') ? `${sortKey}_${sortDir}` : null);
     }
-  }, [publisherSearch, selectedClient, libraryLens, dateFilter, customStart, customEnd, selectedPublisher, sortKey, sortDir, consistencySortKey, consistencySortDir, nlDetailInitial, data]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [publisherSearch, selectedClient, libraryLens, dateFilter, customStart, customEnd, selectedPublisher, sortKey, sortDir, consistencySortKey, consistencySortDir, selectedSendCategories, sendCategoryFilterMode, nlDetailInitial, data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Fetch data ───────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -4538,8 +4637,36 @@ export default function DISTab({
     return clientFilteredRows.filter(r => parseInt(r.year) === year);
   }, [clientFilteredRows, dateFilter, customStart, customEnd]);
 
+  // Send Category filter options — derived from the date-filtered (but not yet
+  // category-filtered) period, same convention as Placement Performance's
+  // sendCategoriesInPeriod, so every category that exists in the period stays selectable
+  // regardless of what's currently chosen.
+  const { sendCategoriesInPeriod, hasUncategorizedInPeriod } = useMemo(() => {
+    const set = new Set<string>();
+    let hasUncategorized = false;
+    for (const r of dateFilteredRows) {
+      const c = (r.sendCategory ?? '').trim();
+      if (c) set.add(c); else hasUncategorized = true;
+    }
+    return { sendCategoriesInPeriod: Array.from(set).sort(), hasUncategorizedInPeriod: hasUncategorized };
+  }, [dateFilteredRows]);
+
+  // Send Category-filtered rows — the SAME aggregation base for the publisher table, the
+  // summary tiles, AND the Consistency lens's counts/shares, so choosing e.g. "Committed
+  // only" (or excluding Sponsored Content) re-scopes all three consistently instead of just
+  // one. Empty selection never filters, in either mode.
+  const categoryFilteredRows = useMemo(() => {
+    if (selectedSendCategories.length === 0) return dateFilteredRows;
+    return dateFilteredRows.filter(r => {
+      const cat = (r.sendCategory ?? '').trim();
+      const key = cat || 'uncategorized';
+      const isSelected = selectedSendCategories.includes(key);
+      return sendCategoryFilterMode === 'include' ? isSelected : !isSelected;
+    });
+  }, [dateFilteredRows, selectedSendCategories, sendCategoryFilterMode]);
+
   const summary = useMemo(() => {
-    const rows = dateFilteredRows;
+    const rows = categoryFilteredRows;
     const totalSpend = rows.reduce((s, r) => s + r.spend, 0);
     const totalFundedDollars = rows.reduce((s, r) => s + r.fundedDollars, 0);
     const totalFunded = rows.reduce((s, r) => s + r.funded, 0);
@@ -4558,17 +4685,17 @@ export default function DISTab({
       totalFundedDollars,
       totalSpend,
     };
-  }, [dateFilteredRows]);
+  }, [categoryFilteredRows]);
 
   const publisherStats = useMemo((): PublisherStat[] => {
     const map = new Map<string, DisRow[]>();
-    for (const r of dateFilteredRows) {
+    for (const r of categoryFilteredRows) {
       if (!r.publisher) continue;
       if (!map.has(r.publisher)) map.set(r.publisher, []);
       map.get(r.publisher)!.push(r);
     }
     return Array.from(map.entries()).map(([publisher, rows]) => ({ publisher, ...aggregatePublisher(rows) }));
-  }, [dateFilteredRows]);
+  }, [categoryFilteredRows]);
 
   const displayedStats = useMemo(() => {
     let stats = publisherStats;
@@ -4576,9 +4703,10 @@ export default function DISTab({
     return sortStats(stats, sortKey, sortDir);
   }, [publisherStats, publisherSearch, sortKey, sortDir]);
 
-  // Consistency lens — same dateFilteredRows (year filter + client search already applied)
-  // as the Performance table, just a different aggregation over it.
-  const consistencyStats = useMemo(() => computeConsistencyStats(dateFilteredRows), [dateFilteredRows]);
+  // Consistency lens — same categoryFilteredRows (year filter + client search + Send Category
+  // filter already applied) as the Performance table, just a different aggregation over it —
+  // so a category filter re-scopes its counts/shares exactly like it does the publisher table.
+  const consistencyStats = useMemo(() => computeConsistencyStats(categoryFilteredRows), [categoryFilteredRows]);
 
   const displayedConsistencyStats = useMemo(() => {
     let stats = consistencyStats;
@@ -4586,7 +4714,19 @@ export default function DISTab({
     return sortConsistencyStats(stats, consistencySortKey, consistencySortDir);
   }, [consistencyStats, publisherSearch, consistencySortKey, consistencySortDir]);
 
+  // Publisher drill-in rows — Send Category-filtered, consistent with the table/tiles/
+  // Consistency above (drilling into a publisher after filtering to "Committed only" shows
+  // Committed-only numbers, same scope the user just chose).
   const detailRows = useMemo(() => {
+    if (!selectedPublisher) return [];
+    return categoryFilteredRows.filter(r => r.publisher === selectedPublisher);
+  }, [categoryFilteredRows, selectedPublisher]);
+
+  // Publisher drill-in's Send Category breakdown source — deliberately NOT Send
+  // Category-filtered (unlike detailRows above), so PublisherDetail's "Performance by Send
+  // Category" table always shows every category for this publisher, making the blending
+  // visible even when no category filter (or a different one) is currently active.
+  const detailRowsAllCategories = useMemo(() => {
     if (!selectedPublisher) return [];
     return dateFilteredRows.filter(r => r.publisher === selectedPublisher);
   }, [dateFilteredRows, selectedPublisher]);
@@ -4733,7 +4873,7 @@ export default function DISTab({
         <div className="space-y-4">
           <PageHeader
             title="Newsletter Library"
-            subtitle={data ? `${data.publishers.length.toLocaleString()} publishers · ${dateFilteredRows.length.toLocaleString()} sends in range` : undefined}
+            subtitle={data ? `${data.publishers.length.toLocaleString()} publishers · ${categoryFilteredRows.length.toLocaleString()} sends in range` : undefined}
           />
 
           {/* Filters — sticky below nav. bg-bg covers the full sticky box so scrolled
@@ -4785,6 +4925,17 @@ export default function DISTab({
                   />
                 </>
               )}
+              {(sendCategoriesInPeriod.length > 0 || hasUncategorizedInPeriod) && (
+                <MultiSelectFilter
+                  options={hasUncategorizedInPeriod ? [...sendCategoriesInPeriod, 'uncategorized'] : sendCategoriesInPeriod}
+                  selected={selectedSendCategories}
+                  onChangeSelected={setSelectedSendCategories}
+                  mode={sendCategoryFilterMode}
+                  onChangeMode={setSendCategoryFilterMode}
+                  emptyLabel="All categories"
+                  optionLabels={{ uncategorized: 'Uncategorized' }}
+                />
+              )}
               <SearchableSelect
                 options={data?.publishers ?? []}
                 value={publisherSearch}
@@ -4811,7 +4962,7 @@ export default function DISTab({
               Consistency lens (it's a spend/ROAS-over-time chart; it doesn't answer "how
               reliably does this publisher clear the ROAS bar," so it'd just be dead space
               above a table it has nothing to do with). */}
-          {!selectedPublisher && libraryLens === 'performance' && <PortfolioTrendChart rows={dateFilteredRows} />}
+          {!selectedPublisher && libraryLens === 'performance' && <PortfolioTrendChart rows={categoryFilteredRows} />}
 
           {/* Summary tiles — hidden when publisher detail is open. Same 3-col/6-tile layout
               PartnershipsTab's own KPI row uses, for a consistent look across tabs. All filter-
@@ -4839,6 +4990,7 @@ export default function DISTab({
             <Card padding="md">
               <PublisherDetail
                 rows={detailRows}
+                allCategoryRows={detailRowsAllCategories}
                 publisher={selectedPublisher}
                 dateRangeLabel={dateFilter === 'all' ? 'all-time' : dateFilter === 'custom' ? `${customStart || 'start'}-to-${customEnd || 'end'}` : dateFilter}
                 onAskMorpheus={query => { setAgentPrefill(query); onViewChange('agents'); }}
@@ -4863,7 +5015,7 @@ export default function DISTab({
                     <span className="ml-1.5 text-accent">
                       · {dateFilter === 'custom'
                         ? `${customStart || '?'} – ${customEnd || '?'}`
-                        : `${dateFilter} only`} ({dateFilteredRows.length.toLocaleString('en-US')} sends)
+                        : `${dateFilter} only`} ({categoryFilteredRows.length.toLocaleString('en-US')} sends)
                     </span>
                   )}
                 </p>
@@ -4893,7 +5045,7 @@ export default function DISTab({
                     <span className="ml-1.5 text-accent">
                       · {dateFilter === 'custom'
                         ? `${customStart || '?'} – ${customEnd || '?'}`
-                        : `${dateFilter} only`} ({dateFilteredRows.length.toLocaleString('en-US')} sends)
+                        : `${dateFilter} only`} ({categoryFilteredRows.length.toLocaleString('en-US')} sends)
                     </span>
                   )}
                 </p>

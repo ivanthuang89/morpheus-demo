@@ -463,6 +463,7 @@ export interface LookerNewsletterRow {
   client:       string;  // portal_name
   publisher:    string;
   placement:    string;
+  sendCategory: string;  // int_partnership_metrics.send_category — Committed | Sponsored Content | Ongoing | Remnant | ... | '' (uncategorized)
   spend:        number;
   fundedRoas:   number;  // funded_to_spend_ratio * 100 (as %)
   funded:       number;
@@ -481,6 +482,7 @@ export async function fetchNewsletterData(portalId?: string): Promise<LookerNews
     'int_partnership_metrics.portal_id',
     'int_partnership_metrics.publisher',
     'int_partnership_metrics.placement',
+    'int_partnership_metrics.send_category',
     'int_partnership_metrics.total_cost',
     'int_partnership_metrics.funded_to_spend_ratio',
     'int_partnership_metrics.total_funded_count',
@@ -516,6 +518,7 @@ export async function fetchNewsletterData(portalId?: string): Promise<LookerNews
         portalId:   String(r['int_partnership_metrics.portal_id'] ?? ''),
         publisher:  String(r['int_partnership_metrics.publisher'] ?? ''),
         placement:  String(r['int_partnership_metrics.placement'] ?? ''),
+        sendCategory: String(r['int_partnership_metrics.send_category'] ?? ''),
         spend:         n(r['int_partnership_metrics.total_cost']),
         fundedRoas:    n(r['int_partnership_metrics.funded_to_spend_ratio']) * 100,
         funded:        n(r['int_partnership_metrics.total_funded_count']),

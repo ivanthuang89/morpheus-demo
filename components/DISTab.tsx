@@ -1158,24 +1158,23 @@ function ContentRepoView({ caStats, disRows }: {
       <PageHeader
         title="Content Repository"
         subtitle={caStats ? `${caStats.placements.toLocaleString()} placements across ${caStats.publishers} publishers · ${caStats.yearRange}` : undefined}
+        actions={
+          <Button
+            variant="primary"
+            onClick={() => setShowExportConfirm(true)}
+            disabled={exportingDoc || filtered.length === 0}
+            className="whitespace-nowrap"
+          >
+            {exportingDoc ? 'Preparing download…' : 'Export review doc'}
+          </Button>
+        }
       />
 
       {/* Filters — sticky below nav. bg-bg (opaque, matches the page backdrop) covers the
           FULL sticky box — including the gaps between ControlStrip/count-line/export-status —
           so scrolled card text is fully hidden behind it instead of bleeding through the gaps. */}
       <div className="sticky top-14 z-20 bg-bg pt-3 pb-2 space-y-2">
-        <ControlStrip
-          actions={
-            <Button
-              variant="primary"
-              onClick={() => setShowExportConfirm(true)}
-              disabled={exportingDoc || filtered.length === 0}
-              className="whitespace-nowrap"
-            >
-              {exportingDoc ? 'Preparing download…' : 'Export review doc'}
-            </Button>
-          }
-        >
+        <ControlStrip>
           {/* View toggle: Sends / Insights */}
           <Tab active={crView === 'sends'} onClick={() => setCrView('sends')}>Sends</Tab>
           <Tab active={crView === 'insights'} onClick={() => setCrView('insights')}>Insights</Tab>

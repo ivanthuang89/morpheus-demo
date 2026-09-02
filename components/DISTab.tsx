@@ -290,6 +290,15 @@ function parseDisDate(dateStr: string): Date | null {
   return null;
 }
 
+// DIS rows use a 2-digit-year date ("9/18/26"); content-analysis rows come from a Sheets column
+// with a 4-digit year ("1/3/2025"). Join on parsed calendar date, not the raw string, so the two
+// sources actually match instead of silently missing every row.
+function buildSendKey(publisher: string, placement: string, dateStr: string): string {
+  const d = parseDisDate(dateStr);
+  const dateKey = d ? `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}` : dateStr;
+  return `${publisher}||${placement}||${dateKey}`;
+}
+
 // ── Aggregation types ─────────────────────────────────────────────────────────
 
 interface PublisherStat {
@@ -1581,6 +1590,16 @@ ATTRIBUTION RULES — follow these without exception:
 // prefill and trip Cloudflare's proxy timeout (524) before any tokens stream back.
 const MAX_AGENT_SEND_ROWS = 150;
 
+// Safe ceiling on total article-text characters injected across all matched sends in one query —
+// leaves comfortable room in claude-sonnet-4-5's 200K-token window for the system prompt and the
+// other context blocks (pacing, partnerships, etc.) that share the same call. Rows are already
+// relevance-sorted by filterRowsByQuery, so the most relevant matched sends get full text first;
+// once the budget is spent, remaining matched sends fall back to a longer excerpt (not the old
+// 200-char snippet) instead of silently blowing past the window.
+const AGENT_ARTICLE_TEXT_TOKEN_BUDGET = 40_000;
+const AGENT_ARTICLE_TEXT_CHAR_BUDGET = AGENT_ARTICLE_TEXT_TOKEN_BUDGET * 4; // ~4 chars/token
+const ARTICLE_TEXT_EXCERPT_CHARS = 800;
+
 const PLANNER_STARTERS = [
   'Best publishers for an energy issuer',
   'What angles are working best this month?',
@@ -1697,7 +1716,7 @@ function filterRowsByQuery(
     let score = 0;
     const pub = r.publisher.toLowerCase();
     const client = (r.client || '').toLowerCase();
-    const ca = caLookup.get(`${r.publisher}||${r.placement}||${r.date}`);
+    const ca = caLookup.get(buildSendKey(r.publisher, r.placement, r.date));
 
     // Publisher match — any word in publisher name appears in query
     if (pub.split(/\W+/).some(w => w.length > 3 && q.includes(w))) score += 3;
@@ -1789,7 +1808,7 @@ function AgentsChatView({ rows, externalQuery, issuerName }: { rows: DisRow[]; e
         if (res.ok) {
           const json = await res.json();
           for (const r of (json.rows ?? []) as ContentAnalysisRow[]) {
-            caLookup.set(`${r.publisher}||${r.placement}||${r.date}`, r);
+            caLookup.set(buildSendKey(r.publisher, r.placement, r.date), r);
           }
         }
       } catch { /* CA fetch is optional */ }
@@ -1798,14 +1817,35 @@ function AgentsChatView({ rows, externalQuery, issuerName }: { rows: DisRow[]; e
 
     const relevantRows = filterRowsByQuery(rows, caRowsRef.current, query);
 
+    let matchedCount = 0;
+    let articleTextCharsUsed = 0;
+    let fullTextCount = 0;
+    let excerptCount = 0;
     const lines = relevantRows.map(r => {
-      const ca = caRowsRef.current!.get(`${r.publisher}||${r.placement}||${r.date}`);
+      const ca = caRowsRef.current!.get(buildSendKey(r.publisher, r.placement, r.date));
       const angle = ca?.angle ? ` | angle: ${ca.angle}` : '';
-      const text = ca?.placementText ? ` | "${ca.placementText.slice(0, 200)}"` : '';
+      let text = '';
+      if (ca?.placementText) {
+        matchedCount++;
+        const full = ca.placementText;
+        const fitsFullText = articleTextCharsUsed + full.length <= AGENT_ARTICLE_TEXT_CHAR_BUDGET;
+        const body = fitsFullText || full.length <= ARTICLE_TEXT_EXCERPT_CHARS
+          ? full
+          : full.slice(0, ARTICLE_TEXT_EXCERPT_CHARS) + '…';
+        if (body === full && full.length > ARTICLE_TEXT_EXCERPT_CHARS) fullTextCount++; else if (body !== full) excerptCount++;
+        articleTextCharsUsed += body.length;
+        text = ` | "${body}"`;
+      }
       const roas = r.spend > 0 ? Math.round((r.fundedDollars / r.spend) * 100) : 0;
       const startRate = r.traffic > 0 ? Math.round((r.starts / r.traffic) * 100) : 0;
       return `${r.date} | ${r.publisher} | ${r.client || '—'} | ${r.placement.slice(0, 60)} | ${roas}% ROAS | $${Math.round(r.spend)} spend | ${r.funded} funded | ${r.traffic} traffic | ${r.starts} starts (${startRate}% start rate)${angle}${text}`;
     });
+
+    console.log(
+      `[dis-chat] CA join: ${matchedCount}/${relevantRows.length} sends matched to content-analysis ` +
+      `(${fullTextCount} full text, ${excerptCount} excerpt-capped), ${articleTextCharsUsed.toLocaleString()} article-text chars ` +
+      `(~${Math.round(articleTextCharsUsed / 4).toLocaleString()} tokens) of ${AGENT_ARTICLE_TEXT_TOKEN_BUDGET.toLocaleString()} budget`
+    );
 
     const context = `${DIS_AGENT_SYSTEM_PROMPT}\n\nCONTEXT WINDOW: ${relevantRows.length} sends selected for this query across all issuers and publishers.\n\nRECENT SENDS:\n${lines.join('\n')}`;
     return { context, count: relevantRows.length };

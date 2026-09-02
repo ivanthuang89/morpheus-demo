@@ -53,6 +53,14 @@ interface ScoredIssuerResult extends IssuerMatchResult {
   weightedScore: number;
   isHighPotential: boolean;
   affinityScore: number; // 0-100; 50 = neutral/no data
+  // Budget-aware Plan a Campaign — populated only when a budget is set (see IssuerMatchView's
+  // handleFind); undefined in the no-budget path, which must behave exactly as before this
+  // feature existed. typicalCost is a historical MEDIAN (int_partnership_metrics.
+  // booked_total_spend, variant grain) — an estimate, never a quoted/fixed price.
+  typicalCost?: number | null;
+  costBasis?: 'this-issuer' | 'similar-issuers' | 'no-data';
+  costSampleSize?: number;
+  overBudget?: boolean;
 }
 
 interface PublisherMatchResult {
@@ -187,6 +195,13 @@ const CONFIDENCE_STYLES: Record<ConfidenceTier, string> = {
 };
 
 // ── Formatting helpers ────────────────────────────────────────────────────────
+
+// Compact currency for cost ESTIMATES (budget-aware Plan a Campaign) — "~$55K" reads as a
+// ballpark, unlike fmtCurrency's exact "$54,896", which would misleadingly suggest a quoted
+// price for what's actually a historical median.
+function fmtCompactCurrency(n: number): string {
+  return '$' + n.toLocaleString('en-US', { notation: 'compact', maximumFractionDigits: 1 });
+}
 
 function fmtCurrency(n: number): string {
   if (n === 0) return '—';
@@ -3712,6 +3727,7 @@ function DISChatPanel({
 // task; this pass is presentation-only.
 function MatchResultCard({
   rank, isTop, name, weightedScore, confidence, predictedRoas, sends, secondaryNote, reasoning, contentBrief, onClick, onAskWhy,
+  typicalCost, costBasis, costSampleSize, overBudget, budget,
 }: {
   rank: number;
   isTop: boolean;
@@ -3725,12 +3741,27 @@ function MatchResultCard({
   contentBrief?: { label: string; angle: string; avgRoas: number; count: number } | null;
   onClick?: () => void;
   onAskWhy: () => void;
+  // Budget-aware Plan a Campaign — all undefined together when no budget is set, so the
+  // no-budget path renders identically to before this feature existed. typicalCost is a
+  // historical MEDIAN (booked_total_spend, variant grain) — an ESTIMATE, never a quote.
+  typicalCost?: number | null;
+  costBasis?: 'this-issuer' | 'similar-issuers' | 'no-data';
+  costSampleSize?: number;
+  overBudget?: boolean;
+  budget?: number;
 }) {
+  const hasCostContext = typicalCost !== undefined;
+  // No cost history at all (for this issuer or any other) — can't be confirmed over OR under
+  // budget, so it's never demoted (see IssuerMatchView's re-ranking). That silence read as a
+  // confident "affordable" pick, which it isn't — flag it as unconfirmed instead.
+  const costUnknown = hasCostContext && costBasis === 'no-data';
   return (
     <div
       onClick={onClick}
       className={`mp-lift rounded-[var(--radius)] p-4 flex gap-4 items-start transition-colors border ${onClick ? 'cursor-pointer' : ''} ${
-        isTop
+        overBudget
+          ? 'bg-surface border-warning/30'
+          : isTop
           ? 'bg-surface-raised border-border-strong border-l-4 border-l-accent'
           : 'bg-surface border-border hover:border-border-strong hover:bg-surface-raised'
       }`}
@@ -3738,15 +3769,39 @@ function MatchResultCard({
       <div className="text-2xl font-bold text-text-tertiary w-8 shrink-0 text-right leading-none pt-0.5">{rank}</div>
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 flex-wrap">
-          <p className="text-section-heading text-text font-semibold">{name}</p>
+          <p className={`text-section-heading font-semibold ${overBudget ? 'text-text-secondary' : 'text-text'}`}>{name}</p>
           {isTop && (
             <span className="text-micro font-semibold text-accent uppercase tracking-wide bg-accent-subtle border border-accent/30 rounded-full px-2 py-0.5">
               Top Pick
             </span>
           )}
+          {overBudget && (
+            <span className="text-micro font-semibold text-warning uppercase tracking-wide bg-warning/10 border border-warning/30 rounded-full px-2 py-0.5">
+              Over Budget
+            </span>
+          )}
+          {costUnknown && (
+            <span
+              className="text-micro font-semibold text-text-tertiary uppercase tracking-wide bg-surface-raised border border-border rounded-full px-2 py-0.5"
+              title="No booking history to estimate cost from — this isn't confirmed affordable, just unverified."
+            >
+              Cost Unknown
+            </span>
+          )}
         </div>
         {secondaryNote && <p className="text-micro text-text-tertiary mt-1">{secondaryNote}</p>}
         {reasoning && <p className="text-micro text-text-secondary mt-2 leading-relaxed">{reasoning}</p>}
+        {/* Budget-fit note — transparent, not silent: WHY this publisher was de-prioritized,
+            phrased as an estimate ("typically ~$X"), never a quoted/fixed price. Only renders
+            when a budget is actually set and this publisher has real cost history to cite. */}
+        {overBudget && typicalCost != null && budget != null && (
+          <p className="text-micro text-warning mt-1.5 leading-relaxed">
+            {name}: typically {fmtCompactCurrency(typicalCost)}
+            {costBasis === 'similar-issuers' ? ' for issuers like this one' : ' for this issuer'}
+            {costSampleSize ? ` (${costSampleSize} send${costSampleSize === 1 ? '' : 's'})` : ''}
+            , over your {fmtCompactCurrency(budget)} budget.
+          </p>
+        )}
         {contentBrief && (
           <div className="mt-2.5 pt-2.5 border-t border-border">
             <p className="text-micro text-text-tertiary">
@@ -3786,6 +3841,31 @@ function MatchResultCard({
           <span className="text-label text-text-secondary uppercase">Sends</span>
           <span className="text-body text-text tabular-nums font-mono">{sends}</span>
         </div>
+        {/* Est. Cost — only rendered when a budget was actually set (typicalCost !== undefined
+            in that path); the no-budget rail is otherwise unchanged. "Est." + "typically ~$X"
+            phrasing throughout, never a bare number, since this is a historical median, not a
+            quote (booked_total_spend is issuer-specific, verified $19K-$72K range for the same
+            placement across different issuers). */}
+        {hasCostContext && (
+          <div className="flex items-baseline justify-between gap-2 pt-2 border-t border-border">
+            <span className="text-label text-text-secondary uppercase" title="Historical median booked_total_spend — an estimate, not a quoted price">Est. Cost</span>
+            {typicalCost != null ? (
+              <span className={`text-body tabular-nums font-mono ${overBudget ? 'text-warning font-semibold' : 'text-text'}`}>
+                ~{fmtCompactCurrency(typicalCost)}
+              </span>
+            ) : (
+              <span
+                className="text-micro font-semibold text-text-tertiary italic"
+                title="No booking history to estimate cost from — unconfirmed, not confirmed affordable"
+              >
+                Cost unknown
+              </span>
+            )}
+          </div>
+        )}
+        {hasCostContext && typicalCost != null && costBasis === 'similar-issuers' && (
+          <p className="text-micro text-text-tertiary -mt-1.5">for issuers like this one</p>
+        )}
       </Card>
     </div>
   );
@@ -3805,6 +3885,10 @@ function IssuerMatchView({
   const [issuerName, setIssuerName] = useState(initialState?.issuerName ?? '');
   const [campaignStage, setCampaignStage] = useState<string>(initialState?.campaignStage ?? 'Evergreen');
   const [criticalPeriods, setCriticalPeriods] = useState<CriticalPeriod[]>([]);
+  // Budget-aware Plan a Campaign — optional. Left blank, Find Best Publishers behaves exactly
+  // as it did before this feature existed (no cost fetch, no re-ranking). A raw string (not a
+  // number) so an empty input reads as "no budget" rather than 0.
+  const [budgetInput, setBudgetInput] = useState('');
 
   // Update when initialState is set after mount (e.g. URL restore)
   useEffect(() => {
@@ -3899,8 +3983,19 @@ function IssuerMatchView({
         campaignStageSection = `\n\nCAMPAIGN STAGE CONTEXT FOR ${issuerName}:\nSelected stage: ${campaignStage}\n\nOptimization guidance: ${stageGuidance[campaignStage] ?? stageGuidance['Evergreen']}`;
       }
 
+      // Budget-aware — optional, additive. The AI isn't asked for (or trusted with) actual cost
+      // numbers; it's only nudged to keep a spread of price points in its candidate list so a
+      // tight budget still has real options after the deterministic cost re-ranking below runs.
+      // The real cost numbers come from booked_total_spend (fetched after scoring, once we know
+      // which publishers to look up).
+      const budgetNum = parseFloat(budgetInput);
+      const hasBudget = budgetInput.trim() !== '' && isFinite(budgetNum) && budgetNum > 0;
+      const budgetSection = hasBudget
+        ? `\n\nBUDGET CONTEXT FOR ${issuerName}:\nTotal campaign budget: ~$${Math.round(budgetNum).toLocaleString()}. This is a smaller/constrained budget — make sure your top 10 includes a real mix of publisher price points (not only the biggest/most expensive publishers), so there are viable options even after cost filtering. Do not include a cost figure yourself; cost is looked up separately from verified booking history.`
+        : '';
+
       const acc = await streamAnalyze(
-        `You are a newsletter partnerships expert. You have historical performance data below. Return ONLY a valid JSON array. No markdown, no backticks, no explanation, no preamble. Start your response with [ and end with ].\n\n${context}${campaignStageSection}`,
+        `You are a newsletter partnerships expert. You have historical performance data below. Return ONLY a valid JSON array. No markdown, no backticks, no explanation, no preamble. Start your response with [ and end with ].\n\n${context}${campaignStageSection}${budgetSection}`,
         `Based on newsletter partnership data from 2024 onwards, recommend the top 10 publishers for ${issuerName}. Rank by predicted ROAS. Return ONLY a valid JSON array with these exact fields: publisher (string), predictedRoas (number, e.g. 350 means 350%), relevantSends (number), bestPlacement (string), reasoning (string). Example: [{"publisher":"Morning Brew","predictedRoas":185,"relevantSends":12,"bestPlacement":"Daily Primary","reasoning":"Strong performer for tech clients"}]`,
         abortRef.current.signal,
         () => {},
@@ -3919,7 +4014,40 @@ function IssuerMatchView({
           .map(r => ({ ...r, relevantSends: pubStageStats.get(r.publisher)!.sends }));
         console.log('[DIS] enriched after pubStageStats filter:', enriched.length, '— pubStageStats size:', pubStageStats.size, '— sample publishers from agent:', parsed.slice(0, 3).map(r => r.publisher));
         // TODO: restore age affinity scoring when Age Match sheet connection is fixed.
-        setResults(scoreIssuerResults(enriched.slice(0, 10), issuerName, /* ageMatchData?.rankings ?? */ []));
+        let scored = scoreIssuerResults(enriched.slice(0, 10), issuerName, /* ageMatchData?.rankings ?? */ []);
+
+        // Budget-aware re-ranking — only runs when a budget is actually set, so the no-budget
+        // path (below) never fires this fetch and behaves exactly as it did before this feature.
+        if (hasBudget) {
+          try {
+            const pubList = scored.map(r => r.publisher).join(',');
+            const costRes = await fetch(`/api/dis/publisher-cost?issuer=${encodeURIComponent(issuerName)}&publishers=${encodeURIComponent(pubList)}`, { signal: abortRef.current.signal });
+            const costData: { results: { publisher: string; typicalCost: number | null; basis: 'this-issuer' | 'similar-issuers' | 'no-data'; sampleSize: number }[] } = await costRes.json();
+            const costByPublisher = new Map(costData.results.map(c => [c.publisher, c]));
+            scored = scored.map(r => {
+              const cost = costByPublisher.get(r.publisher);
+              if (!cost) return r;
+              // 'no-data' (no booking history at all, for this issuer or any other) can't be
+              // confirmed unaffordable — give it the benefit of the doubt rather than penalize
+              // absence of evidence. Only a real, populated typicalCost above budget demotes.
+              const overBudget = cost.typicalCost !== null && cost.typicalCost > budgetNum;
+              return { ...r, typicalCost: cost.typicalCost, costBasis: cost.basis, costSampleSize: cost.sampleSize, overBudget };
+            });
+            // Stable bucket sort: affordable/unconfirmed first (by weightedScore desc), THEN
+            // over-budget (also by weightedScore desc) — de-prioritized, never dropped, so an
+            // over-budget publisher stays visible with its flag rather than silently vanishing.
+            scored = [...scored].sort((a, b) => {
+              const aOver = a.overBudget ? 1 : 0;
+              const bOver = b.overBudget ? 1 : 0;
+              if (aOver !== bOver) return aOver - bOver;
+              return b.weightedScore - a.weightedScore;
+            });
+          } catch (costErr) {
+            console.error('[DIS] budget cost lookup failed — showing unranked-by-cost results:', costErr);
+          }
+        }
+
+        setResults(scored);
         setStageMatchedCount(pubStageStats.size);
       }
       // parsed.length === 0: results stays [], hasSearched true → "No matches found" shown below
@@ -3963,6 +4091,11 @@ function IssuerMatchView({
       `Compare ${pub1} vs ${pub2} for ${issuerName || 'this issuer'}`,
     ];
   }, [results, issuerName]);
+
+  // For display only (MatchResultCard's budget-fit note) — the actual filtering/re-ranking
+  // already happened in handleFind and is baked into each result's overBudget/typicalCost.
+  const displayBudgetNum = parseFloat(budgetInput);
+  const hasDisplayBudget = budgetInput.trim() !== '' && isFinite(displayBudgetNum) && displayBudgetNum > 0;
 
   return (
     <div className="flex gap-4 items-start">
@@ -4008,6 +4141,22 @@ function IssuerMatchView({
               </select>
             );
           })()}
+          {/* Budget-aware Plan a Campaign — optional. Blank = no budget filtering, Find Best
+              Publishers behaves exactly as before this existed. */}
+          <div className="relative">
+            <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-body text-text-tertiary pointer-events-none">$</span>
+            <input
+              type="number"
+              min="0"
+              step="1000"
+              inputMode="numeric"
+              value={budgetInput}
+              onChange={e => setBudgetInput(e.target.value)}
+              placeholder="Budget (optional)"
+              title="Total campaign budget — when set, publishers whose typical cost for this issuer exceeds it are flagged and de-prioritized, not dropped."
+              className="mp-no-spinner w-40 bg-surface-raised border border-border rounded-[var(--radius-sm)] pl-6 pr-2.5 py-2 text-body text-text placeholder-text-tertiary focus:outline-none focus:border-accent"
+            />
+          </div>
           <Button variant="primary" onClick={handleFind} disabled={!issuerName.trim() || loading}>
             {loading ? (
               <span className="flex items-center gap-2">
@@ -4097,6 +4246,11 @@ function IssuerMatchView({
                   contentBrief={contentBrief}
                   onClick={() => onViewPublisher(r.publisher, { issuerName, campaignStage, results })}
                   onAskWhy={() => setChatPendingQ(`Why was ${r.publisher} recommended for ${issuerName}?`)}
+                  typicalCost={r.typicalCost}
+                  costBasis={r.costBasis}
+                  costSampleSize={r.costSampleSize}
+                  overBudget={r.overBudget}
+                  budget={hasDisplayBudget ? displayBudgetNum : undefined}
                 />
                 </div>
               );

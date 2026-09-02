@@ -578,6 +578,7 @@ export interface LookerVariantRow {
   variantLabel:    string;
   headline:        string;
   spend:           number;
+  bookedTotalSpend: number; // int_partnership_metrics.booked_total_spend — verified real/well-populated cost-to-book signal (DIS budget-aware agent). Always read alongside variant_record_id (this fetch already filters to real variants only) — without it Looker sums across variants and doubles the cost.
   fundedRoas:      number;  // % — same funded_to_spend_ratio*100 formula as fetchNewsletterData, so variant and placement ROAS stay comparable
   traffic:         number;
   starts:          number;
@@ -620,6 +621,7 @@ export async function fetchNewsletterVariantData(): Promise<LookerVariantRow[]> 
     'int_partnership_metrics.variant_label',
     'int_partnership_metrics.headline',
     'int_partnership_metrics.total_cost',
+    'int_partnership_metrics.booked_total_spend',
     'int_partnership_metrics.funded_to_spend_ratio',
     'int_partnership_metrics.total_traffic_count',
     'int_partnership_metrics.total_started_count',
@@ -652,6 +654,7 @@ export async function fetchNewsletterVariantData(): Promise<LookerVariantRow[]> 
         variantLabel:    String(r['int_partnership_metrics.variant_label'] ?? ''),
         headline:        String(r['int_partnership_metrics.headline'] ?? ''),
         spend:           n(r['int_partnership_metrics.total_cost']),
+        bookedTotalSpend: n(r['int_partnership_metrics.booked_total_spend']),
         fundedRoas:      n(r['int_partnership_metrics.funded_to_spend_ratio']) * 100,
         traffic:         n(r['int_partnership_metrics.total_traffic_count']),
         starts:          n(r['int_partnership_metrics.total_started_count']),

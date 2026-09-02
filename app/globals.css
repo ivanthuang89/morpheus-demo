@@ -343,3 +343,13 @@ html {
 .thick-scrollbar::-webkit-scrollbar-thumb:hover {
   background-color: var(--color-text-tertiary);
 }
+
+/* ── Spinner-less number input — DIS budget field ──────────────────────────── */
+.mp-no-spinner::-webkit-inner-spin-button,
+.mp-no-spinner::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.mp-no-spinner {
+  -moz-appearance: textfield;
+}

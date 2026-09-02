@@ -62,7 +62,7 @@ export default function VariantGroup({ title, items, totalCount, raised = false,
     // rail down the WHOLE group, not just the winner, so the group announces itself before
     // you even read the header. Accent, not a new hue: it's the app's structure/interaction
     // color, kept separate from ROAS's semantic positive/warning/negative palette.
-    <Card padding="md" raised={raised} borderStrong accentRail className={className}>
+    <Card padding="md" raised={raised} borderStrong accentRail interactive className={className}>
       <div className="flex items-center gap-2 flex-wrap mb-3 pb-2.5 border-b border-border">
         {/* Leads the header — the immediate "this is a group" tell, read before the title. */}
         <span

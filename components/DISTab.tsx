@@ -5,8 +5,8 @@ import type { DisRow } from '@/lib/dis';
 import { safeExternalUrl } from '@/lib/safe-url';
 import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
 import {
-  Card, PageHeader, ControlStrip, Button, Tab, VariantGroup, StatRail, SearchableSelect, KPITile, DataTable,
-  MultiSelectFilter,
+  Card, PageHeader, ControlStrip, Button, Tab, TabGroup, VariantGroup, StatRail, SearchableSelect, KPITile, DataTable,
+  MultiSelectFilter, Skeleton, useCountUp,
   roasColor as dsRoasColor,
   type VariantGroupItem, type StatRailStats, type DataTableColumn,
 } from '@/components/ds';
@@ -1227,13 +1227,15 @@ function ContentRepoView({ caStats, disRows }: {
   }
 
   if (!loaded) {
+    // Shape-matched shimmer (motion system — same Skeleton primitive Placement Performance
+    // uses), sized like a real send card: meta line, headline, one line of copy.
     return (
       <div className="space-y-3">
         {Array.from({ length: 6 }).map((_, i) => (
-          <Card key={i} className="animate-pulse">
-            <div className="h-3 w-1/3 bg-surface-raised rounded mb-2" />
-            <div className="h-4 w-2/3 bg-surface-raised rounded mb-2" />
-            <div className="h-3 w-full bg-surface-raised rounded" />
+          <Card key={i}>
+            <Skeleton className="h-3 w-1/3 mb-2" />
+            <Skeleton className="h-4 w-2/3 mb-2" />
+            <Skeleton className="h-3 w-full" />
           </Card>
         ))}
       </div>
@@ -1263,9 +1265,17 @@ function ContentRepoView({ caStats, disRows }: {
           so scrolled card text is fully hidden behind it instead of bleeding through the gaps. */}
       <div className="sticky top-14 z-20 bg-bg pt-3 pb-2 space-y-2">
         <ControlStrip>
-          {/* View toggle: Sends / Insights */}
-          <Tab active={crView === 'sends'} onClick={() => setCrView('sends')}>Sends</Tab>
-          <Tab active={crView === 'insights'} onClick={() => setCrView('insights')}>Insights</Tab>
+          {/* View toggle: Sends / Insights — motion system: same sliding TabGroup used for
+              Newsletter Library's lens toggle and the Publisher Hub nav. */}
+          <TabGroup
+            className="shrink-0"
+            options={[
+              { value: 'sends' as const, label: 'Sends' },
+              { value: 'insights' as const, label: 'Insights' },
+            ]}
+            value={crView}
+            onChange={setCrView}
+          />
 
           {/* Date filter chips */}
           {(['all', '2025', '2026', 'custom'] as const).map(f => (
@@ -1415,9 +1425,9 @@ function ContentRepoView({ caStats, disRows }: {
                   // as a real VariantGroup so a partial split reads as "part of a group",
                   // not a plain send. Genuine non-split sends stay flat, no change.
                   return (
-                    <div key={key} className="px-5 py-4">
+                    <div key={key} className="mp-entrance px-5 py-4" style={{ animationDelay: `${Math.min(i, 8) * 30}ms` }}>
                       {row.isSplit ? (
-                        <Card padding="md" raised borderStrong accentRail>
+                        <Card padding="md" raised borderStrong accentRail interactive>
                           <RepoRowBody row={row} keyword={keyword} />
                         </Card>
                       ) : (
@@ -1463,7 +1473,7 @@ function ContentRepoView({ caStats, disRows }: {
                 });
 
                 return (
-                  <div key={item.key} className="px-5 py-4">
+                  <div key={item.key} className="mp-entrance px-5 py-4" style={{ animationDelay: `${Math.min(i, 8) * 30}ms` }}>
                     <VariantGroup
                       title={
                         <>
@@ -3719,7 +3729,7 @@ function MatchResultCard({
   return (
     <div
       onClick={onClick}
-      className={`rounded-[var(--radius)] p-4 flex gap-4 items-start transition-colors border ${onClick ? 'cursor-pointer' : ''} ${
+      className={`mp-lift rounded-[var(--radius)] p-4 flex gap-4 items-start transition-colors border ${onClick ? 'cursor-pointer' : ''} ${
         isTop
           ? 'bg-surface-raised border-border-strong border-l-4 border-l-accent'
           : 'bg-surface border-border hover:border-border-strong hover:bg-surface-raised'
@@ -4069,8 +4079,12 @@ function IssuerMatchView({
               }
 
               return (
+                // Wrapper owns the entrance animation (fade+slide) — MatchResultCard's own root
+                // owns the hover-lift transform; same two-element split KPITile uses, since a
+                // CSS animation's fill-forward end state would otherwise permanently override a
+                // :hover transition targeting the same `transform` property.
+                <div key={i} className="mp-entrance" style={{ animationDelay: `${Math.min(i, 8) * 30}ms` }}>
                 <MatchResultCard
-                  key={i}
                   rank={i + 1}
                   isTop={i === 0}
                   name={r.publisher}
@@ -4084,6 +4098,7 @@ function IssuerMatchView({
                   onClick={() => onViewPublisher(r.publisher, { issuerName, campaignStage, results })}
                   onAskWhy={() => setChatPendingQ(`Why was ${r.publisher} recommended for ${issuerName}?`)}
                 />
+                </div>
               );
             })}
             <p className="text-micro text-text-tertiary px-1 pt-1">Recommendations based on 2024+ sends only. Use Newsletter Library for full historical data.</p>
@@ -4379,8 +4394,8 @@ function PublisherMatchView({
               )}
             </div>
             {results.map((r, i) => (
+              <div key={i} className="mp-entrance" style={{ animationDelay: `${Math.min(i, 8) * 30}ms` }}>
               <MatchResultCard
-                key={i}
                 rank={i + 1}
                 isTop={i === 0}
                 name={r.client}
@@ -4392,6 +4407,7 @@ function PublisherMatchView({
                 reasoning={r.reasoning}
                 onAskWhy={() => setChatPendingQ(`Why was ${r.client} recommended for ${matchPublisher}?`)}
               />
+              </div>
             ))}
             <p className="text-micro text-text-tertiary px-1 pt-1">Recommendations based on 2024+ sends only. Use Newsletter Library for full historical data.</p>
           </div>
@@ -4455,7 +4471,7 @@ function MatchmakerView({
       <div className="grid grid-cols-2 gap-2">
         <button
           onClick={() => setMode('issuer')}
-          className={`flex items-center gap-3 px-5 py-4 rounded-[var(--radius)] border-2 transition-all text-left ${
+          className={`mp-lift mp-press flex items-center gap-3 px-5 py-4 rounded-[var(--radius)] border-2 transition-all text-left ${
             mode === 'issuer'
               ? 'bg-accent border-accent text-white'
               : 'bg-surface border-border text-accent hover:border-accent'
@@ -4475,7 +4491,7 @@ function MatchmakerView({
         </button>
         <button
           onClick={() => setMode('publisher')}
-          className={`flex items-center gap-3 px-5 py-4 rounded-[var(--radius)] border-2 transition-all text-left ${
+          className={`mp-lift mp-press flex items-center gap-3 px-5 py-4 rounded-[var(--radius)] border-2 transition-all text-left ${
             mode === 'publisher'
               ? 'bg-accent border-accent text-white'
               : 'bg-surface border-border text-accent hover:border-accent'
@@ -4759,6 +4775,23 @@ export default function DISTab({
     };
   }, [categoryFilteredRows]);
 
+  // Motion system: KPI tile count-up, same treatment as Placement Performance's reference
+  // implementation — animates each tile from its previous value to the new one on load AND on
+  // every filter change, feeding the fractional mid-flight number through the same
+  // Math.round-based formatters (fmtInt/fmtCurrency/fmtRoas/etc.) the final value already uses.
+  const summaryTotalSendsAnim        = useCountUp(summary.totalSends);
+  const summaryTotalSpendAnim        = useCountUp(summary.totalSpend);
+  const summaryTotalFundedDollarsAnim = useCountUp(summary.totalFundedDollars);
+  const summaryAvgRoasAnim           = useCountUp(summary.avgRoas);
+  const summaryCppvAnim              = useCountUp(summary.cppv);
+  const summaryStartPctAnim          = useCountUp(summary.startPct);
+  // Remounts the KPI tile block (replaying its .mp-entrance stagger) whenever a filter genuinely
+  // changes `summary`'s inputs — not on every count-up animation frame.
+  const libraryKpiEntranceKey = [
+    dateFilter, customStart, customEnd, publisherSearch, selectedClient,
+    selectedSendCategories.join(','), sendCategoryFilterMode,
+  ].join('|');
+
   const publisherStats = useMemo((): PublisherStat[] => {
     const map = new Map<string, DisRow[]>();
     for (const r of categoryFilteredRows) {
@@ -4877,16 +4910,30 @@ export default function DISTab({
   ];
 
   // ── Loading / error states ────────────────────────────────────────────────
+  // Shape-matched shimmer (Newsletter Library's own shape — the default view of the three this
+  // gate covers) instead of a spinner. Motion system reference: same Skeleton primitive
+  // Placement Performance uses.
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-32">
-        <div className="flex flex-col items-center gap-3">
-          <svg className="animate-spin w-6 h-6 text-cyan-400" fill="none" viewBox="0 0 24 24">
-            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-          </svg>
-          <p className="text-sm text-zinc-500">Loading publisher data…</p>
+      <div className="space-y-4">
+        <div>
+          <Skeleton className="h-5 w-40 mb-2" />
+          <Skeleton className="h-3 w-56" />
         </div>
+        <div className="grid grid-cols-3 gap-2">
+          {[0, 1, 2].map(i => <Skeleton key={i} className="h-16" />)}
+        </div>
+        <Card padding="none">
+          {[0, 1, 2, 3, 4, 5].map(i => (
+            <div key={i} className="flex items-center gap-3 px-4 py-3.5 border-b border-border">
+              <Skeleton className="h-3.5 w-32" />
+              <Skeleton className="h-3.5 w-16" />
+              <Skeleton className="h-3.5 w-20" />
+              <Skeleton className="h-3.5 flex-1" />
+              <Skeleton className="h-3.5 w-16" />
+            </div>
+          ))}
+        </Card>
       </div>
     );
   }
@@ -4953,28 +5000,19 @@ export default function DISTab({
               rows (same fix as Content Repository's filter strip). */}
           <div className="sticky top-14 z-20 bg-bg pt-3 pb-2 space-y-2">
             <ControlStrip>
-              {/* Lens toggle — same accent-fill/bordered treatment as the DIS mode toggle
-                  (Plan a Campaign / Fill a Placement), scaled down to a compact inline pill so
-                  it sits naturally as the leading control in this strip rather than as its own
-                  full-width card row. */}
-              <div className="inline-flex rounded-[var(--radius)] border-2 border-border overflow-hidden shrink-0">
-                <button
-                  onClick={() => setLibraryLens('performance')}
-                  className={`px-3 py-1.5 text-body font-bold transition-colors ${
-                    libraryLens === 'performance' ? 'bg-accent text-white' : 'bg-surface text-accent hover:bg-surface-raised'
-                  }`}
-                >
-                  Performance
-                </button>
-                <button
-                  onClick={() => setLibraryLens('consistency')}
-                  className={`px-3 py-1.5 text-body font-bold transition-colors border-l-2 border-border ${
-                    libraryLens === 'consistency' ? 'bg-accent text-white' : 'bg-surface text-accent hover:bg-surface-raised'
-                  }`}
-                >
-                  Consistency
-                </button>
-              </div>
+              {/* Lens toggle — motion system: sliding active-tab indicator (--motion-medium) +
+                  fading hover bg (--motion-fast), same TabGroup primitive as every other tab/
+                  lens toggle in Publisher Hub (Placement Performance's own nav, DIS's mode
+                  toggle), so this feels identical rather than its own one-off pill. */}
+              <TabGroup
+                className="shrink-0"
+                options={[
+                  { value: 'performance' as const, label: 'Performance' },
+                  { value: 'consistency' as const, label: 'Consistency' },
+                ]}
+                value={libraryLens}
+                onChange={setLibraryLens}
+              />
               {(['all', '2024', '2025', '2026', 'custom'] as const).map(f => (
                 <Tab key={f} active={dateFilter === f} onClick={() => setDateFilter(f)}>
                   {f === 'all' ? 'All Time' : f === 'custom' ? 'Custom' : f}
@@ -5044,16 +5082,16 @@ export default function DISTab({
               reactive and recomputed from the filtered set's own totals (never averaged from
               per-row values) — see the `summary` useMemo above. */}
           {!selectedPublisher && (
-            <div className="space-y-2">
+            <div key={libraryKpiEntranceKey} className="space-y-2">
               <div className="grid grid-cols-3 gap-2">
-                <KPITile label="Total Sends" value={fmtInt(summary.totalSends)} />
-                <KPITile label="Total Spend" value={fmtCurrency(summary.totalSpend)} />
-                <KPITile label="Total Funded $" value={fmtCurrency(summary.totalFundedDollars)} />
+                <KPITile className="mp-entrance" style={{ animationDelay: '0ms' }} label="Total Sends" value={fmtInt(summaryTotalSendsAnim)} />
+                <KPITile className="mp-entrance" style={{ animationDelay: '30ms' }} label="Total Spend" value={fmtCurrency(summaryTotalSpendAnim)} />
+                <KPITile className="mp-entrance" style={{ animationDelay: '60ms' }} label="Total Funded $" value={fmtCurrency(summaryTotalFundedDollarsAnim)} />
               </div>
               <div className="grid grid-cols-3 gap-2">
-                <KPITile label="Average ROAS" value={fmtRoas(summary.avgRoas)} valueClassName={dsRoasColor(summary.avgRoas)} />
-                <KPITile label="CPPV" value={fmtCurrency2(summary.cppv)} />
-                <KPITile label="Start %" value={fmtPct2(summary.startPct)} />
+                <KPITile className="mp-entrance" style={{ animationDelay: '90ms' }} label="Average ROAS" value={fmtRoas(summaryAvgRoasAnim)} valueClassName={dsRoasColor(summary.avgRoas)} />
+                <KPITile className="mp-entrance" style={{ animationDelay: '120ms' }} label="CPPV" value={fmtCurrency2(summaryCppvAnim)} />
+                <KPITile className="mp-entrance" style={{ animationDelay: '150ms' }} label="Start %" value={fmtPct2(summaryStartPctAnim)} />
               </div>
             </div>
           )}
@@ -5103,6 +5141,7 @@ export default function DISTab({
                 sort={{ key: sortKey, direction: sortDir }}
                 onSortChange={key => handleSort(key as SortKey)}
                 emptyMessage="No publishers match your search"
+                entranceStagger
               />
             </div>
           ) : (
@@ -5132,6 +5171,7 @@ export default function DISTab({
                 sort={{ key: consistencySortKey, direction: consistencySortDir }}
                 onSortChange={key => handleConsistencySort(key as ConsistencySortKey)}
                 emptyMessage="No publishers match your search"
+                entranceStagger
               />
             </div>
           )}

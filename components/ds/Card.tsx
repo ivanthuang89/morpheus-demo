@@ -33,12 +33,19 @@ export interface CardProps {
    * meaning.
    */
   accentRail?: boolean;
+  /**
+   * Opt-in hover lift (translateY -2px + a slightly stronger border,
+   * --motion-fast) — for a card that IS the clickable/hoverable unit, not
+   * every Card (most are plain structural containers, e.g. a page section or
+   * a skeleton wrapper, where a hover lift would be a false affordance).
+   */
+  interactive?: boolean;
   className?: string;
   /** Escape hatch for layout that can't be expressed as a class, e.g. a viewport-relative calc() height. */
   style?: CSSProperties;
 }
 
-export default function Card({ children, padding = 'md', raised = false, borderStrong = false, accentRail = false, className = '', style }: CardProps) {
+export default function Card({ children, padding = 'md', raised = false, borderStrong = false, accentRail = false, interactive = false, className = '', style }: CardProps) {
   return (
     <div
       style={style}
@@ -48,6 +55,7 @@ export default function Card({ children, padding = 'md', raised = false, borderS
         borderStrong ? 'border-border-strong' : 'border-border',
         accentRail ? 'border-l-4 border-l-accent' : '',
         'rounded-[var(--radius)]',
+        interactive ? 'mp-lift' : '',
         PADDING_CLASS[padding],
         className,
       ].filter(Boolean).join(' ')}

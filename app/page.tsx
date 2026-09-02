@@ -1,9 +1,11 @@
 'use client';
 
-import { Space_Grotesk } from 'next/font/google';
+import { Sora } from 'next/font/google';
 import { useState, useEffect, useRef, useMemo } from 'react';
 
-const spaceGrotesk = Space_Grotesk({ subsets: ['latin'], weight: '600' });
+// Wordmark-only display font — scoped to the header's "morpheus." treatment via
+// sora.className, not applied app-wide (body keeps its own Inter stack in globals.css).
+const sora = Sora({ subsets: ['latin'], weight: ['300', '700'] });
 import Image from 'next/image';
 import { Bot, BookOpen, ChevronDown } from 'lucide-react';
 import { AppData, ThresholdSettings, DEFAULT_THRESHOLDS } from '@/lib/types';
@@ -19,7 +21,7 @@ import SnapshotTab, { type SnapshotSavedState } from '@/components/SnapshotTab';
 import PartnershipsTab from '@/components/PartnershipsTab';
 import DISTab, { type DISView } from '@/components/DISTab';
 import OverviewTab from '@/components/OverviewTab';
-import { Button, SearchableSelect } from '@/components/ds';
+import { Button, SearchableSelect, TabGroup } from '@/components/ds';
 import { UrlStateProvider, useDeepLink } from '@/lib/urlState';
 
 type NavMode = 'morpheus' | 'dis';
@@ -664,10 +666,24 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
           <div className="flex items-center h-14 gap-6">
 
-            {/* Left: Logo */}
+            {/* Left: Logo + wordmark. Sora is scoped to just this span/byline (sora.className)
+                — the rest of the app keeps its own Inter stack from globals.css. The dot after
+                "morpheus" is a manually-sized/positioned span, not a typed "." glyph — Sora's own
+                period isn't reliably a tight ~4-5px mark at this size, and this needs pixel
+                control over both. Colors live in globals.css (.mp-wordmark-*) so the light-
+                background fallback (prefers-color-scheme: light) can override them in one place
+                without duplicating the swap here. */}
             <div className="flex items-center gap-2.5 shrink-0">
               <Image src="/logo.png" alt="morpheus" width={28} height={28} className="rounded-lg" />
-              <span className={`text-white text-base tracking-tight ${spaceGrotesk.className}`}>morpheus</span>
+              <div className="flex flex-col leading-none">
+                <span className={`${sora.className} mp-wordmark-text text-base font-bold`} style={{ letterSpacing: '-0.03em' }}>
+                  morpheus
+                  <span aria-hidden="true" className="mp-wordmark-dot" />
+                </span>
+                <span className={`${sora.className} mp-wordmark-byline hidden sm:block font-light mt-0.5`} style={{ fontSize: 9 }}>
+                  app by Ivan Huang
+                </span>
+              </div>
             </div>
 
             {/* Mode switcher — visually separated from logo and tabs */}
@@ -729,20 +745,15 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
                     );
                   })
                 ) : (
-                  DIS_TABS.map(tab => (
-                    <button
-                      key={tab.id}
-                      onClick={() => { setDisView(tab.id); if (tab.id === 'library') setDisLibraryResetKey(k => k + 1); }}
-                      onMouseDown={e => e.preventDefault()}
-                      className={`px-2.5 py-1.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
-                        disView === tab.id
-                          ? 'text-white bg-zinc-800'
-                          : 'text-zinc-500 hover:text-zinc-300'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))
+                  // Motion system reference: sliding active-tab indicator (--motion-medium) +
+                  // fading hover bg on inactive tabs (--motion-fast) — same TabGroup primitive
+                  // used across Publisher Hub, so this bar (which Placement Performance is a
+                  // destination of) feels identical to every other tab/lens toggle in the app.
+                  <TabGroup
+                    options={DIS_TABS.map(tab => ({ value: tab.id, label: tab.label }))}
+                    value={disView}
+                    onChange={id => { setDisView(id); if (id === 'library') setDisLibraryResetKey(k => k + 1); }}
+                  />
                 )}
               </div>
             </nav>

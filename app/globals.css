@@ -108,6 +108,30 @@
 
   --radius: 8px;
   --radius-sm: 6px;
+
+  /* Publisher Hub design system — motion tokens. Two durations + one shared
+     ease, "subtle and expensive" (Linear/Vercel restraint): small distances,
+     quick timing, no bounce/overshoot. Every motion primitive below reads
+     from these, so retuning the feel app-wide is a two-line edit here, not a
+     hunt through every surface. Reference surface: Placement Performance
+     (PartnershipsTab.tsx) — same tokens/primitives roll to the other four
+     Publisher Hub tabs next. */
+  --motion-fast: 140ms;   /* hover/press feedback */
+  --motion-medium: 240ms; /* state changes, entrances, expand/collapse */
+  --motion-ease: cubic-bezier(0.2, 0, 0, 1); /* one shared ease-out curve */
+}
+
+/* prefers-reduced-motion wraps the WHOLE system: collapsing the two duration
+   tokens to 0 makes every transition/animation built on them instant (state
+   still changes, just without an animated transition), and the dedicated
+   overrides below additionally strip the transform-based effects themselves
+   (lift/press/slide) so a reduced-motion visitor never sees so much as an
+   instant snap-to-transform — only plain instant property changes remain. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion-medium: 0ms;
+  }
 }
 
 * {
@@ -148,6 +172,103 @@ html {
 }
 ::-webkit-scrollbar-corner {
   background: #09090b;
+}
+
+/* ── Motion primitives — Publisher Hub design system ─────────────────────────
+   Built on the --motion-* tokens above. Reusable classes so every surface
+   picks up the identical feel; nothing here is Placement-Performance-specific
+   except where a comment says so. */
+
+/* Hover lift — Card(interactive)/KPITile. 2px translate, no shadow bloom. */
+.mp-lift {
+  transition: transform var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease);
+}
+.mp-lift:hover {
+  transform: translateY(-2px);
+  border-color: var(--color-border-strong);
+}
+
+/* Press feedback — Button. Owns Button's whole hover+press transition (not
+   layered alongside Tailwind's transition-colors utility) so there's one
+   source of truth for its timing instead of two transition declarations
+   racing on the same longhand properties. */
+.mp-press {
+  transition-property: transform, background-color, border-color, color;
+  transition-duration: var(--motion-fast);
+  transition-timing-function: var(--motion-ease);
+}
+.mp-press:active {
+  transform: scale(0.98);
+}
+
+/* Content entrance — fade + slide up, staggered per-item via an inline
+   animation-delay set by the caller (see PartnershipsTab.tsx). CSS
+   `animation` only plays once on mount, which is exactly the "arrives once,
+   doesn't replay on every re-render" behavior entrances want — a row that's
+   still present across a re-sort doesn't re-animate; a genuinely new row
+   (first load, or a filter that changes the result set) does. */
+.mp-entrance {
+  animation: mp-entrance-kf var(--motion-medium) var(--motion-ease) both;
+}
+@keyframes mp-entrance-kf {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* Skeleton shimmer — shape-of-content loading placeholders (Skeleton.tsx). */
+.mp-skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--color-surface-raised);
+}
+.mp-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.06), transparent);
+  animation: mp-shimmer-kf 1.6s ease-in-out infinite;
+}
+@keyframes mp-shimmer-kf {
+  0%   { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+/* Sliding tab indicator — TabGroup.tsx. Left/width transition on the pill
+   that tracks whichever tab is active. */
+.mp-tab-indicator {
+  transition: left var(--motion-medium) var(--motion-ease), width var(--motion-medium) var(--motion-ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mp-lift, .mp-press, .mp-tab-indicator { transition: none; }
+  .mp-lift:hover { transform: none; }
+  .mp-press:active { transform: none; }
+  .mp-entrance { animation: none; opacity: 1; transform: none; }
+  .mp-skeleton::after { animation: none; }
+}
+
+/* ── morpheus wordmark — header logotype (app/page.tsx) ──────────────────────
+   The header itself always renders on the app's dark bg-zinc-950 — there is no
+   app-level light theme to switch into — so these colors are fixed, not tied to
+   the visitor's OS color-scheme preference. (A prior prefers-color-scheme:light
+   media query here made the wordmark flip to dark-on-dark for anyone whose OS
+   was set to light mode, even though the header stayed dark — that's what made
+   it read as dim gray/illegible. Removed rather than patched around.) */
+.mp-wordmark-text {
+  color: var(--color-text); /* #E8EBED — bright, matches the header's other white text */
+}
+.mp-wordmark-dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-left: 1px;
+  vertical-align: baseline; /* aligns exactly to the text baseline — text-bottom sat below it
+                               (that line includes descender room), which read as "dropped" */
+  border-radius: 9999px;
+  background: var(--color-positive);
+}
+.mp-wordmark-byline {
+  color: var(--color-text-tertiary); /* quiet gray — subordinate to the wordmark, not competing */
 }
 
 /* ── Focus ring — DealMaker teal ──────────────────────────────────────────── */

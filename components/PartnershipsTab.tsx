@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { PartnershipRow, PartnershipVariant } from '@/lib/sheets';
 import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
 import { safeExternalUrl } from '@/lib/safe-url';
-import { Card, ControlStrip, PageHeader, DataTable, KPITile, Button, Tab, VariantGroup, roasColor, MultiSelectFilter } from '@/components/ds';
+import { Card, ControlStrip, PageHeader, DataTable, KPITile, Button, Tab, VariantGroup, roasColor, MultiSelectFilter, Skeleton, useCountUp } from '@/components/ds';
 import type { DataTableColumn, VariantGroupItem } from '@/components/ds';
 import { useDeepLink } from '@/lib/urlState';
 import { Line } from 'react-chartjs-2';
@@ -107,13 +107,29 @@ function Highlight({ text, query }: { text: string; query: string }) {
   );
 }
 
-function SkeletonCard() {
+// Shape-matched loading placeholder for a KPITile — label bar + big value bar, same
+// proportions as the real tile, shimmering (mp-skeleton) instead of a flat pulse.
+function SkeletonKPITile() {
   return (
-    <Card className="animate-pulse">
-      <div className="h-3 bg-border-strong rounded w-1/2 mb-3" />
-      <div className="h-7 bg-border-strong rounded w-2/3 mb-2" />
-      <div className="h-3 bg-border-strong rounded w-1/3" />
+    <Card className="flex flex-col items-center justify-center gap-2 p-4">
+      <Skeleton className="h-3 w-14" />
+      <Skeleton className="h-7 w-20" />
     </Card>
+  );
+}
+
+// Shape-matched loading placeholder for one Send Log row — date/publisher/placement cells
+// plus a run of metric-column bars, same left-to-right rhythm as the real row.
+function SkeletonSendLogRow() {
+  return (
+    <div className="flex items-center gap-3 px-4 py-3.5 border-b border-border">
+      <Skeleton className="h-3.5 w-14" />
+      <Skeleton className="h-3.5 w-24" />
+      <Skeleton className="h-3.5 flex-1" />
+      <Skeleton className="h-3.5 w-16" />
+      <Skeleton className="h-3.5 w-16" />
+      <Skeleton className="h-3.5 w-16" />
+    </div>
   );
 }
 
@@ -792,6 +808,30 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
   const totalFundedCount = sendLogTotals.funded ?? 0;
   const overallRoas      = sendLogTotals.roas ?? 0;
 
+  // KPI tile count-up — animates each tile's displayed number from its previous value to the
+  // new one (on load AND whenever filters/date range change the totals above), --motion-medium.
+  // Feeds the fractional mid-flight number straight into the same fmtC/fmtN/fmtP formatters the
+  // final value already uses (all Math.round-based), so there's no separate rounding step and
+  // no float artifacts, mid-count or at rest.
+  const totalSpendAnim       = useCountUp(totalSpend);
+  const totalFundedAnim      = useCountUp(totalFunded);
+  const totalTrafficAnim     = useCountUp(totalTraffic);
+  const totalStartsAnim      = useCountUp(totalStarts);
+  const totalTofuAmountAnim  = useCountUp(totalTofuAmount);
+  const totalFundedCountAnim = useCountUp(totalFundedCount);
+  const overallRoasAnim      = useCountUp(overallRoas);
+
+  // Remounts the KPI tile block (and therefore replays its .mp-entrance stagger) whenever a
+  // filter genuinely changes the totals above — every input computeSendLogTotals' source
+  // (effectiveRows) actually depends on. Deliberately NOT keyed on the animated *Anim values
+  // themselves, which change every animation frame — only on the filter inputs.
+  const kpiEntranceKey = [
+    dateRange, customStart, customEnd,
+    selectedPublishers.join(','), publisherFilterMode,
+    selectedSendCategories.join(','), sendCategoryFilterMode,
+    groupByPublisher, logSearch,
+  ].join('|');
+
   // Publisher aggregates — used for grouped Send Log view and Top Publishers sidebar
   const publisherAggregates = useMemo(() => {
     const map = new Map<string, { sends: number; spend: number; fundedDollars: number; starts: number; traffic: number }>();
@@ -941,10 +981,10 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
     return (
       <div className="space-y-6">
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-          {[0,1,2,3].map(i => <SkeletonCard key={i} />)}
+          {[0, 1, 2, 3].map(i => <SkeletonKPITile key={i} />)}
         </div>
-        <Card className="animate-pulse space-y-3">
-          {[0,1,2].map(i => <div key={i} className="h-4 bg-border-strong rounded w-full" />)}
+        <Card padding="none">
+          {[0, 1, 2, 3, 4, 5].map(i => <SkeletonSendLogRow key={i} />)}
         </Card>
       </div>
     );
@@ -1006,20 +1046,24 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
 
       {/* KPI tiles — ordered to match the Send Log's own column order (Totals group, then
           ROAS): Spend/Traffic/Starts, then TOFU $/Funded/Funded $, then ROAS alone as the
-          full-width hero tile. */}
-      <div className="space-y-2">
+          full-width hero tile. Each tile's number counts up (useCountUp above) on every render
+          of this block. The block itself is keyed on the active filters so a genuine filter
+          change remounts it — a fresh mount is what replays the .mp-entrance fade+slide-up
+          stagger; without this the 7 tiles are permanent DOM nodes that would only ever
+          animate in once, on first load. */}
+      <div key={kpiEntranceKey} className="space-y-2">
         <div className="grid grid-cols-3 gap-2">
-          <KPITile label="Spend" value={fmtC(totalSpend)} />
-          <KPITile label="Traffic" value={fmtN(totalTraffic)} />
-          <KPITile label="Starts" value={fmtN(totalStarts)} />
+          <KPITile className="mp-entrance" style={{ animationDelay: '0ms' }} label="Spend" value={fmtC(totalSpendAnim)} />
+          <KPITile className="mp-entrance" style={{ animationDelay: '30ms' }} label="Traffic" value={fmtN(totalTrafficAnim)} />
+          <KPITile className="mp-entrance" style={{ animationDelay: '60ms' }} label="Starts" value={fmtN(totalStartsAnim)} />
         </div>
         <div className="grid grid-cols-3 gap-2">
-          <KPITile label="TOFU $" value={totalTofuAmount > 0 ? fmtC(totalTofuAmount) : '—'} />
-          <KPITile label="Funded" value={fmtN(totalFundedCount)} />
-          <KPITile label="Funded $" value={fmtC(totalFunded)} />
+          <KPITile className="mp-entrance" style={{ animationDelay: '90ms' }} label="TOFU $" value={totalTofuAmount > 0 ? fmtC(totalTofuAmountAnim) : '—'} />
+          <KPITile className="mp-entrance" style={{ animationDelay: '120ms' }} label="Funded" value={fmtN(totalFundedCountAnim)} />
+          <KPITile className="mp-entrance" style={{ animationDelay: '150ms' }} label="Funded $" value={fmtC(totalFundedAnim)} />
         </div>
         <div className="grid grid-cols-3 gap-2">
-          <KPITile label="ROAS" value={fmtP(overallRoas)} valueClassName={roasColor(overallRoas)} className="col-span-3" />
+          <KPITile className="mp-entrance col-span-3" style={{ animationDelay: '180ms' }} label="ROAS" value={fmtP(overallRoasAnim)} valueClassName={roasColor(overallRoas)} />
         </div>
       </div>
 
@@ -1094,6 +1138,7 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
           rows={publisherAggregates}
           rowKey={p => p.publisher}
           onRowClick={canNav ? (p => onOpenPublisherInDIS!(p.publisher)) : undefined}
+          entranceStagger
         />
       ) : (
         <Card padding="none">
@@ -1241,7 +1286,8 @@ Rules: No markdown. No hashtags. No preamble. Each pattern must reference a diff
                     return (
                       <tr
                         key={rowKey}
-                        className="transition-colors align-middle cursor-pointer group hover:bg-surface-raised"
+                        style={{ transitionDuration: 'var(--motion-fast)', animationDelay: `${Math.min(i, 8) * 30}ms` }}
+                        className="mp-entrance transition-colors align-middle cursor-pointer group hover:bg-surface-raised"
                         onClick={() => setModalRow(row)}
                       >
                         <td style={{ position: 'sticky', left: stickyLeft.date, zIndex: 10 }} className={`px-4 py-3.5 text-text-secondary whitespace-nowrap overflow-hidden text-ellipsis border-b border-r border-border ${stickyBg}`}>{row.date}</td>

@@ -21,7 +21,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 export default function Button({ variant = 'secondary', className = '', ...rest }: ButtonProps) {
   return (
     <button
-      className={`text-body font-medium px-3 py-1.5 rounded-[var(--radius-sm)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${VARIANT_CLASS[variant]} ${className}`}
+      className={`mp-press text-body font-medium px-3 py-1.5 rounded-[var(--radius-sm)] disabled:opacity-40 disabled:cursor-not-allowed ${VARIANT_CLASS[variant]} ${className}`}
       {...rest}
     />
   );

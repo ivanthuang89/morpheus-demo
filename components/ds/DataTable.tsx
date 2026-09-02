@@ -39,6 +39,16 @@ export interface DataTableProps<T> {
   onSortChange?: (key: string) => void;
   emptyMessage?: string;
   className?: string;
+  /**
+   * Opt-in fade+slide-up entrance, staggered per row (--motion-medium, capped
+   * at 8 rows' worth of delay so a long table doesn't cascade for seconds).
+   * CSS `animation` only plays once per mount, so this naturally replays for
+   * rows that are genuinely new (first load, or a filter that changes which
+   * rows appear) and does NOT replay for a row that persists across a
+   * re-sort — same DOM node, no remount, no re-trigger. Off by default so
+   * existing DataTable callers are unaffected until they opt in.
+   */
+  entranceStagger?: boolean;
 }
 
 function alignClassFor<T>(col: DataTableColumn<T>): string {
@@ -60,6 +70,7 @@ export default function DataTable<T>({
   onSortChange,
   emptyMessage = 'No data',
   className = '',
+  entranceStagger = false,
 }: DataTableProps<T>) {
   return (
     <Card padding="none" className={`overflow-hidden ${className}`}>
@@ -115,11 +126,15 @@ export default function DataTable<T>({
                 </td>
               </tr>
             ) : (
-              rows.map(row => (
+              rows.map((row, i) => (
                 <tr
                   key={rowKey(row)}
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
-                  className={`transition-colors ${onRowClick ? 'cursor-pointer hover:bg-surface-raised group' : ''}`}
+                  style={{
+                    transitionDuration: 'var(--motion-fast)',
+                    ...(entranceStagger ? { animationDelay: `${Math.min(i, 8) * 30}ms` } : {}),
+                  }}
+                  className={`transition-colors ${entranceStagger ? 'mp-entrance' : ''} ${onRowClick ? 'cursor-pointer hover:bg-surface-raised group' : ''}`}
                 >
                   {columns.map((col, i) => (
                     <td

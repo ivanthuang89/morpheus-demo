@@ -20,6 +20,10 @@ function str(v: unknown): string {
   return typeof v === 'string' ? v : '';
 }
 
+function strArray(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+}
+
 function slugify(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 }
@@ -35,6 +39,8 @@ export async function POST(req: NextRequest) {
       placementSearch: str(body.placementSearch),
       keyword: str(body.keyword),
       sendTypeFilter: SEND_TYPE_FILTERS.has(body.sendTypeFilter) ? body.sendTypeFilter : 'all',
+      selectedSendCategories: strArray(body.selectedSendCategories),
+      sendCategoryFilterMode: body.sendCategoryFilterMode === 'exclude' ? 'exclude' : 'include',
       repoDateFilter: DATE_FILTERS.has(body.repoDateFilter) ? body.repoDateFilter : 'all',
       repoCustomStart: str(body.repoCustomStart),
       repoCustomEnd: str(body.repoCustomEnd),

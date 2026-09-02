@@ -69,6 +69,7 @@ async function fetchContentAnalysisRows(): Promise<ContentAnalysisRow[]> {
       pdfUrl: r[10]?.toString().trim() ?? '',
       placementText: r[11]?.toString().trim() ?? '',
       headline: r[12]?.toString().trim() ?? '',
+      sendCategory: '', // this digest path doesn't cross-reference Looker (no ROAS matching either)
       isSplit: false,
       variantLabel: '',
       variantCount: 0,

@@ -796,6 +796,22 @@ function ViewPdfLink({ pdfUrl, className = '' }: { pdfUrl: string; className?: s
   );
 }
 
+// Send Category pill — same quiet, neutral treatment as the identical pill in Placement
+// Performance's Send Log (PartnershipsTab.tsx): surface-raised bg + text-secondary for a real
+// category, plain text-tertiary "Uncategorized" for null. Reads as context, not decoration.
+// For an A/B group this is rendered ONCE on the group (see the VariantGroup title below), not
+// per variant — send_category is a placement-level dimension, identical across every variant.
+function SendCategoryPill({ category }: { category?: string }) {
+  const trimmed = category?.trim();
+  return trimmed ? (
+    <span className="text-micro font-medium px-1.5 py-0.5 rounded-full bg-surface-raised text-text-secondary">
+      {trimmed}
+    </span>
+  ) : (
+    <span className="text-micro text-text-tertiary">Uncategorized</span>
+  );
+}
+
 // One card's content (headline, angle, full placement text — no expand) on the left,
 // its performance StatRail on the right, across one consistent gutter — content never
 // mixes with performance numbers. Used for standalone (non-split, or singleton-group) cards.
@@ -819,6 +835,7 @@ function RepoRowBody({ row, keyword }: {
             <span className="text-text font-medium">{row.publisher}</span>
             {row.issuer && <><span className="mx-1.5 text-border-strong">·</span><span>{row.issuer}</span></>}
             {row.placement && <><span className="mx-1.5 text-border-strong">·</span><span>{row.placement}</span></>}
+            <span className="ml-1.5"><SendCategoryPill category={row.sendCategory} /></span>
             {row.isSplit && (
               // This placement IS a split test in Looker, but this specific sheet row is
               // the only variant whose creative got captured — say so plainly instead of
@@ -885,6 +902,10 @@ function ContentRepoView({ caStats, disRows }: {
   const [repoCustomEnd, setRepoCustomEnd] = useState('');
   const [repoSortOrder, setRepoSortOrder] = useState<'newest' | 'oldest' | 'roas_desc' | 'roas_asc'>('newest');
   const [sendTypeFilter, setSendTypeFilter] = useState<'all' | 'split' | 'standard'>('all');
+  // Send Category filter — Include/Exclude, same convention as Placement Performance's
+  // pp_category and Newsletter Library's nl_category.
+  const [selectedSendCategories, setSelectedSendCategories] = useState<string[]>([]);
+  const [sendCategoryFilterMode, setSendCategoryFilterMode] = useState<'include' | 'exclude'>('include');
   const [exportingDoc, setExportingDoc] = useState(false);
   const [exportError, setExportError] = useState('');
   const [exportFilename, setExportFilename] = useState('');
@@ -917,6 +938,13 @@ function ContentRepoView({ caStats, disRows }: {
   const { setValue: setCrStartParam } = useDeepLink('cr_start', raw => setRepoCustomStart(raw));
   const { setValue: setCrEndParam } = useDeepLink('cr_end', raw => setRepoCustomEnd(raw));
   const { setValue: setCrSearchParam } = useDeepLink('cr_search', raw => setKeyword(raw));
+  // cr_category — Send Category Include/Exclude, same leading-`!`-for-exclude +
+  // comma-joined encoding as Placement Performance's pp_category / Newsletter Library's nl_category.
+  const { setValue: setCrCategoryParam } = useDeepLink('cr_category', raw => {
+    const exclude = raw.startsWith('!');
+    const list = (exclude ? raw.slice(1) : raw).split(',').map(s => s.trim()).filter(Boolean);
+    if (list.length > 0) { setSelectedSendCategories(list); setSendCategoryFilterMode(exclude ? 'exclude' : 'include'); }
+  });
 
   // Refs for URL restore (immutable after mount — store target values from URL)
   const refPlacement = useRef('');
@@ -951,7 +979,8 @@ function ContentRepoView({ caStats, disRows }: {
     setCrStartParam(repoDateFilter === 'custom' && repoCustomStart ? repoCustomStart : null);
     setCrEndParam(repoDateFilter === 'custom' && repoCustomEnd ? repoCustomEnd : null);
     setCrSearchParam(keyword || null);
-  }, [pubFilter, placementFilter, issuerFilter, repoSortOrder, sendTypeFilter, crView, repoDateFilter, repoCustomStart, repoCustomEnd, keyword]); // eslint-disable-line react-hooks/exhaustive-deps
+    setCrCategoryParam(selectedSendCategories.length > 0 ? (sendCategoryFilterMode === 'exclude' ? '!' : '') + selectedSendCategories.join(',') : null);
+  }, [pubFilter, placementFilter, issuerFilter, repoSortOrder, sendTypeFilter, crView, repoDateFilter, repoCustomStart, repoCustomEnd, keyword, selectedSendCategories, sendCategoryFilterMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     fetch('/api/content-analysis')
@@ -1003,7 +1032,7 @@ function ContentRepoView({ caStats, disRows }: {
     hasRestoredRef.current = true;
   }, [issuers, placementFilter, issuerFilter]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const isFiltering = pubFilter || issuerFilter || placementFilter || placementSearch.trim() || keyword.trim() || sendTypeFilter !== 'all';
+  const isFiltering = pubFilter || issuerFilter || placementFilter || placementSearch.trim() || keyword.trim() || sendTypeFilter !== 'all' || selectedSendCategories.length > 0;
 
   // Plain-language summary of active filters for the export confirmation modal —
   // only the ones actually set, plus time range which always shows (falls back to "All Time").
@@ -1015,6 +1044,9 @@ function ContentRepoView({ caStats, disRows }: {
     if (placementSearch.trim()) lines.push({ label: 'Placement includes', value: `"${placementSearch.trim()}"` });
     if (keyword.trim()) lines.push({ label: 'Keyword', value: `"${keyword.trim()}"` });
     if (sendTypeFilter !== 'all') lines.push({ label: 'Send type', value: sendTypeFilter === 'split' ? 'Split / A/B tests only' : 'Standard sends only' });
+    if (selectedSendCategories.length > 0) {
+      lines.push({ label: sendCategoryFilterMode === 'exclude' ? 'Excluding category' : 'Send category', value: selectedSendCategories.join(', ') });
+    }
     const timeRange = repoDateFilter === 'all'
       ? 'All Time'
       : repoDateFilter === 'custom'
@@ -1022,7 +1054,7 @@ function ContentRepoView({ caStats, disRows }: {
       : repoDateFilter;
     lines.push({ label: 'Time range', value: timeRange });
     return lines;
-  }, [pubFilter, issuerFilter, placementFilter, placementSearch, keyword, sendTypeFilter, repoDateFilter, repoCustomStart, repoCustomEnd]);
+  }, [pubFilter, issuerFilter, placementFilter, placementSearch, keyword, sendTypeFilter, selectedSendCategories, sendCategoryFilterMode, repoDateFilter, repoCustomStart, repoCustomEnd]);
 
   const dateFilteredRows = useMemo(() => {
     if (repoDateFilter === 'all') return allRows;
@@ -1044,6 +1076,20 @@ function ContentRepoView({ caStats, disRows }: {
     });
   }, [allRows, repoDateFilter, repoCustomStart, repoCustomEnd]);
 
+  // Send Category filter options — derived from the date-filtered (but not yet
+  // category-filtered) period, same convention as Placement Performance/Newsletter Library,
+  // so every category that exists in the period stays selectable regardless of what's
+  // currently chosen.
+  const { sendCategoriesInPeriod, hasUncategorizedInPeriod } = useMemo(() => {
+    const set = new Set<string>();
+    let hasUncategorized = false;
+    for (const r of dateFilteredRows) {
+      const c = (r.sendCategory ?? '').trim();
+      if (c) set.add(c); else hasUncategorized = true;
+    }
+    return { sendCategoriesInPeriod: Array.from(set).sort(), hasUncategorizedInPeriod: hasUncategorized };
+  }, [dateFilteredRows]);
+
   const filtered = useMemo(() => {
     const q = keyword.trim().toLowerCase();
     let out = dateFilteredRows;
@@ -1053,6 +1099,13 @@ function ContentRepoView({ caStats, disRows }: {
     if (issuerFilter) out = out.filter(r => r.issuer === issuerFilter);
     if (sendTypeFilter === 'split') out = out.filter(r => r.isSplit);
     else if (sendTypeFilter === 'standard') out = out.filter(r => !r.isSplit);
+    if (selectedSendCategories.length > 0) {
+      out = out.filter(r => {
+        const key = (r.sendCategory ?? '').trim() || 'uncategorized';
+        const isSelected = selectedSendCategories.includes(key);
+        return sendCategoryFilterMode === 'include' ? isSelected : !isSelected;
+      });
+    }
     if (q) out = out.filter(r =>
       r.placementText.toLowerCase().includes(q) ||
       r.angle.toLowerCase().includes(q) ||
@@ -1072,10 +1125,10 @@ function ContentRepoView({ caStats, disRows }: {
       const bTime = parseDisDate(b.date)?.getTime() ?? 0;
       return repoSortOrder === 'newest' ? bTime - aTime : aTime - bTime;
     });
-  }, [dateFilteredRows, pubFilter, placementFilter, placementSearch, issuerFilter, sendTypeFilter, keyword, repoSortOrder]);
+  }, [dateFilteredRows, pubFilter, placementFilter, placementSearch, issuerFilter, sendTypeFilter, selectedSendCategories, sendCategoryFilterMode, keyword, repoSortOrder]);
 
   // Reset page on filter change
-  useEffect(() => { setPage(1); }, [pubFilter, placementFilter, placementSearch, issuerFilter, sendTypeFilter, keyword, repoDateFilter, repoCustomStart, repoCustomEnd, repoSortOrder]);
+  useEffect(() => { setPage(1); }, [pubFilter, placementFilter, placementSearch, issuerFilter, sendTypeFilter, selectedSendCategories, sendCategoryFilterMode, keyword, repoDateFilter, repoCustomStart, repoCustomEnd, repoSortOrder]);
 
   // Clusters variants of the same split send together — reuses groupKey/isSplit already
   // computed server-side from the variant-grain Looker data, no extra work here beyond
@@ -1131,7 +1184,7 @@ function ContentRepoView({ caStats, disRows }: {
 
   const shownRowCount = shownDisplay.reduce((n, item) => n + (item.kind === 'group' ? item.rows.length : 1), 0);
 
-  function clearFilters() { setPubFilter(''); setPlacementFilter(''); setPlacementSearch(''); setIssuerFilter(''); setKeyword(''); setSendTypeFilter('all'); }
+  function clearFilters() { setPubFilter(''); setPlacementFilter(''); setPlacementSearch(''); setIssuerFilter(''); setKeyword(''); setSendTypeFilter('all'); setSelectedSendCategories([]); setSendCategoryFilterMode('include'); }
 
   async function exportReviewDoc() {
     setExportingDoc(true);
@@ -1143,6 +1196,7 @@ function ContentRepoView({ caStats, disRows }: {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           pubFilter, issuerFilter, placementFilter, placementSearch, keyword, sendTypeFilter,
+          selectedSendCategories, sendCategoryFilterMode,
           repoDateFilter, repoCustomStart, repoCustomEnd, repoSortOrder,
         }),
       });
@@ -1248,6 +1302,18 @@ function ContentRepoView({ caStats, disRows }: {
             <option value="roas_desc">ROAS: High to Low</option>
             <option value="roas_asc">ROAS: Low to High</option>
           </select>
+
+          {(sendCategoriesInPeriod.length > 0 || hasUncategorizedInPeriod) && (
+            <MultiSelectFilter
+              options={hasUncategorizedInPeriod ? [...sendCategoriesInPeriod, 'uncategorized'] : sendCategoriesInPeriod}
+              selected={selectedSendCategories}
+              onChangeSelected={setSelectedSendCategories}
+              mode={sendCategoryFilterMode}
+              onChangeMode={setSendCategoryFilterMode}
+              emptyLabel="All categories"
+              optionLabels={{ uncategorized: 'Uncategorized' }}
+            />
+          )}
 
           <SearchableSelect
             options={publishers}
@@ -1399,7 +1465,13 @@ function ContentRepoView({ caStats, disRows }: {
                 return (
                   <div key={item.key} className="px-5 py-4">
                     <VariantGroup
-                      title={`${first.publisher}${first.issuer ? ` · ${first.issuer}` : ''} · ${first.groupPlacement || first.placement} · ${first.date}`}
+                      title={
+                        <>
+                          {first.publisher}{first.issuer ? ` · ${first.issuer}` : ''} · {first.groupPlacement || first.placement} · {first.date}
+                          {' '}
+                          <SendCategoryPill category={first.sendCategory} />
+                        </>
+                      }
                       items={vgItems}
                       totalCount={trueVariantCount}
                       raised
@@ -4936,19 +5008,22 @@ export default function DISTab({
                   optionLabels={{ uncategorized: 'Uncategorized' }}
                 />
               )}
+              {/* Fixed (not flex-1) widths — a stretched search box was claiming its whole
+                  row's remaining width, which pushed "Search clients" onto an otherwise-empty
+                  row below. Un-stretched, both searches wrap in naturally with everything else. */}
               <SearchableSelect
                 options={data?.publishers ?? []}
                 value={publisherSearch}
                 onChange={v => { setPublisherSearch(v); if (v) setSelectedPublisher(v); else setSelectedPublisher(null); }}
                 placeholder="Search publishers…"
-                className="flex-1 min-w-[200px]"
+                className="w-[180px] shrink-0"
               />
               <SearchableSelect
                 options={data?.clients ?? []}
                 value={selectedClient}
                 onChange={v => { setSelectedClient(v); setSelectedPublisher(null); }}
                 placeholder="Search clients…"
-                className="min-w-[160px]"
+                className="w-[160px] shrink-0"
               />
               {(publisherSearch || selectedClient) && (
                 <Button variant="secondary" onClick={() => { setPublisherSearch(''); setSelectedClient(''); setSelectedPublisher(null); }}>

@@ -74,6 +74,10 @@ export const URL_PARAM_SCHEMA: UrlParamDef[] = [
   { key: 'cr_start', scope: 'content-repo' },
   { key: 'cr_end', scope: 'content-repo' },
   { key: 'cr_search', scope: 'content-repo' },
+  // cr_category — Send Category Include/Exclude, same leading-`!`-for-exclude + comma-joined
+  // encoding as Placement Performance's pp_category and Newsletter Library's nl_category. New:
+  // Content Repository had no send-category dimension at all before this.
+  { key: 'cr_category', scope: 'content-repo' },
 
   // Matchmaker — scope 'dis' matches the canonical `tab` value (disTabMap's matchmaker ->
   // 'dis'). dis_mode is a first-class param: 'issuer' (Plan a Campaign) or 'publisher' (Fill a

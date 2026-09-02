@@ -24,6 +24,11 @@ export interface ContentAnalysisRow {
   pdfUrl: string;
   placementText: string;
   headline: string; // col M — real verbatim headline; empty for rows written before this field existed
+  // Looker int_partnership_metrics.send_category (Committed | Sponsored Content | Ongoing |
+  // Remnant | ... | '' for uncategorized) — a placement-level dimension, so it's identical
+  // across every variant of a split test. Sourced from whichever Looker match (variant-level
+  // or placement-level) resolved below; empty when nothing matched.
+  sendCategory: string;
   // Split-test (A/B) metadata — derived from the same variant-grain Looker data already
   // fetched for ROAS matching below, no extra query. isSplit is true whenever this card's
   // placement has >1 distinct variant_record_id in Looker, even if this specific row's
@@ -153,6 +158,7 @@ export async function getContentAnalysisRows(): Promise<ContentAnalysisRow[]> {
         pdfUrl: r[10]?.toString().trim() ?? '',
         placementText: r[11]?.toString().trim() ?? '',
         headline: r[12]?.toString().trim() ?? '',
+        sendCategory: '',
         isSplit: false,
         variantLabel: '',
         variantCount: 0,
@@ -297,6 +303,11 @@ export async function getContentAnalysisRows(): Promise<ContentAnalysisRow[]> {
         row.fundedDollars = variant.fundedDollars;
         row.tofuDollars = variant.tofuDollars;
         row.funded = variant.funded;
+        // send_category is a placement-level dimension (identical across every variant of
+        // the same split test) — prefer the variant match's own value, but fall back to the
+        // placement-level `best` match in case this specific variant row's category came back
+        // blank while the placement-level query still resolved one.
+        row.sendCategory = variant.sendCategory || best?.sendCategory || '';
         claimedVariantIds.add(variant.variantRecordId);
         matched++;
         variantMatched++;
@@ -306,6 +317,7 @@ export async function getContentAnalysisRows(): Promise<ContentAnalysisRow[]> {
       if (best) {
         row.roas = best.fundedRoas;
         row.roasConfirmed = true;
+        row.sendCategory = best.sendCategory || '';
         row.spend = best.spend;
         row.fundedDollars = best.fundedDollars;
         row.tofuDollars = best.tofuDollars;

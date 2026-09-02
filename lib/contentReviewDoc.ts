@@ -81,6 +81,8 @@ export interface ContentReviewFilters {
   placementSearch: string;
   keyword: string;
   sendTypeFilter: 'all' | 'split' | 'standard';
+  selectedSendCategories: string[];
+  sendCategoryFilterMode: 'include' | 'exclude';
   repoDateFilter: 'all' | '2025' | '2026' | 'custom';
   repoCustomStart: string;
   repoCustomEnd: string;
@@ -120,6 +122,13 @@ export function filterAndSortContentRows(allRows: ContentAnalysisRow[], f: Conte
   // variant-grain Looker data for each card — no separate split-detection logic here.
   if (f.sendTypeFilter === 'split') out = out.filter(r => r.isSplit);
   else if (f.sendTypeFilter === 'standard') out = out.filter(r => !r.isSplit);
+  if (f.selectedSendCategories.length > 0) {
+    out = out.filter(r => {
+      const key = (r.sendCategory ?? '').trim() || 'uncategorized';
+      const isSelected = f.selectedSendCategories.includes(key);
+      return f.sendCategoryFilterMode === 'include' ? isSelected : !isSelected;
+    });
+  }
   if (q) {
     out = out.filter(r =>
       r.placementText.toLowerCase().includes(q) ||
@@ -153,6 +162,10 @@ export function summarizeFilters(f: ContentReviewFilters): string {
   if (f.keyword.trim()) parts.push(`Keyword "${f.keyword.trim()}"`);
   if (f.sendTypeFilter === 'split') parts.push('Split / A/B tests only');
   else if (f.sendTypeFilter === 'standard') parts.push('Standard sends only');
+  if (f.selectedSendCategories.length > 0) {
+    const prefix = f.sendCategoryFilterMode === 'exclude' ? 'Excluding' : 'Category';
+    parts.push(`${prefix}: ${f.selectedSendCategories.join(', ')}`);
+  }
   if (f.repoDateFilter === 'custom') parts.push(`${f.repoCustomStart || '…'} to ${f.repoCustomEnd || '…'}`);
   else if (f.repoDateFilter !== 'all') parts.push(f.repoDateFilter);
   if (parts.length === 0) return 'All Time · All Content';

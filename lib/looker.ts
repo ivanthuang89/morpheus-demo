@@ -573,6 +573,7 @@ export interface LookerVariantRow {
   client:          string;  // portal_name
   publisher:       string;
   placement:       string;
+  sendCategory:    string;  // int_partnership_metrics.send_category — a placement-level dimension, so every variant of the same split test shares one value
   variantRecordId: string;
   variantLabel:    string;
   headline:        string;
@@ -614,6 +615,7 @@ export async function fetchNewsletterVariantData(): Promise<LookerVariantRow[]> 
     'int_partnership_metrics.portal_name',
     'int_partnership_metrics.publisher',
     'int_partnership_metrics.placement',
+    'int_partnership_metrics.send_category',
     'int_partnership_metrics.variant_record_id',
     'int_partnership_metrics.variant_label',
     'int_partnership_metrics.headline',
@@ -645,6 +647,7 @@ export async function fetchNewsletterVariantData(): Promise<LookerVariantRow[]> 
         client:          String(r['int_partnership_metrics.portal_name'] ?? ''),
         publisher:       String(r['int_partnership_metrics.publisher'] ?? ''),
         placement:       String(r['int_partnership_metrics.placement'] ?? ''),
+        sendCategory:    String(r['int_partnership_metrics.send_category'] ?? ''),
         variantRecordId: String(r['int_partnership_metrics.variant_record_id']),
         variantLabel:    String(r['int_partnership_metrics.variant_label'] ?? ''),
         headline:        String(r['int_partnership_metrics.headline'] ?? ''),

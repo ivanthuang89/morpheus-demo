@@ -38,8 +38,9 @@ export interface VariantGroupItem {
 }
 
 export interface VariantGroupProps {
-  /** e.g. "Morning Brew · Daily Brew Primary · 8/15/2026" */
-  title: string;
+  /** e.g. "Morning Brew · Daily Brew Primary · 8/15/2026". Usually a plain string;
+   * accepts ReactNode so callers can append e.g. a send-category pill. */
+  title: ReactNode;
   items: VariantGroupItem[];
   /**
    * True variant count for this send (e.g. from Looker), when it's more than

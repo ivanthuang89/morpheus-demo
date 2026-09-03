@@ -9,6 +9,7 @@ import { fetchDailyPacingData, fetchGeoData, groupLookerDailyRows } from '@/lib/
 // import { buildAgeContext, type AgeRow } from '@/lib/sheets';
 // import { fetchAgeData } from '@/lib/looker';
 import { fetchDISRows, buildDISContext, buildDISIssuerContext, getDisAuth, type DisRow } from '@/lib/dis';
+import { computeRoasTrend, computeBreakdown, computeOutlierImpact } from '@/lib/aggregates';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300; // 5 minutes — DIS analyze can take 2+ min with large context
@@ -35,6 +36,80 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
     }),
   ]);
 }
+
+// ── Planning Agent Phase B — aggregate tools ────────────────────────────────────
+// Deterministic, computed aggregates (lib/aggregates.ts) exposed as Anthropic tools so
+// the agent can get exact spend-weighted numbers for portfolio-level questions instead
+// of eyeballing rows. Scoped ONLY to the Planning Agent's real chat turn (gated by the
+// enableAggregateTools flag the client sets on that one call site) — the matchmaker's
+// one-shot explain/follow-up calls are untouched and keep using the plain stream below.
+const AGGREGATE_TOOL_DIMENSION_ENUM = ['publisher', 'category', 'issuer'] as const;
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const aggregateTools: any[] = [
+  {
+    name: 'get_roas_trend',
+    description:
+      'Get EXACT, computed spend-weighted ROAS (sum of funded $ / sum of spend, never an average of per-row ROAS) grouped by year or month, across the send corpus. Use this for any question about ROAS trend over time ("how did ROAS trend 2025 vs 2026", "ROAS by month this year"). Optionally scope to one issuer, publisher, or send category. Quote the returned numbers exactly — do not recompute or estimate from context rows.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        groupBy: { type: 'string', enum: ['year', 'month'], description: 'Defaults to year.' },
+        issuer: { type: 'string', description: 'Optional — scope to sends for this issuer (loose/substring match).' },
+        publisher: { type: 'string', description: 'Optional — scope to sends for this publisher.' },
+        category: { type: 'string', description: 'Optional — scope to sends in this send category.' },
+      },
+    },
+    run: async (input: { groupBy?: 'year' | 'month'; issuer?: string; publisher?: string; category?: string }) => {
+      const result = await computeRoasTrend({ groupBy: input.groupBy ?? 'year', issuer: input.issuer, publisher: input.publisher, category: input.category });
+      return JSON.stringify(result);
+    },
+    parse: (x: unknown) => x,
+  },
+  {
+    name: 'get_breakdown',
+    description:
+      "Get EXACT, computed spend-weighted ROAS + spend share + send count grouped by publisher, category, or issuer. Use this for 'which publishers/categories/issuers carry or drag' questions, or to see the picture with one or more entities excluded (e.g. 'ex-Pacaso, what's the breakdown by publisher'). Optionally scope to one issuer, publisher, or category first. Quote the returned numbers exactly.",
+    input_schema: {
+      type: 'object',
+      properties: {
+        dimension: { type: 'string', enum: AGGREGATE_TOOL_DIMENSION_ENUM, description: 'What to group by.' },
+        exclude: { type: 'array', items: { type: 'string' }, description: 'Optional — group values to exclude before computing (e.g. ["Pacaso"] to answer an "ex-Pacaso" question).' },
+        limit: { type: 'number', description: 'Optional — max groups to return, sorted by spend descending.' },
+        issuer: { type: 'string', description: 'Optional — scope to sends for this issuer before grouping.' },
+        publisher: { type: 'string', description: 'Optional — scope to sends for this publisher before grouping.' },
+        category: { type: 'string', description: 'Optional — scope to sends in this send category before grouping.' },
+      },
+      required: ['dimension'],
+    },
+    run: async (input: { dimension: 'publisher' | 'category' | 'issuer'; exclude?: string[]; limit?: number; issuer?: string; publisher?: string; category?: string }) => {
+      const result = await computeBreakdown(input);
+      return JSON.stringify(result);
+    },
+    parse: (x: unknown) => x,
+  },
+  {
+    name: 'get_outlier_impact',
+    description:
+      "Quantify EXACTLY how much one issuer, publisher, or category drives an aggregate: returns the overall spend-weighted ROAS, the figure for that member alone, the figure with it REMOVED, and the resulting ROAS delta. Use this for 'how much of the difference/total is [big issuer]' or 'what changes if we exclude [X]' questions. Quote the returned numbers exactly.",
+    input_schema: {
+      type: 'object',
+      properties: {
+        dimension: { type: 'string', enum: AGGREGATE_TOOL_DIMENSION_ENUM, description: 'Which kind of entity "member" refers to.' },
+        member: { type: 'string', description: 'The specific issuer/publisher/category to isolate, e.g. "Pacaso".' },
+        issuer: { type: 'string', description: 'Optional — scope to sends for this issuer first.' },
+        publisher: { type: 'string', description: 'Optional — scope to sends for this publisher first.' },
+        category: { type: 'string', description: 'Optional — scope to sends in this send category first.' },
+      },
+      required: ['dimension', 'member'],
+    },
+    run: async (input: { dimension: 'issuer' | 'publisher' | 'category'; member: string; issuer?: string; publisher?: string; category?: string }) => {
+      const result = await computeOutlierImpact(input);
+      return JSON.stringify(result);
+    },
+    parse: (x: unknown) => x,
+  },
+];
 
 // ── Module-level context cache ─────────────────────────────────────────────────
 interface ContextCache {
@@ -792,7 +867,7 @@ export async function POST(req: NextRequest) {
       clientContext, accountId, keyDates,
       accountName, dateLabel, userPreferences,
       recommendedActions, dateRange, startDate, endDate,
-      chipMode, publisher,
+      chipMode, publisher, enableAggregateTools,
     } = await req.json();
 
     // Chip mode: fast, non-streaming follow-up chip generation — fires in parallel with main response
@@ -1130,17 +1205,9 @@ export async function POST(req: NextRequest) {
 
     const systemPrompt = [userPrefsBlock, basePrompt, groundTruth, keyDatesContext, dateRangeContext, dataCoverageBlock, sheetsContext, geoContext, ageContext, dualPartnershipsContext, partnershipsContext, disContext, contentAnalysisContext, crossChannelBlock, clientContext, recommendedActionsBlock, criticalDataRulesBlock].filter(Boolean).join('');
 
-    try {
-      const stream = await anthropic.messages.stream(
-        {
-          model: 'claude-sonnet-4-5',
-          max_tokens: isAgentCall ? 4000 : 1000,
-          system: systemPrompt,
-          messages: messages,
-        },
-        isAgentCall ? { timeout: AGENT_STREAM_TIMEOUT_MS } : undefined,
-      );
+    const useAggregateTools = isAgentCall && !!enableAggregateTools;
 
+    try {
       let controllerClosed = false;
       let hasEnqueuedContent = false;
       const enc = new TextEncoder();
@@ -1161,10 +1228,43 @@ export async function POST(req: NextRequest) {
       const readable = new ReadableStream({
         async start(controller) {
           try {
-            for await (const chunk of stream) {
-              if (controllerClosed) break;
-              if (chunk.type === 'content_block_delta' && chunk.delta.type === 'text_delta') {
-                safeEnqueue(controller, chunk.delta.text);
+            if (useAggregateTools) {
+              // Agentic tool loop: the model may call one or more aggregate tools before
+              // its final text response. Each iteration yields its own stream — forward
+              // text deltas from all of them (an iteration that only calls a tool has none).
+              const runner = anthropic.beta.messages.toolRunner({
+                model: 'claude-sonnet-4-5',
+                max_tokens: 4000,
+                system: systemPrompt,
+                messages: messages,
+                tools: aggregateTools,
+                stream: true,
+                max_iterations: 4,
+              });
+              for await (const iterStream of runner) {
+                if (controllerClosed) break;
+                for await (const chunk of iterStream) {
+                  if (controllerClosed) break;
+                  if (chunk.type === 'content_block_delta' && chunk.delta.type === 'text_delta') {
+                    safeEnqueue(controller, chunk.delta.text);
+                  }
+                }
+              }
+            } else {
+              const stream = await anthropic.messages.stream(
+                {
+                  model: 'claude-sonnet-4-5',
+                  max_tokens: isAgentCall ? 4000 : 1000,
+                  system: systemPrompt,
+                  messages: messages,
+                },
+                isAgentCall ? { timeout: AGENT_STREAM_TIMEOUT_MS } : undefined,
+              );
+              for await (const chunk of stream) {
+                if (controllerClosed) break;
+                if (chunk.type === 'content_block_delta' && chunk.delta.type === 'text_delta') {
+                  safeEnqueue(controller, chunk.delta.text);
+                }
               }
             }
           } catch (streamError) {

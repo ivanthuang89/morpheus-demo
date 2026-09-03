@@ -1583,7 +1583,9 @@ CRITICAL ISSUER ISOLATION: The content repository is organized by issuer. Never 
 
 ATTRIBUTION RULES — follow these without exception:
 1. When citing performance data, always specify whether it is from the selected issuer's own sends or from comparable sends by other issuers. Be explicit: "1440 ran 2 sends for Bouqs at 210% ROAS" is issuer-specific. "1440 delivered 411% for Timeplast, a comparable consumer brand" is a cross-issuer comparison. Never blend these without labeling which is which.
-2. When showing publisher send counts in any recommendation or analysis, always clarify the scope. Never show a raw send count without attribution. Write "2 sends for Bouqs" or "441 sends across all issuers" — not "441 sends" alone. If a count mixes issuer-specific and cross-issuer data, say so explicitly.`;
+2. When showing publisher send counts in any recommendation or analysis, always clarify the scope. Never show a raw send count without attribution. Write "2 sends for Bouqs" or "441 sends across all issuers" — not "441 sends" alone. If a count mixes issuer-specific and cross-issuer data, say so explicitly.
+
+COMPUTED AGGREGATE TOOLS: You have three tools for exact, computed portfolio-level math — get_roas_trend (spend-weighted ROAS by year/month), get_breakdown (spend-weighted ROAS + spend share by publisher/category/issuer, with optional exclusions), and get_outlier_impact (isolates how much one issuer/publisher/category drives an aggregate: with it, without it, and the delta). Use these for ANY question involving a trend over time, a portfolio-wide breakdown, or "how much of X is driven by Y" — do not attempt that math yourself from the RECENT SENDS rows below; you cannot spend-weight or exclude outliers reliably by eyeballing a row list. When a tool returns a number, quote it exactly as given, including its coverage note (sample size vs. true corpus, excluded artifact rows) if the user's question is about precision or completeness.`;
 
 // Hard cap on individual sends embedded in the planner's context — keeps the
 // system prompt small enough that a huge context doesn't stall the model's
@@ -1908,7 +1910,7 @@ function AgentsChatView({ rows, externalQuery, issuerName }: { rows: DisRow[]; e
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: AbortSignal.any([abortRef.current.signal, AbortSignal.timeout(180000)]),
-        body: JSON.stringify({ adSets: [], thresholds: {}, systemPrompt: systemContext, messages: nextMessages, accountName: issuerName || '' }),
+        body: JSON.stringify({ adSets: [], thresholds: {}, systemPrompt: systemContext, messages: nextMessages, accountName: issuerName || '', enableAggregateTools: true }),
       });
       if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.error || `Request failed ${res.status}`); }
       const reader = res.body?.getReader();

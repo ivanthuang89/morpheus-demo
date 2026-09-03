@@ -670,6 +670,99 @@ export async function fetchNewsletterVariantData(): Promise<LookerVariantRow[]> 
   return mapped;
 }
 
+export interface AggregateSendRow {
+  isoDate:      string;
+  client:       string; // portal_name
+  publisher:    string;
+  placement:    string;
+  sendCategory: string;
+  spend:        number; // booked_total_spend
+  fundedDollars: number;
+  funded:        number;
+  traffic:       number;
+  starts:        number;
+}
+
+// Module-level cache for the Planning Agent's aggregate-computation tools/endpoints
+// (spend-weighted ROAS trend, dimension breakdowns, outlier isolation). Same 10-minute
+// TTL as fetchNewsletterVariantData — these feed the same chat surface.
+let aggregateCache: { data: AggregateSendRow[]; ts: number } | null = null;
+const AGGREGATE_CACHE_TTL = 10 * 60 * 1000; // 10 minutes
+
+// Cross-portfolio pull for the Planning Agent's pre-computed aggregate tools. Uses
+// booked_total_spend (not total_cost) as the cost measure: verified empirically that
+// total_cost carries a small doubling artifact at this (non-variant) grain — sampled
+// 5,000 rows, 35 showed cost == 2x booked_total_spend — while booked_total_spend itself
+// does not (sum(total_cost)/sum(booked_total_spend) across the same sample = 1.009, i.e.
+// materially clean). variant_record_id is deliberately NOT included here: confirmed via
+// direct testing that offset-based pagination on this explore returns duplicate/
+// overlapping windows regardless of field shape (tested with AND without
+// variant_record_id/headline) — pagination itself is unreliable on this explore, not
+// just the variant_record_id+headline combination fetchNewsletterVariantData already
+// flags. So this, like fetchNewsletterData and fetchNewsletterVariantData, is a single
+// capped call: ~5,000 of the true ~6,031-send corpus (~83%). Aggregate endpoints report
+// this coverage figure alongside their numbers rather than silently presenting a partial
+// corpus as complete.
+export async function fetchAggregateSendRows(): Promise<{ rows: AggregateSendRow[]; trueCorpusSize: number | null }> {
+  if (aggregateCache && Date.now() - aggregateCache.ts < AGGREGATE_CACHE_TTL) {
+    console.log(`[looker] fetchAggregateSendRows: cache hit (${aggregateCache.data.length} rows)`);
+    return { rows: aggregateCache.data, trueCorpusSize: await fetchTrueCorpusCount() };
+  }
+
+  const fields = [
+    'int_partnership_metrics.flight_date',
+    'int_partnership_metrics.portal_name',
+    'int_partnership_metrics.publisher',
+    'int_partnership_metrics.placement',
+    'int_partnership_metrics.send_category',
+    'int_partnership_metrics.booked_total_spend',
+    'int_partnership_metrics.total_funded_amount',
+    'int_partnership_metrics.total_funded_count',
+    'int_partnership_metrics.total_traffic_count',
+    'int_partnership_metrics.total_started_count',
+  ];
+
+  const rows = await queryLookerExplore('marketing_performance', 'partnership_metrics', fields, {}, 5000);
+  console.log(`[looker] fetchAggregateSendRows: ${rows.length} rows (capped — see comment above)`);
+
+  const mapped = rows
+    .filter(r => r['int_partnership_metrics.flight_date'])
+    .map(r => ({
+      isoDate:       String(r['int_partnership_metrics.flight_date'] ?? ''),
+      client:        String(r['int_partnership_metrics.portal_name'] ?? ''),
+      publisher:     String(r['int_partnership_metrics.publisher'] ?? ''),
+      placement:     String(r['int_partnership_metrics.placement'] ?? ''),
+      sendCategory:  String(r['int_partnership_metrics.send_category'] ?? ''),
+      spend:         n(r['int_partnership_metrics.booked_total_spend']),
+      fundedDollars: n(r['int_partnership_metrics.total_funded_amount']),
+      funded:        n(r['int_partnership_metrics.total_funded_count']),
+      traffic:       n(r['int_partnership_metrics.total_traffic_count']),
+      starts:        n(r['int_partnership_metrics.total_started_count']),
+    }));
+
+  aggregateCache = { data: mapped, ts: Date.now() };
+  return { rows: mapped, trueCorpusSize: await fetchTrueCorpusCount() };
+}
+
+let corpusCountCache: { count: number; ts: number } | null = null;
+
+// True total row count via the `count` measure (no row-level pull, no cap) — lets
+// aggregate endpoints report actual corpus coverage (e.g. "5,000 of 6,031 sends") instead
+// of silently presenting a capped sample as the whole picture.
+async function fetchTrueCorpusCount(): Promise<number | null> {
+  if (corpusCountCache && Date.now() - corpusCountCache.ts < AGGREGATE_CACHE_TTL) {
+    return corpusCountCache.count;
+  }
+  try {
+    const rows = await queryLookerExplore('marketing_performance', 'partnership_metrics', ['int_partnership_metrics.count'], {}, 10);
+    const count = rows[0] ? n(rows[0]['int_partnership_metrics.count']) : null;
+    if (count != null) corpusCountCache = { count, ts: Date.now() };
+    return count;
+  } catch {
+    return null;
+  }
+}
+
 // ── Partnerships ───────────────────────────────────────────────────────────────
 
 export async function fetchPartnershipsData(portalId?: string): Promise<PartnershipRow[]> {

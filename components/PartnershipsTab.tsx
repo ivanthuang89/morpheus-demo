@@ -6,6 +6,16 @@ import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
 import { safeExternalUrl } from '@/lib/safe-url';
 import { Card, ControlStrip, PageHeader, DataTable, KPITile, Button, Tab, VariantGroup, roasColor, MultiSelectFilter, Skeleton, useCountUp } from '@/components/ds';
 import type { DataTableColumn, VariantGroupItem } from '@/components/ds';
+import {
+  SEND_METRICS_COLUMNS as SEND_LOG_COLUMNS,
+  SEND_METRICS_GROUPS as SEND_LOG_GROUPS,
+  computeSendMetricsTotals as computeSendLogTotals,
+  fmtSendMetricsValue,
+  safeDiv,
+  safeDivPct,
+  type SendMetricsColumn as SendLogColumn,
+  type SendMetricsColumnKey as SendLogColumnKey,
+} from '@/lib/sendMetrics';
 import { useDeepLink } from '@/lib/urlState';
 import { Line } from 'react-chartjs-2';
 import {
@@ -142,130 +152,15 @@ function SkeletonSendLogRow() {
 // to read: comfortable and un-cramped, not squeezed to fit a drag handle on every column.
 const DEFAULT_COL_WIDTHS: Record<string, number> = { date: 96, publisher: 144, placement: 144, sendCategory: 128 };
 
-// Division that treats a missing/zero denominator as "no data" (→ "—", sorts to the bottom)
-// rather than a real zero — a real send can have zero traffic/starts/tofu, and showing "$0"
-// or "0%" for a ratio that was never actually computable would misrepresent it as a genuine
-// zero result instead of "not enough data to compute this."
-function safeDiv(num: number | undefined, den: number | undefined): number | null {
-  if (!den || den <= 0) return null;
-  return (num ?? 0) / den;
-}
-function safeDivPct(num: number | undefined, den: number | undefined): number | null {
-  const v = safeDiv(num, den);
-  return v === null ? null : v * 100;
-}
-
-type SendLogColumnKey =
-  | 'spend' | 'traffic' | 'starts' | 'tofu' | 'tofuAmount' | 'funded' | 'fundedDollars'
-  | 'cppv' | 'cpStart' | 'cpTofu' | 'cpFunded'
-  | 'startPct' | 'tofuPct' | 'fundedPct' | 'fundedDollarPct'
-  | 'tofuRoas' | 'roas'
-  | 'avgTofu' | 'avgFunded';
-
-interface SendLogColumn {
-  key: SendLogColumnKey;
-  label: string;
-  tooltip?: string;
-  group: string;
-  width: number;
-  /** 'money' = "$1,234"; 'percent' = "12%"; 'count' = "1,234" (default). */
-  format: 'money' | 'percent' | 'count';
-  /** Apply roasColor to the value — only the two ROAS columns are a performance-semantic color. */
-  roas?: boolean;
-  /** Full-emphasis text-text instead of muted text-text-secondary — the raw Totals, not derived math. */
-  primary?: boolean;
-  getValue: (r: PartnershipRow) => number | null;
-}
-
-// Column set + definitions locked to the Frontieras Partnerships Dashboard "Newsletters" tab
-// (G3:Y3). Order matches that sheet exactly — do not reorder without checking against it again.
-// Cost/Funded, Funded %, Funded $ %, and TOFU ROAS map Looker-native fields (verified live
-// against real rows to match the derivation shown in each comment) rather than re-deriving, so
-// they agree with the source dashboard exactly instead of independently reproducing its math.
-const SEND_LOG_COLUMNS: SendLogColumn[] = [
-  // ── Totals ──────────────────────────────────────────────────────────────────
-  { key: 'spend', label: 'Spend', group: 'Totals', width: 104, format: 'money', primary: true, getValue: r => r.spend },
-  { key: 'traffic', label: 'Traffic', group: 'Totals', width: 96, format: 'count', primary: true, getValue: r => r.traffic ?? 0 },
-  { key: 'starts', label: 'Starts', group: 'Totals', width: 92, format: 'count', primary: true, getValue: r => r.starts ?? 0 },
-  { key: 'tofu', label: 'TOFU', group: 'Totals', width: 92, format: 'count', primary: true, getValue: r => r.tofuCount ?? 0 },
-  { key: 'tofuAmount', label: 'TOFU $', group: 'Totals', width: 108, format: 'money', primary: true, getValue: r => r.tofuAmount ?? 0 },
-  { key: 'funded', label: 'Funded', group: 'Totals', width: 92, format: 'count', primary: true, getValue: r => r.funded ?? 0 },
-  { key: 'fundedDollars', label: 'Funded $', group: 'Totals', width: 108, format: 'money', primary: true, getValue: r => r.fundedDollars },
-  // ── Cost per Metrics ────────────────────────────────────────────────────────
-  { key: 'cppv', label: 'CPPV', tooltip: 'Cost per traffic (pageview): Spend ÷ Traffic', group: 'Cost per Metrics', width: 104, format: 'money', getValue: r => safeDiv(r.spend, r.traffic) },
-  { key: 'cpStart', label: 'Cost/Start', tooltip: 'Spend ÷ Starts', group: 'Cost per Metrics', width: 110, format: 'money', getValue: r => safeDiv(r.spend, r.starts) },
-  { key: 'cpTofu', label: 'Cost/TOFU', tooltip: 'Spend ÷ TOFU', group: 'Cost per Metrics', width: 110, format: 'money', getValue: r => safeDiv(r.spend, r.tofuCount) },
-  { key: 'cpFunded', label: 'Cost/Funded', tooltip: 'Spend ÷ Funded (Looker-native cost_per_funded_investor)', group: 'Cost per Metrics', width: 118, format: 'money', getValue: r => ((r.funded ?? 0) > 0 ? r.costPerFunded ?? null : null) },
-  // ── Conversion Rates ────────────────────────────────────────────────────────
-  { key: 'startPct', label: 'Start %', tooltip: 'Starts ÷ Traffic', group: 'Conversion Rates', width: 92, format: 'percent', getValue: r => safeDivPct(r.starts, r.traffic) },
-  { key: 'tofuPct', label: 'TOFU %', tooltip: 'TOFU ÷ Starts', group: 'Conversion Rates', width: 92, format: 'percent', getValue: r => safeDivPct(r.tofuCount, r.starts) },
-  { key: 'fundedPct', label: 'Funded %', tooltip: 'TOFU → Funded conversion (Looker-native tofu_to_funded_percentage)', group: 'Conversion Rates', width: 100, format: 'percent', getValue: r => ((r.tofuCount ?? 0) > 0 ? r.tofuToFundedPct ?? null : null) },
-  { key: 'fundedDollarPct', label: 'Funded $ %', tooltip: 'Funded $ ÷ TOFU $ (Looker-native funded_amount_percentage)', group: 'Conversion Rates', width: 106, format: 'percent', getValue: r => ((r.tofuAmount ?? 0) > 0 ? r.fundedDollarPct ?? null : null) },
-  // ── ROAS ────────────────────────────────────────────────────────────────────
-  { key: 'tofuRoas', label: 'TOFU ROAS', tooltip: 'TOFU $ ÷ Spend (Looker-native tofu_to_spend_ratio)', group: 'ROAS', width: 110, format: 'percent', roas: true, getValue: r => (r.spend > 0 ? r.tofuRoas ?? null : null) },
-  { key: 'roas', label: 'Funded ROAS', tooltip: 'Funded $ ÷ Spend', group: 'ROAS', width: 118, format: 'percent', roas: true, getValue: r => r.roas },
-  // ── Averages ────────────────────────────────────────────────────────────────
-  { key: 'avgTofu', label: 'Avg TOFU $', tooltip: 'TOFU $ ÷ TOFU count', group: 'Averages', width: 110, format: 'money', getValue: r => safeDiv(r.tofuAmount, r.tofuCount) },
-  { key: 'avgFunded', label: 'Avg Funded $', tooltip: 'Funded $ ÷ Funded count', group: 'Averages', width: 118, format: 'money', getValue: r => safeDiv(r.fundedDollars, r.funded) },
-];
-
-// Category banner spans — consecutive columns sharing a `group` collapse into one colSpan cell,
-// in the order SEND_LOG_COLUMNS already defines (which itself matches the source dashboard).
-const SEND_LOG_GROUPS: { name: string; count: number }[] = (() => {
-  const groups: { name: string; count: number }[] = [];
-  for (const col of SEND_LOG_COLUMNS) {
-    const last = groups[groups.length - 1];
-    if (last && last.name === col.group) last.count++;
-    else groups.push({ name: col.group, count: 1 });
-  }
-  return groups;
-})();
-
+// Column defs, formulas, group banners, and total-row aggregation for the 19-column Send Log
+// grid now live in lib/sendMetrics.ts (imported above as SEND_LOG_COLUMNS/SEND_LOG_GROUPS/
+// computeSendLogTotals/safeDiv/safeDivPct) — shared with Newsletter Library's per-send and
+// per-category tables so this is one format maintained in one place, not a copy.
 function fmtSendLogValue(col: SendLogColumn, value: number | null): string {
   if (value === null) return '—';
   if (col.format === 'money') return fmtC(value);
   if (col.format === 'percent') return fmtP(value);
   return fmtN(value);
-}
-
-// Send Log grand-total row. The 7 Totals columns are plain sums; every derived column (cost-
-// per, %, ROAS, averages) is RECOMPUTED from those summed raw totals using the exact same
-// formula/scaling its per-row cell uses (see the tooltips in SEND_LOG_COLUMNS) — never summed
-// or averaged from the per-row values. This matters most for cpFunded/fundedPct/fundedDollarPct/
-// tofuRoas, whose per-row values come straight from Looker-native fields (costPerFunded,
-// tofuToFundedPct, fundedDollarPct, tofuRoas) that have no meaningful sum/average of their own;
-// their totals must go back through the raw counts instead.
-function computeSendLogTotals(rows: PartnershipRow[]): Record<SendLogColumnKey, number | null> {
-  const sum = (f: (r: PartnershipRow) => number) => rows.reduce((s, r) => s + f(r), 0);
-  const totalSpend = sum(r => r.spend);
-  const totalTraffic = sum(r => r.traffic ?? 0);
-  const totalStarts = sum(r => r.starts ?? 0);
-  const totalTofuCount = sum(r => r.tofuCount ?? 0);
-  const totalTofuAmount = sum(r => r.tofuAmount ?? 0);
-  const totalFundedCount = sum(r => r.funded ?? 0);
-  const totalFundedDollars = sum(r => r.fundedDollars);
-
-  return {
-    spend: totalSpend,
-    traffic: totalTraffic,
-    starts: totalStarts,
-    tofu: totalTofuCount,
-    tofuAmount: totalTofuAmount,
-    funded: totalFundedCount,
-    fundedDollars: totalFundedDollars,
-    cppv: safeDiv(totalSpend, totalTraffic),
-    cpStart: safeDiv(totalSpend, totalStarts),
-    cpTofu: safeDiv(totalSpend, totalTofuCount),
-    cpFunded: safeDiv(totalSpend, totalFundedCount),
-    startPct: safeDivPct(totalStarts, totalTraffic),
-    tofuPct: safeDivPct(totalTofuCount, totalStarts),
-    fundedPct: safeDivPct(totalFundedCount, totalTofuCount),
-    fundedDollarPct: safeDivPct(totalFundedDollars, totalTofuAmount),
-    tofuRoas: safeDivPct(totalTofuAmount, totalSpend),
-    roas: safeDivPct(totalFundedDollars, totalSpend),
-    avgTofu: safeDiv(totalTofuAmount, totalTofuCount),
-    avgFunded: safeDiv(totalFundedDollars, totalFundedCount),
-  };
 }
 
 function ptIsWeekly(dateRange: string, customStart: string, customEnd: string): boolean {

@@ -44,3 +44,6 @@ export { default as TabGroup } from './TabGroup';
 export type { TabGroupProps, TabGroupOption } from './TabGroup';
 
 export { useCountUp } from './useCountUp';
+
+export { default as SendMetricsTable } from './SendMetricsTable';
+export type { SendMetricsTableProps, SendMetricsIdentifierColumn, SendMetricsDisplayRow } from './SendMetricsTable';

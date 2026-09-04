@@ -6,10 +6,12 @@ import { safeExternalUrl } from '@/lib/safe-url';
 import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
 import {
   Card, PageHeader, ControlStrip, Button, Tab, TabGroup, VariantGroup, StatRail, SearchableSelect, KPITile, DataTable,
-  MultiSelectFilter, Skeleton, useCountUp,
+  MultiSelectFilter, Skeleton, useCountUp, SendMetricsTable,
   roasColor as dsRoasColor,
   type VariantGroupItem, type StatRailStats, type DataTableColumn,
+  type SendMetricsDisplayRow,
 } from '@/components/ds';
+import { computeSendMetricsTotals, getSendMetricsValues, sortSendMetricsRows, type SendMetricsRow } from '@/lib/sendMetrics';
 import { useDeepLink } from '@/lib/urlState';
 import { Line } from 'react-chartjs-2';
 import {
@@ -340,30 +342,40 @@ interface StageStats {
 // sendCategory, same convention as the list-level filter's 'uncategorized' synthetic value.
 interface CategoryStat {
   category: string;
-  sends: number;
-  spend: number;
-  fundedDollars: number;
-  funded: number;
-  roas: number;
+  sendRows: DisRow[];
 }
 
 function computeCategoryStats(rows: DisRow[]): CategoryStat[] {
-  const map = new Map<string, { spend: number; fundedDollars: number; funded: number; sends: number }>();
+  const map = new Map<string, DisRow[]>();
   for (const r of rows) {
     const cat = (r.sendCategory ?? '').trim() || 'Uncategorized';
-    if (!map.has(cat)) map.set(cat, { spend: 0, fundedDollars: 0, funded: 0, sends: 0 });
-    const c = map.get(cat)!;
-    c.spend += r.spend;
-    c.fundedDollars += r.fundedDollars;
-    c.funded += r.funded;
-    c.sends += 1;
+    if (!map.has(cat)) map.set(cat, []);
+    map.get(cat)!.push(r);
   }
   return Array.from(map.entries())
-    .map(([category, d]) => ({
-      category, sends: d.sends, spend: d.spend, fundedDollars: d.fundedDollars, funded: d.funded,
-      roas: d.spend > 0 ? (d.fundedDollars / d.spend) * 100 : 0,
-    }))
-    .sort((a, b) => b.spend - a.spend);
+    .map(([category, sendRows]) => ({ category, sendRows }))
+    .sort((a, b) => b.sendRows.reduce((s, r) => s + r.spend, 0) - a.sendRows.reduce((s, r) => s + r.spend, 0));
+}
+
+// Send Log 19-column grid parity (lib/sendMetrics.ts) needs a `roas` field with the same
+// zero-spend fallback PartnershipRow's own roas already applies — DisRow stores fundedRoas
+// (Looker-native funded_to_spend_ratio) separately, so this adapts the shape rather than
+// changing DisRow itself, which many other consumers in this file depend on unchanged.
+function disRowToSendMetrics(r: DisRow): SendMetricsRow {
+  return {
+    spend: r.spend,
+    traffic: r.traffic,
+    starts: r.starts,
+    tofuCount: r.tofuCount,
+    tofuAmount: r.tofuDollars,
+    funded: r.funded,
+    fundedDollars: r.fundedDollars,
+    roas: r.spend > 0 ? (r.fundedDollars / r.spend) * 100 : (r.funded > 0 ? r.fundedRoas : 0),
+    costPerFunded: r.costPerFunded,
+    tofuToFundedPct: r.tofuToFundedPct,
+    fundedDollarPct: r.fundedDollarPct,
+    tofuRoas: r.tofuRoas,
+  };
 }
 
 const DOW_ORDER = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -3025,11 +3037,22 @@ function PublisherDetail({
   const liftFmt = fmtLift(bestUrgencyLift);
 
   // ── Send-level table state ────────────────────────────────────────────────────
-  type SendSortKey = 'date' | 'client' | 'placement' | 'spend' | 'fundedDollars' | 'fundedRoas';
   const [selectedPlacement, setSelectedPlacement] = useState('');
   const [placementSearch, setPlacementSearch] = useState('');
-  const [sendSortKey, setSendSortKey] = useState<SendSortKey>('date');
+  const [selectedIssuer, setSelectedIssuer] = useState('');
+  const [sendSortKey, setSendSortKey] = useState<string>('date');
   const [sendSortDir, setSendSortDir] = useState<'asc' | 'desc'>('desc');
+  const handleSendSort = (key: string) => {
+    if (key === sendSortKey) setSendSortDir(d => d === 'asc' ? 'desc' : 'asc');
+    else { setSendSortKey(key); setSendSortDir('desc'); }
+  };
+  // Category table default (spend desc) matches computeCategoryStats' own default ordering.
+  const [catSortKey, setCatSortKey] = useState<string>('spend');
+  const [catSortDir, setCatSortDir] = useState<'asc' | 'desc'>('desc');
+  const handleCatSort = (key: string) => {
+    if (key === catSortKey) setCatSortDir(d => d === 'asc' ? 'desc' : 'asc');
+    else { setCatSortKey(key); setCatSortDir('desc'); }
+  };
   // ── AI synopsis state ────────────────────────────────────────────────────────
   const [synopsis, setSynopsis] = useState('');
   const [synopsisLoading, setSynopsisLoading] = useState(false);
@@ -3080,14 +3103,24 @@ function PublisherDetail({
     return Array.from(seen.values()).sort();
   }, [rows]);
 
+  // Derived from `rows` (this publisher's full send set), not filteredSendRows — the dropdown
+  // always lists every real issuer for this publisher, regardless of whatever's currently
+  // selected/searched, same convention `placements` above already follows.
+  const issuers = useMemo(() => {
+    const seen = new Set<string>();
+    for (const r of rows) if (r.client) seen.add(r.client);
+    return Array.from(seen).sort();
+  }, [rows]);
+
   const filteredSendRows = useMemo(() => {
     let out = selectedPlacement ? rows.filter(r => normalizePlacement(r.placement) === selectedPlacement) : rows;
+    if (selectedIssuer) out = out.filter(r => r.client === selectedIssuer);
     if (placementSearch.trim()) {
       const q = placementSearch.trim().toLowerCase();
       out = out.filter(r => (r.placement ?? '').toLowerCase().includes(q));
     }
     return out;
-  }, [rows, selectedPlacement, placementSearch]);
+  }, [rows, selectedPlacement, selectedIssuer, placementSearch]);
 
   const kpi = useMemo(() => {
     const spend = filteredSendRows.reduce((s, r) => s + r.spend, 0);
@@ -3100,18 +3133,35 @@ function PublisherDetail({
     };
   }, [filteredSendRows]);
 
-  const sortedSendRows = useMemo(() => {
-    return [...filteredSendRows].sort((a, b) => {
-      let av = 0, bv = 0;
-      if (sendSortKey === 'client')    return sendSortDir === 'asc' ? a.client.localeCompare(b.client) : b.client.localeCompare(a.client);
-      if (sendSortKey === 'placement') return sendSortDir === 'asc' ? (a.placement ?? '').localeCompare(b.placement ?? '') : (b.placement ?? '').localeCompare(a.placement ?? '');
-      if (sendSortKey === 'date')  { av = parseDisDate(a.date)?.getTime() ?? 0; bv = parseDisDate(b.date)?.getTime() ?? 0; }
-      else if (sendSortKey === 'spend')         { av = a.spend;         bv = b.spend; }
-      else if (sendSortKey === 'fundedDollars') { av = a.fundedDollars; bv = b.fundedDollars; }
-      else if (sendSortKey === 'fundedRoas')    { av = a.fundedRoas;    bv = b.fundedRoas; }
-      return sendSortDir === 'asc' ? av - bv : bv - av;
-    });
+  // Built once per filteredSendRows change (each row keeps a `dr` back-reference to its source
+  // DisRow for CSV export and any other raw-field use), then sorted generically via
+  // sortSendMetricsRows — single source of truth for both the rendered grid and the export.
+  const sendDisplayRows = useMemo(() => {
+    const built = filteredSendRows.map((r, i): SendMetricsDisplayRow & { dr: DisRow } => ({
+      key: `${r.date}||${r.client}||${r.placement}||${i}`,
+      dr: r,
+      identifierCells: [
+        <span key="date" className="whitespace-nowrap">{r.date}</span>,
+        <span key="client">{r.client}</span>,
+        <span key="placement" title={r.placement} className="truncate block">{r.placement}</span>,
+        r.sendCategory?.trim() ? (
+          <span key="cat" className="inline-block max-w-full truncate align-bottom text-micro font-medium px-1.5 py-0.5 rounded-full bg-surface-raised text-text-secondary" title={r.sendCategory}>{r.sendCategory}</span>
+        ) : (
+          <span key="cat" className="text-micro text-text-tertiary">Uncategorized</span>
+        ),
+      ],
+      identifierValues: {
+        date: parseDisDate(r.date)?.getTime() ?? 0,
+        client: r.client.toLowerCase(),
+        placement: (r.placement ?? '').toLowerCase(),
+        sendCategory: (r.sendCategory ?? '').toLowerCase(),
+      },
+      values: getSendMetricsValues(disRowToSendMetrics(r)),
+    }));
+    return sortSendMetricsRows(built, sendSortKey, sendSortDir);
   }, [filteredSendRows, sendSortKey, sendSortDir]);
+
+  const sortedSendRows = useMemo(() => sendDisplayRows.map(r => r.dr), [sendDisplayRows]);
 
   const handleExportCsv = () => {
     const header = ['Date', 'Publisher', 'Issuer', 'Placement', 'Spend', 'Funded $', 'Funded ROAS'];
@@ -3213,52 +3263,9 @@ function PublisherDetail({
         </div>
       </div>
 
-      {/* Send Category breakdown — surfaces the exact blending problem Send Category
-          filtering exists to fix: this publisher's headline numbers above can mix Committed
-          newsletter sends with Sponsored Content/Ongoing/Remnant/Uncategorized, which can
-          inflate or distort them. Always computed from every category for this publisher
-          (allCategoryRows), regardless of whatever Send Category filter is active on the
-          list above — so the blend is visible here even with no filter applied. */}
-      {categoryStats.length > 1 && (
-        <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
-          <div className="px-4 py-3 border-b border-zinc-800">
-            <h4 className="text-sm font-semibold text-white">Performance by Send Category</h4>
-            <p className="text-[11px] text-zinc-500 mt-0.5">
-              How this publisher&apos;s spend and ROAS split across send types — the KPI cards above blend all of these together.
-            </p>
-          </div>
-          <table className="w-full text-xs">
-            <thead className="bg-zinc-900 border-b border-zinc-800">
-              <tr>
-                <th className="px-3 py-2 text-left font-medium text-zinc-400">Category</th>
-                <th className="px-3 py-2 text-right font-medium text-zinc-400">Sends</th>
-                <th className="px-3 py-2 text-right font-medium text-zinc-400">Spend</th>
-                <th className="px-3 py-2 text-right font-medium text-zinc-400">Funded $</th>
-                <th className="px-3 py-2 text-right font-medium text-zinc-400">Funded ROAS</th>
-              </tr>
-            </thead>
-            <tbody>
-              {categoryStats.map(c => (
-                <tr key={c.category} className="border-b border-zinc-800/50 last:border-b-0">
-                  <td className="px-3 py-2">
-                    {c.category === 'Uncategorized' ? (
-                      <span className="text-zinc-500">Uncategorized</span>
-                    ) : (
-                      <span className="text-micro font-medium px-1.5 py-0.5 rounded-full bg-zinc-800 text-zinc-300">{c.category}</span>
-                    )}
-                  </td>
-                  <td className="px-3 py-2 text-right text-zinc-400">{fmtInt(c.sends)}</td>
-                  <td className="px-3 py-2 text-right text-zinc-300">{fmtCurrency(c.spend)}</td>
-                  <td className="px-3 py-2 text-right text-zinc-300">{fmtCurrency(c.fundedDollars)}</td>
-                  <td className={`px-3 py-2 text-right font-medium ${c.spend > 0 ? roasColor(c.roas) : 'text-zinc-600'}`}>{c.spend > 0 ? fmtRoas(c.roas) : '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {/* Send-level table */}
+      {/* Send-level table — placed directly below the page filters/KPIs, with its own local
+          filters (placement, issuer) immediately above it, so selecting a filter and seeing
+          the effect are adjacent — no scrolling past an unrelated aggregate section first. */}
       <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
         <div className="px-4 py-3 border-b border-zinc-800 flex items-center gap-3 flex-wrap">
           <h4 className="text-sm font-semibold text-white flex-1 min-w-[80px]">All Sends</h4>
@@ -3293,6 +3300,18 @@ function PublisherDetail({
               ))}
             </select>
           )}
+          {issuers.length > 1 && (
+            <select
+              value={selectedIssuer}
+              onChange={e => setSelectedIssuer(e.target.value)}
+              className="text-xs bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-zinc-200 focus:outline-none focus:border-cyan-500"
+            >
+              <option value="">All Issuers</option>
+              {issuers.map(iss => (
+                <option key={iss} value={iss}>{iss}</option>
+              ))}
+            </select>
+          )}
           <button
             onClick={handleExportCsv}
             disabled={sortedSendRows.length === 0}
@@ -3301,62 +3320,74 @@ function PublisherDetail({
             Export CSV
           </button>
         </div>
-        <div className="overflow-auto max-h-80">
-          <table className="w-full text-xs">
-            <thead className="bg-zinc-900 sticky top-0 border-b border-zinc-800">
-              <tr>
-                {(
-                  [
-                    { key: 'date',         label: 'Date',        align: 'left'  },
-                    { key: 'client',       label: 'Issuer',      align: 'left'  },
-                    { key: 'placement',    label: 'Placement',   align: 'left'  },
-                    { key: 'spend',        label: 'Spend',       align: 'right' },
-                    { key: 'fundedDollars',label: 'Funded $',    align: 'right' },
-                    { key: 'fundedRoas',   label: 'Funded ROAS', align: 'right' },
-                  ] as { key: SendSortKey; label: string; align: string }[]
-                ).map(col => (
-                  <th
-                    key={col.key}
-                    className={`px-3 py-2 font-medium text-zinc-400 cursor-pointer select-none hover:text-zinc-200 ${col.align === 'right' ? 'text-right' : 'text-left'}`}
-                    onClick={() => {
-                      if (sendSortKey === col.key) setSendSortDir(d => d === 'asc' ? 'desc' : 'asc');
-                      else { setSendSortKey(col.key); setSendSortDir(col.key === 'date' ? 'desc' : 'desc'); }
-                    }}
-                  >
-                    {col.label}{sendSortKey === col.key ? (sendSortDir === 'asc' ? ' ↑' : ' ↓') : ''}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {sortedSendRows.map((r, i) => (
-                <tr key={`${r.date}||${r.client}||${r.placement}||${i}`} className="border-b border-zinc-800/50 hover:bg-zinc-800/30">
-                  <td className="px-3 py-2 text-zinc-400 whitespace-nowrap">{r.date}</td>
-                  <td className="px-3 py-2 text-zinc-300">{r.client}</td>
-                  <td className="px-3 py-2 text-zinc-400 max-w-[200px]"><span title={r.placement} className="truncate block">{r.placement}</span></td>
-                  <td className="px-3 py-2 text-right text-zinc-400">{fmtCurrency(r.spend)}</td>
-                  <td className="px-3 py-2 text-right text-zinc-300">{fmtCurrency(r.fundedDollars)}</td>
-                  <td className={`px-3 py-2 text-right font-medium ${roasColor(r.fundedRoas)}`}>{fmtRoas(r.fundedRoas)}</td>
-                </tr>
-              ))}
-              {sortedSendRows.length === 0 && (
-                <tr><td colSpan={6} className="px-3 py-6 text-center text-zinc-600">No sends</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        <SendMetricsTable
+          bannerLabel="Send"
+          maxHeight="480px"
+          emptyMessage="No sends"
+          identifierColumns={[
+            { key: 'date', label: 'Date', width: 96, align: 'left' },
+            { key: 'client', label: 'Issuer', width: 140, align: 'left' },
+            { key: 'placement', label: 'Placement', width: 176, align: 'left' },
+            { key: 'sendCategory', label: 'Send Category', width: 128, align: 'center', sticky: false },
+          ]}
+          sortKey={sendSortKey}
+          sortDir={sendSortDir}
+          onSort={handleSendSort}
+          rows={sendDisplayRows}
+        />
       </div>
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Client breakdown */}
+
+      {/* Send Category breakdown — an aggregate OVERVIEW, not touched by All Sends' local
+          filters above (deliberately: it surfaces the blending problem those filters exist to
+          fix, so it always reflects every category for this publisher regardless of whatever's
+          selected there — allCategoryRows). Reads as a summary section below the detail table,
+          not wedged between the page filters and the thing they actually affect. */}
+      {categoryStats.length > 1 && (
         <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
           <div className="px-4 py-3 border-b border-zinc-800">
-            <h4 className="text-sm font-semibold text-white">Performance by Client</h4>
+            <h4 className="text-sm font-semibold text-white">Performance by Send Category</h4>
+            <p className="text-[11px] text-zinc-500 mt-0.5">
+              How this publisher&apos;s spend and ROAS split across send types — the KPI cards above blend all of these together. Each row is a category aggregate: the 7 raw totals are summed across its sends, every other column is recomputed from those sums (never averaged) — same law as the Total row below.
+            </p>
+          </div>
+          <SendMetricsTable
+            bannerLabel="Category"
+            identifierColumns={[{ key: 'category', label: 'Category', width: 176, align: 'left' }]}
+            sortKey={catSortKey}
+            sortDir={catSortDir}
+            onSort={handleCatSort}
+            rows={sortSendMetricsRows(
+              categoryStats.map((c): SendMetricsDisplayRow => ({
+                key: c.category,
+                identifierCells: [
+                  c.category === 'Uncategorized'
+                    ? <span key="cat" className="text-text-tertiary">Uncategorized</span>
+                    : <span key="cat" className="text-micro font-medium px-1.5 py-0.5 rounded-full bg-surface-raised text-text-secondary">{c.category}</span>,
+                ],
+                identifierValues: { category: c.category.toLowerCase() },
+                values: computeSendMetricsTotals(c.sendRows.map(disRowToSendMetrics)),
+              })),
+              catSortKey,
+              catSortDir,
+            )}
+            totals={{
+              identifierCells: [],
+              values: computeSendMetricsTotals(allCategoryRows.map(disRowToSendMetrics)),
+            }}
+          />
+        </div>
+      )}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* Issuer breakdown */}
+        <div className="bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden">
+          <div className="px-4 py-3 border-b border-zinc-800">
+            <h4 className="text-sm font-semibold text-white">Performance by Issuer</h4>
           </div>
           <div className="overflow-auto max-h-64">
             <table className="w-full text-xs">
               <thead className="bg-zinc-900 sticky top-0 border-b border-zinc-800">
                 <tr>
-                  <th className="px-3 py-2 text-left font-medium text-zinc-400">Client</th>
+                  <th className="px-3 py-2 text-left font-medium text-zinc-400">Issuer</th>
                   <th className="px-3 py-2 text-right font-medium text-zinc-400">Sends</th>
                   <th className="px-3 py-2 text-right font-medium text-zinc-400">Avg ROAS</th>
                   <th className="px-3 py-2 text-right font-medium text-zinc-400">CPA</th>
@@ -4743,7 +4774,6 @@ export default function DISTab({
 
   // Library view state
   const [publisherSearch, setPublisherSearch] = useState('');
-  const [selectedClient, setSelectedClient] = useState('');
   const [selectedPublisher, setSelectedPublisher] = useState<string | null>(null);
   const [savedIssuerState, setSavedIssuerState] = useState<SavedIssuerState | null>(null);
   const [sortKey, setSortKey] = useState<SortKey>('avgRoas');
@@ -4804,7 +4834,6 @@ export default function DISTab({
     if (raw === 'performance' || raw === 'consistency') setLibraryLens(raw);
   });
   const { setValue: setNlPublisherParam } = useDeepLink('nl_publisher', raw => { setPublisherSearch(raw); setSelectedPublisher(raw); });
-  const { setValue: setNlClientParam } = useDeepLink('nl_client', raw => setSelectedClient(raw));
   const { setValue: setNlYearParam } = useDeepLink('nl_year', raw => setDateFilter(raw as 'all' | '2024' | '2025' | '2026' | 'custom'));
   const { setValue: setNlStartParam } = useDeepLink('nl_start', raw => setCustomStart(raw));
   const { setValue: setNlEndParam } = useDeepLink('nl_end', raw => setCustomEnd(raw));
@@ -4841,7 +4870,6 @@ export default function DISTab({
 
   useEffect(() => {
     setNlPublisherParam(publisherSearch || null);
-    setNlClientParam(selectedClient || null);
     setNlLensParam(libraryLens !== 'performance' ? libraryLens : null);
     setNlYearParam(dateFilter !== 'all' ? dateFilter : null);
     setNlStartParam(dateFilter === 'custom' && customStart ? customStart : null);
@@ -4864,7 +4892,7 @@ export default function DISTab({
     } else {
       setNlSortParam((sortKey !== 'avgRoas' || sortDir !== 'desc') ? `${sortKey}_${sortDir}` : null);
     }
-  }, [publisherSearch, selectedClient, libraryLens, dateFilter, customStart, customEnd, selectedPublisher, sortKey, sortDir, consistencySortKey, consistencySortDir, selectedSendCategories, sendCategoryFilterMode, nlDetailInitial, data]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [publisherSearch, libraryLens, dateFilter, customStart, customEnd, selectedPublisher, sortKey, sortDir, consistencySortKey, consistencySortDir, selectedSendCategories, sendCategoryFilterMode, nlDetailInitial, data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Fetch data ───────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -4897,18 +4925,14 @@ export default function DISTab({
 
 
   // ── Computed ─────────────────────────────────────────────────────────────────
-  const clientFilteredRows = useMemo(() => {
-    if (!data) return [];
-    return selectedClient ? data.rows.filter(r => r.client.toLowerCase().includes(selectedClient.toLowerCase())) : data.rows;
-  }, [data, selectedClient]);
-
   const dateFilteredRows = useMemo(() => {
-    if (dateFilter === 'all') return clientFilteredRows;
+    const rows = data?.rows ?? [];
+    if (dateFilter === 'all') return rows;
     if (dateFilter === 'custom') {
       const start = customStart ? parseDisDate(customStart) : null;
       const end   = customEnd   ? parseDisDate(customEnd)   : null;
-      if (!start && !end) return clientFilteredRows;
-      return clientFilteredRows.filter(r => {
+      if (!start && !end) return rows;
+      return rows.filter(r => {
         const d = parseDisDate(r.date);
         if (!d) return true;
         const dTs = d.getTime();
@@ -4918,8 +4942,8 @@ export default function DISTab({
       });
     }
     const year = parseInt(dateFilter);
-    return clientFilteredRows.filter(r => parseInt(r.year) === year);
-  }, [clientFilteredRows, dateFilter, customStart, customEnd]);
+    return rows.filter(r => parseInt(r.year) === year);
+  }, [data, dateFilter, customStart, customEnd]);
 
   // Send Category filter options — derived from the date-filtered (but not yet
   // category-filtered) period, same convention as Placement Performance's
@@ -4984,7 +5008,7 @@ export default function DISTab({
   // Remounts the KPI tile block (replaying its .mp-entrance stagger) whenever a filter genuinely
   // changes `summary`'s inputs — not on every count-up animation frame.
   const libraryKpiEntranceKey = [
-    dateFilter, customStart, customEnd, publisherSearch, selectedClient,
+    dateFilter, customStart, customEnd, publisherSearch,
     selectedSendCategories.join(','), sendCategoryFilterMode,
   ].join('|');
 
@@ -5179,7 +5203,7 @@ export default function DISTab({
         <AgentsChatView
           rows={data?.rows ?? []}
           externalQuery={agentPrefill}
-          issuerName={selectedClient || savedIssuerState?.issuerName || disIssuerInitial || undefined}
+          issuerName={savedIssuerState?.issuerName || disIssuerInitial || undefined}
         />
       </div>
 
@@ -5195,7 +5219,18 @@ export default function DISTab({
               content underneath is fully hidden, not bleeding through the gaps between
               rows (same fix as Content Repository's filter strip). */}
           <div className="sticky top-14 z-20 bg-bg pt-3 pb-2 space-y-2">
-            <ControlStrip>
+            {/* Always visible and functional, drilled into a publisher or not — every filter
+                here (lens/year/category/publisher search) stays live and toggleable regardless
+                of selectedPublisher. No issuer search here: Newsletter Library is a publisher-
+                level view, issuer-first analysis belongs in Placement Performance, and the only
+                issuer control in this tab is the drill-in's own All Sends issuer filter. */}
+            <ControlStrip
+              actions={publisherSearch ? (
+                <Button variant="ghost" className="text-micro" onClick={() => { setPublisherSearch(''); setSelectedPublisher(null); }}>
+                  Clear
+                </Button>
+              ) : undefined}
+            >
               {/* Lens toggle — motion system: sliding active-tab indicator (--motion-medium) +
                   fading hover bg (--motion-fast), same TabGroup primitive as every other tab/
                   lens toggle in Publisher Hub (Placement Performance's own nav, DIS's mode
@@ -5242,9 +5277,6 @@ export default function DISTab({
                   optionLabels={{ uncategorized: 'Uncategorized' }}
                 />
               )}
-              {/* Fixed (not flex-1) widths — a stretched search box was claiming its whole
-                  row's remaining width, which pushed "Search clients" onto an otherwise-empty
-                  row below. Un-stretched, both searches wrap in naturally with everything else. */}
               <SearchableSelect
                 options={data?.publishers ?? []}
                 value={publisherSearch}
@@ -5252,18 +5284,6 @@ export default function DISTab({
                 placeholder="Search publishers…"
                 className="w-[180px] shrink-0"
               />
-              <SearchableSelect
-                options={data?.clients ?? []}
-                value={selectedClient}
-                onChange={v => { setSelectedClient(v); setSelectedPublisher(null); }}
-                placeholder="Search clients…"
-                className="w-[160px] shrink-0"
-              />
-              {(publisherSearch || selectedClient) && (
-                <Button variant="secondary" onClick={() => { setPublisherSearch(''); setSelectedClient(''); setSelectedPublisher(null); }}>
-                  Clear
-                </Button>
-              )}
             </ControlStrip>
           </div>
 
@@ -5317,7 +5337,7 @@ export default function DISTab({
               <div>
                 <h3 className="text-section-heading text-text">Publisher Performance</h3>
                 <p className="text-micro text-text-tertiary mt-0.5">
-                  {publisherSearch.trim() || selectedClient
+                  {publisherSearch.trim()
                     ? `Showing ${displayedStats.length} of ${publisherStats.length} publishers`
                     : `${displayedStats.length} publishers`}
                   {dateFilter !== 'all' && (
@@ -5348,7 +5368,7 @@ export default function DISTab({
                   How consistently each publisher clears the 150%/200% Funded ROAS bar — a
                   reliability read, not an average, so one outlier send can&apos;t carry a score.
                   {' '}
-                  {publisherSearch.trim() || selectedClient
+                  {publisherSearch.trim()
                     ? `Showing ${displayedConsistencyStats.length} of ${consistencyStats.length} publishers`
                     : `${displayedConsistencyStats.length} publishers`}
                   {dateFilter !== 'all' && (

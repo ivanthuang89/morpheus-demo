@@ -37,15 +37,17 @@ export const URL_PARAM_SCHEMA: UrlParamDef[] = [
   // nl_lens is a first-class param: nl_sort's column set is interpreted against whichever lens
   // it names (Performance's SortKey vs Consistency's own ConsistencySortKey) rather than each
   // lens getting its own separate sort key. legacyKeys cover this tab's old bare-name params
-  // (publisher/issuer/sort/date) that were already live before this migration; nl_start/
-  // nl_end deliberately do NOT alias bare start/end — those names are already owned by the
-  // Morpheus global date range (Pacing/Overview), and aliasing them here would leak a stray
-  // Morpheus ?start=&end= into Newsletter Library's own custom-range restore.
+  // (publisher/sort/date) that were already live before this migration; nl_start/nl_end
+  // deliberately do NOT alias bare start/end — those names are already owned by the Morpheus
+  // global date range (Pacing/Overview), and aliasing them here would leak a stray Morpheus
+  // ?start=&end= into Newsletter Library's own custom-range restore.
+  // nl_client (issuer search) was removed — Newsletter Library is publisher-level; issuer-first
+  // analysis belongs in Placement Performance (pp_issuer, below). Dropping the schema entry is
+  // itself the no-op: an old ?nl_client=/?issuer= link just sits unread, never erroring.
   { key: 'nl_lens', scope: 'newsletter' },
   { key: 'nl_year', scope: 'newsletter', legacyKeys: ['date'] },
   { key: 'nl_start', scope: 'newsletter' },
   { key: 'nl_end', scope: 'newsletter' },
-  { key: 'nl_client', scope: 'newsletter', legacyKeys: ['issuer'] },
   { key: 'nl_publisher', scope: 'newsletter', legacyKeys: ['publisher'] },
   { key: 'nl_sort', scope: 'newsletter', legacyKeys: ['sort'] },
   // nl_category — Send Category Include/Exclude filter, same encoding as Placement
@@ -155,11 +157,10 @@ export function UrlStateProvider({ activeScope, children }: { activeScope: strin
       // Once this layer owns a key, retire its legacy/bare alias so the URL doesn't carry
       // both names for the same value going forward — old links still READ correctly via
       // parseInitialParams above, this only affects what gets WRITTEN from here on. Gated on
-      // isActive: with multiple schema entries in play (pp_issuer and nl_client both alias
-      // the bare `issuer` name, for instance), an unconditional delete here would strip a
-      // DIFFERENT, currently-inactive scope's legacy key on every write — e.g. wiping
-      // Newsletter Library's own `issuer` deep link the moment the user merely visits
-      // Placement Performance, since this effect re-runs on every activeScope change.
+      // isActive: if two schema entries in different scopes ever alias the same bare legacy
+      // name, an unconditional delete here would strip a DIFFERENT, currently-inactive scope's
+      // legacy key on every write — e.g. wiping some other tab's own deep link the moment the
+      // user merely visits this one, since this effect re-runs on every activeScope change.
       if (isActive) {
         for (const legacy of def.legacyKeys ?? []) current.delete(legacy);
       }

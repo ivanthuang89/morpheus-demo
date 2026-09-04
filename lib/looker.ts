@@ -473,6 +473,13 @@ export interface LookerNewsletterRow {
   tofuCount:    number;
   tofuDollars:  number;
   portalId:     string;  // int_partnership_metrics.portal_id
+  // Looker-native derived fields — same explore/grain as fetchPartnershipsData, added so the
+  // Send Log's 19-column grid can render identically for Newsletter Library (see lib/sendMetrics.ts).
+  // Per-row, trusted directly rather than re-derived (agrees with the source dashboard exactly).
+  costPerFunded?:   number; // int_partnership_metrics.cost_per_funded_investor
+  tofuToFundedPct?: number; // int_partnership_metrics.tofu_to_funded_percentage * 100
+  fundedDollarPct?: number; // int_partnership_metrics.funded_amount_percentage * 100
+  tofuRoas?:        number; // int_partnership_metrics.tofu_to_spend_ratio * 100
 }
 
 export async function fetchNewsletterData(portalId?: string): Promise<LookerNewsletterRow[]> {
@@ -491,6 +498,10 @@ export async function fetchNewsletterData(portalId?: string): Promise<LookerNews
     'int_partnership_metrics.total_started_count',
     'int_partnership_metrics.total_tofu_count',
     'int_partnership_metrics.total_tofu_amount',
+    'int_partnership_metrics.cost_per_funded_investor',
+    'int_partnership_metrics.tofu_to_funded_percentage',
+    'int_partnership_metrics.funded_amount_percentage',
+    'int_partnership_metrics.tofu_to_spend_ratio',
   ];
 
   const filters: Record<string, string> = {};
@@ -527,6 +538,10 @@ export async function fetchNewsletterData(portalId?: string): Promise<LookerNews
         starts:        n(r['int_partnership_metrics.total_started_count']),
         tofuCount:     n(r['int_partnership_metrics.total_tofu_count']),
         tofuDollars:   n(r['int_partnership_metrics.total_tofu_amount']),
+        costPerFunded:   n(r['int_partnership_metrics.cost_per_funded_investor']),
+        tofuToFundedPct: n(r['int_partnership_metrics.tofu_to_funded_percentage']) * 100,
+        fundedDollarPct: n(r['int_partnership_metrics.funded_amount_percentage']) * 100,
+        tofuRoas:        n(r['int_partnership_metrics.tofu_to_spend_ratio']) * 100,
       };
     });
 

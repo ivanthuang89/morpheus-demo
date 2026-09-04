@@ -15,8 +15,8 @@ export interface DisRow {
   tofuDollars: number;
   funded: number;
   fundedDollars: number;
-  cpFunded: number;        // col O: cost per funded investor
-  tofuRoas: number;        // col T: TOFU ROAS as a number (e.g. 343 = 343%)
+  cpFunded: number;        // col O: cost per funded investor — client-computed spend/funded (kept as-is; see costPerFunded for the Looker-native equivalent)
+  tofuRoas: number;        // col T: TOFU ROAS as a number (e.g. 343 = 343%) — now the real Looker-native tofu_to_spend_ratio*100
   fundedRoas: number;      // col U: Funded ROAS as a number (e.g. 77 = 77%)
   dayOfWeek: string;
   month: string;
@@ -24,6 +24,10 @@ export interface DisRow {
   campaignStage: string;   // col AC: Evergreen | Final Month | Final Week | Final Day | closing | key_period | standard | unknown
   isoDate: string;         // raw ISO date — used for campaign stage enrichment
   portalId?: string;       // Looker portal_id — used to fetch critical periods
+  // Send Log 19-column parity (see lib/sendMetrics.ts) — Looker-native, not re-derived.
+  costPerFunded?:   number; // int_partnership_metrics.cost_per_funded_investor
+  tofuToFundedPct?: number; // int_partnership_metrics.tofu_to_funded_percentage * 100
+  fundedDollarPct?: number; // int_partnership_metrics.funded_amount_percentage * 100
 }
 
 const DIS_SHEET_ID = '1T4zg22aPYhVwl_2a1Pzlv9ZYxYG--ozJKpuA5HqwRds';
@@ -92,12 +96,15 @@ export async function fetchDISRows(): Promise<DisRow[]> {
         funded:        r.funded,
         fundedDollars: r.fundedDollars > 0 ? r.fundedDollars : fundedDollars,
         cpFunded:      r.funded > 0 ? r.spend / r.funded : 0,
-        tofuRoas:      0,
+        tofuRoas:      r.tofuRoas ?? 0,
         fundedRoas:    r.fundedRoas,
         dayOfWeek,
         month,
         year,
         campaignStage: 'Evergreen',
+        costPerFunded:   r.costPerFunded,
+        tofuToFundedPct: r.tofuToFundedPct,
+        fundedDollarPct: r.fundedDollarPct,
       };
     });
 

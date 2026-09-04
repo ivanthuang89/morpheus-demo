@@ -944,7 +944,7 @@ function ContentRepoView({ caStats, disRows }: {
   const [sendCategoryFilterMode, setSendCategoryFilterMode] = useState<'include' | 'exclude'>('include');
   const [exportingDoc, setExportingDoc] = useState(false);
   const [exportError, setExportError] = useState('');
-  const [exportFilename, setExportFilename] = useState('');
+  const [exportReady, setExportReady] = useState(false);
   const [showExportConfirm, setShowExportConfirm] = useState(false);
 
   // ── Content Repository URL deep-linking, via the shared UrlState layer ──────────────────────
@@ -1225,7 +1225,13 @@ function ContentRepoView({ caStats, disRows }: {
   async function exportReviewDoc() {
     setExportingDoc(true);
     setExportError('');
-    setExportFilename('');
+    setExportReady(false);
+    // Open the tab SYNCHRONOUSLY, before the await below — a window.open() called
+    // after an awaited fetch is no longer inside the click's call stack and popup
+    // blockers will silently kill it. Opening blank first, then writing into it
+    // once the fetch resolves, is the same pattern IssuerReportModal's own
+    // "Generate Report" PDF export uses.
+    const win = window.open('', '_blank');
     try {
       const res = await fetch('/api/content-review-doc', {
         method: 'POST',
@@ -1240,22 +1246,14 @@ function ContentRepoView({ caStats, disRows }: {
         const json = await res.json().catch(() => ({}));
         throw new Error(json.error || `Export failed (${res.status})`);
       }
-      const disposition = res.headers.get('Content-Disposition') ?? '';
-      const match = disposition.match(/filename="([^"]+)"/);
-      const filename = match ? match[1] : 'send-review.docx';
-
-      const blob = await res.blob();
-      const objectUrl = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = objectUrl;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(objectUrl);
-
-      setExportFilename(filename);
+      const html = await res.text();
+      if (!win) throw new Error('Pop-up blocked — allow pop-ups for this site and try again.');
+      win.document.open();
+      win.document.write(html);
+      win.document.close();
+      setExportReady(true);
     } catch (err) {
+      win?.close();
       setExportError((err as Error).message || 'Export failed');
     } finally {
       setExportingDoc(false);
@@ -1431,11 +1429,11 @@ function ContentRepoView({ caStats, disRows }: {
             <Button variant="ghost" className="text-micro" onClick={clearFilters}>Clear filters</Button>
           )}
         </div>
-        {(exportError || exportFilename) && (
+        {(exportError || exportReady) && (
           <div className="flex items-center justify-end px-1">
             {exportError && <span className="text-micro text-negative">{exportError}</span>}
-            {!exportError && exportFilename && (
-              <span className="text-micro text-positive">Downloaded {exportFilename}</span>
+            {!exportError && exportReady && (
+              <span className="text-micro text-positive">Opened in a new tab — use Print to save as PDF</span>
             )}
           </div>
         )}

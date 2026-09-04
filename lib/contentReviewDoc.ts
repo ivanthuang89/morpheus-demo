@@ -1,4 +1,3 @@
-import { Document, Packer, Paragraph, TextRun, HeadingLevel, BorderStyle } from 'docx';
 import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
 import type { DisRow } from './dis';
 
@@ -224,119 +223,175 @@ export function matchDisRows(rows: ContentAnalysisRow[], disRows: DisRow[]): Map
   return result;
 }
 
-// ── .docx generation ─────────────────────────────────────────────────────────
-// Local file, no Google Docs/Drive API involved. Per-send hierarchy, in order:
-//   1. Send heading (date · publisher · issuer · placement) — top-level header
-//   2. Real headline — prominent subheading, bold + large, distinct from body
-//   3. Performance line — muted secondary detail
-//   4. Full copy — indented so it visually reads as a set-apart block
-//   5. Angle/proof/CTA/tone — smallest, most muted metadata
-// A top divider on each send heading separates sends when scrolling.
+// ── HTML → browser-print-to-PDF generation ──────────────────────────────────
+// Returns a full, self-contained HTML document styled as a premium creative-
+// performance review. The client opens this in a new tab and calls
+// window.print() — the same "browser print path" the app's other PDF exports
+// (IssuerReportModal's Generate Report, /api/digest) already use, since a
+// server-side PDF library (pdfkit) is not usable on this ECS/Vercel runtime
+// (a prior attempt hit a "C is not a constructor" bundling error — see the
+// git history commit that replaced it with this same HTML+print approach for
+// /api/digest). No design-control tradeoffs here that a .docx would force.
+//
+// Per-send hierarchy, each as one bordered card (page-break-inside: avoid so
+// a card never splits across pages):
+//   1. Meta line — date · publisher · issuer · placement (small, uppercase, muted)
+//   2. Headline — prominent, bold
+//   3. Stat grid — Spend / Funded $ / Funded ROAS (hero, color-tiered) / Traffic / Starts / Start Rate
+//   4. Copy — serif body text, comfortable measure, clearly distinct from the headline
+//   5. Angle / Proof Points / CTA / Tone — four separately labeled fields, not a run-on line
 
 export interface ContentReviewSend {
   row: ContentAnalysisRow;
   disRow: DisRow | null;
 }
 
-const MUTED_COLOR = '555555';
-const LABEL_COLOR = '444444';
-const DIVIDER_COLOR = 'D0D0D0';
-
-// Splits on embedded newlines (real copy is often multi-paragraph) and turns
-// each line into its own run separated by an explicit line break, so the
-// full text reflows inside a single Word paragraph instead of losing breaks.
-function textRunsWithBreaks(text: string, opts: { color?: string } = {}): TextRun[] {
-  const lines = (text || '—').split('\n');
-  const runs: TextRun[] = [];
-  lines.forEach((line, i) => {
-    if (i > 0) runs.push(new TextRun({ text: '', break: 1 }));
-    runs.push(new TextRun({ text: line, color: opts.color }));
-  });
-  return runs;
+function esc(s: string): string {
+  return (s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
-export async function buildReviewDocx(sends: ContentReviewSend[], meta: { filtersSummary: string; generatedAt: string }): Promise<Buffer> {
-  const children: Paragraph[] = [
-    new Paragraph({
-      heading: HeadingLevel.TITLE,
-      children: [new TextRun({ text: `Send Review — ${meta.filtersSummary}` })],
-    }),
-    new Paragraph({
-      spacing: { after: 300 },
-      children: [
-        new TextRun({
-          text: `Generated ${meta.generatedAt} · ${sends.length.toLocaleString()} send${sends.length === 1 ? '' : 's'}`,
-          italics: true,
-          color: '666666',
-        }),
-      ],
-    }),
-  ];
-
-  for (const { row, disRow } of sends) {
-    const headline = resolveCardHeadline(row);
-    const headingParts = [row.date, row.publisher, row.issuer, row.placement].filter(Boolean);
-
-    const perfParts: string[] = [];
-    perfParts.push(disRow && disRow.spend > 0 ? `Spend $${Math.round(disRow.spend).toLocaleString()}` : 'Spend —');
-    perfParts.push(disRow && disRow.fundedDollars > 0 ? `Funded $${Math.round(disRow.fundedDollars).toLocaleString()}` : 'Funded $ —');
-    perfParts.push(
-      row.roas > 0 ? `Funded ROAS ${Math.round(row.roas)}%`
-      : row.roasConfirmed ? 'Funded ROAS 0%'
-      : 'Funded ROAS —'
-    );
-    if (disRow && disRow.traffic > 0) {
-      perfParts.push(`Traffic ${disRow.traffic.toLocaleString()}`);
-      perfParts.push(`Starts ${disRow.starts.toLocaleString()}`);
-      perfParts.push(`Start rate ${Math.round((disRow.starts / disRow.traffic) * 100)}%`);
-    } else {
-      perfParts.push('Traffic —', 'Starts —', 'Start rate —');
-    }
-
-    const metaLine = [row.angle, row.proofPoints, row.ctaFraming, row.tone].map(v => v || '—').join(' · ');
-
-    children.push(
-      // 1. Send heading — top-level header, divider above separates it from the previous send
-      new Paragraph({
-        heading: HeadingLevel.HEADING_3,
-        spacing: { before: 60, after: 120 },
-        border: { top: { style: BorderStyle.SINGLE, size: 4, color: DIVIDER_COLOR, space: 16 } },
-        children: [new TextRun({ text: headingParts.join(' · ') })],
-      }),
-      // 2. Real headline — prominent subheading, bold + large, its own visual weight
-      new Paragraph({
-        spacing: { after: 160 },
-        children: [new TextRun({ text: headline || '—', bold: true, size: 28 })],
-      }),
-      // 3. Performance line — muted secondary detail
-      new Paragraph({
-        spacing: { after: 200 },
-        children: [
-          new TextRun({ text: 'Performance: ', bold: true, size: 20, color: LABEL_COLOR }),
-          new TextRun({ text: perfParts.join(' · '), size: 20, color: MUTED_COLOR }),
-        ],
-      }),
-      // 4. Full copy — indented so it reads as a distinct, set-apart block
-      new Paragraph({
-        spacing: { after: 60 },
-        children: [new TextRun({ text: 'Copy', bold: true, color: LABEL_COLOR })],
-      }),
-      new Paragraph({
-        indent: { left: 360 },
-        spacing: { after: 240 },
-        children: textRunsWithBreaks(row.placementText),
-      }),
-      // 5. Metadata — smallest, most muted
-      new Paragraph({
-        spacing: { after: 320 },
-        children: [
-          new TextRun({ text: 'Angle / Proof Points / CTA / Tone: ', bold: true, size: 18, color: '777777' }),
-          new TextRun({ text: metaLine, size: 18, color: '888888' }),
-        ],
-      }),
-    );
+// Same four tiers used throughout this review: >=150 Scale, 100-149 Good,
+// 50-99 Monitor, <50 Cut. A confirmed-real 0% still counts as Cut (red); an
+// UNconfirmed zero means no ROAS data at all, not a real zero — neutral gray.
+function formatRoas(roas: number, roasConfirmed: boolean): { text: string; tier: 'green' | 'blue' | 'amber' | 'red' | 'none' } {
+  if (roas > 0) {
+    const tier = roas >= 150 ? 'green' : roas >= 100 ? 'blue' : roas >= 50 ? 'amber' : 'red';
+    return { text: `${Math.round(roas)}%`, tier };
   }
+  if (roasConfirmed) return { text: '0%', tier: 'red' };
+  return { text: '—', tier: 'none' };
+}
 
-  const doc = new Document({ sections: [{ children }] });
-  return Packer.toBuffer(doc);
+function statCell(label: string, value: string, extraClass = ''): string {
+  return `<div class="stat ${extraClass}"><span class="stat-label">${esc(label)}</span><span class="stat-value">${esc(value)}</span></div>`;
+}
+
+function fieldCell(label: string, value: string): string {
+  return `<div class="field"><span class="field-label">${esc(label)}</span><span class="field-value">${esc(value || '—')}</span></div>`;
+}
+
+function renderSendCard({ row, disRow }: ContentReviewSend): string {
+  const headline = resolveCardHeadline(row);
+  const metaLine = [row.date, row.publisher, row.issuer, row.placement].filter(Boolean).join(' · ');
+
+  const spend = disRow && disRow.spend > 0 ? `$${Math.round(disRow.spend).toLocaleString()}` : '—';
+  const fundedDollars = disRow && disRow.fundedDollars > 0 ? `$${Math.round(disRow.fundedDollars).toLocaleString()}` : '—';
+  const { text: roasText, tier } = formatRoas(row.roas, row.roasConfirmed);
+  const hasTraffic = !!disRow && disRow.traffic > 0;
+  const traffic = hasTraffic ? disRow!.traffic.toLocaleString() : '—';
+  const starts = hasTraffic ? disRow!.starts.toLocaleString() : '—';
+  const startRate = hasTraffic ? `${Math.round((disRow!.starts / disRow!.traffic) * 100)}%` : '—';
+
+  return `
+    <article class="send-card">
+      <div class="send-meta">${esc(metaLine)}</div>
+      <h2 class="send-headline">${esc(headline || '—')}</h2>
+      <div class="stat-grid">
+        ${statCell('Spend', spend)}
+        ${statCell('Funded $', fundedDollars)}
+        ${statCell('Funded ROAS', roasText, `stat-hero tier-${tier}`)}
+        ${statCell('Traffic', traffic)}
+        ${statCell('Starts', starts)}
+        ${statCell('Start Rate', startRate)}
+      </div>
+      <div class="send-copy">${esc(row.placementText || '—')}</div>
+      <div class="send-fields">
+        ${fieldCell('Angle', row.angle)}
+        ${fieldCell('Proof Points', row.proofPoints)}
+        ${fieldCell('CTA', row.ctaFraming)}
+        ${fieldCell('Tone', row.tone)}
+      </div>
+    </article>`;
+}
+
+const DOC_CSS = `
+  :root{
+    --ink:#14171A; --ink-secondary:#5B6570; --ink-tertiary:#8A939C;
+    --card-bg:#FFFFFF; --card-border:#E5E8EB; --page-bg:#F7F8F9;
+    --accent:#3B82F6;
+    --positive:#3FB27F; --warning:#E0A93F; --negative:#E5675E;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--page-bg);color:var(--ink);font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;}
+  .page{max-width:760px;margin:0 auto;padding:8px 8px 60px;}
+  .doc-header{margin-bottom:28px;}
+  .doc-header h1{font-size:25px;font-weight:800;letter-spacing:-0.01em;margin:0 0 10px;color:var(--ink);}
+  .accent-rule{width:56px;height:3px;background:var(--accent);border-radius:2px;margin-bottom:10px;}
+  .doc-meta{font-size:12.5px;color:var(--ink-secondary);margin:0;line-height:1.5;}
+
+  .send-card{
+    background:var(--card-bg);
+    border:1px solid var(--card-border);
+    border-radius:10px;
+    padding:22px 26px;
+    margin-bottom:16px;
+    page-break-inside:avoid;
+    break-inside:avoid;
+  }
+  .send-meta{font-size:10.5px;text-transform:uppercase;letter-spacing:0.06em;color:var(--ink-tertiary);margin-bottom:10px;font-weight:600;}
+  .send-headline{font-size:18px;font-weight:700;line-height:1.4;margin:0 0 16px;color:var(--ink);}
+
+  .stat-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px 16px;background:#FAFBFC;border:1px solid var(--card-border);border-radius:8px;padding:14px 16px;margin-bottom:18px;}
+  .stat{display:flex;flex-direction:column;gap:3px;}
+  .stat-label{font-size:9.5px;text-transform:uppercase;letter-spacing:0.05em;color:var(--ink-tertiary);font-weight:600;}
+  .stat-value{font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--ink);}
+  .stat-hero .stat-value{font-size:21px;font-weight:800;}
+  .stat-hero.tier-green .stat-value{color:var(--positive);}
+  .stat-hero.tier-blue .stat-value{color:var(--accent);}
+  .stat-hero.tier-amber .stat-value{color:var(--warning);}
+  .stat-hero.tier-red .stat-value{color:var(--negative);}
+  .stat-hero.tier-none .stat-value{color:var(--ink-tertiary);}
+
+  .send-copy{font-family:'Lora',Georgia,'Times New Roman',serif;font-size:13.5px;line-height:1.8;color:#2A2F35;max-width:74ch;margin-bottom:18px;white-space:pre-wrap;}
+
+  .send-fields{display:grid;grid-template-columns:repeat(2,1fr);gap:12px 24px;border-top:1px solid var(--card-border);padding-top:14px;}
+  .field{display:flex;flex-direction:column;gap:3px;}
+  .field-label{font-size:9.5px;text-transform:uppercase;letter-spacing:0.05em;color:var(--ink-tertiary);font-weight:600;}
+  .field-value{font-size:12.5px;color:var(--ink-secondary);line-height:1.55;}
+
+  .toolbar{position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;background:#14171A;color:#fff;padding:10px 20px;font-size:13px;z-index:10;}
+  .toolbar span{color:#9BA3AA;}
+  .toolbar button{background:var(--accent);color:#fff;border:none;padding:8px 16px;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;}
+  .toolbar button:hover{opacity:0.9;}
+
+  @page{size:A4;margin:20mm 16mm;}
+  @media print{
+    .no-print{display:none!important;}
+    body{background:#fff;}
+    .page{padding:0;max-width:none;}
+  }
+`;
+
+export function buildReviewHtml(sends: ContentReviewSend[], meta: { filtersSummary: string; generatedAt: string }): string {
+  const metaLine = `${meta.filtersSummary} · Generated ${meta.generatedAt} · ${sends.length.toLocaleString()} send${sends.length === 1 ? '' : 's'}`;
+  const cards = sends.map(renderSendCard).join('\n');
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1.0" />
+<title>Send Review</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Lora:ital,wght@0,400;0,500;0,600&display=swap" rel="stylesheet" />
+<style>${DOC_CSS}</style>
+</head>
+<body>
+  <div class="toolbar no-print">
+    <span>Send Review — ${sends.length.toLocaleString()} send${sends.length === 1 ? '' : 's'} ready</span>
+    <button onclick="window.print()">Print / Save as PDF</button>
+  </div>
+  <div class="page">
+    <header class="doc-header">
+      <h1>Send Review</h1>
+      <div class="accent-rule"></div>
+      <p class="doc-meta">${esc(metaLine)}</p>
+    </header>
+    <main class="sends">
+      ${cards}
+    </main>
+  </div>
+</body>
+</html>`;
 }

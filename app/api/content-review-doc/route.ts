@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getContentAnalysisRows } from '@/app/api/content-analysis/route';
 import { fetchDISRows } from '@/lib/dis';
 import {
-  buildReviewDocx,
+  buildReviewHtml,
   filterAndSortContentRows,
   matchDisRows,
   summarizeFilters,
@@ -22,10 +22,6 @@ function str(v: unknown): string {
 
 function strArray(v: unknown): string[] {
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
-}
-
-function slugify(s: string): string {
-  return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 }
 
 export async function POST(req: NextRequest) {
@@ -66,19 +62,14 @@ export async function POST(req: NextRequest) {
       timeStyle: 'short',
     });
 
-    console.log(`[content-review-doc] building docx: ${sends.length} sends, filters="${filtersSummary}"`);
-    const buffer = await buildReviewDocx(sends, { filtersSummary, generatedAt });
+    console.log(`[content-review-doc] building review HTML: ${sends.length} sends, filters="${filtersSummary}"`);
+    const html = buildReviewHtml(sends, { filtersSummary, generatedAt });
 
-    const scopeSlug = slugify(filters.issuerFilter || filters.pubFilter || filters.placementFilter || filters.keyword || 'all');
-    const dateSlug = new Date().toISOString().slice(0, 10);
-    const filename = `send-review-${scopeSlug}-${dateSlug}.docx`;
-
-    return new NextResponse(new Uint8Array(buffer), {
-      headers: {
-        'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        'Content-Disposition': `attachment; filename="${filename}"`,
-        'Content-Length': String(buffer.length),
-      },
+    // Not a file download — the client opens this HTML in a new tab and prints it to
+    // PDF via the browser (same path as IssuerReportModal's Generate Report / the
+    // /api/digest route). No Content-Disposition/filename: nothing here downloads.
+    return new NextResponse(html, {
+      headers: { 'Content-Type': 'text/html; charset=utf-8' },
     });
   } catch (err) {
     console.error('[content-review-doc] failed:', err);

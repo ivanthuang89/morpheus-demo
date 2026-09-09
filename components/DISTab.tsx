@@ -2468,6 +2468,13 @@ function CreativeIntelligenceView({ rows, disRows }: { rows: ContentAnalysisRow[
                                     const textExpanded = expandedSendText === sendKey;
                                     const text = r.placementText;
                                     const truncated = text.length > 180 ? text.slice(0, 180) + '…' : text;
+                                    // Computed from the SAME dr.spend/dr.fundedDollars shown in the two
+                                    // cells right below, not r.roas — that field comes from a separate,
+                                    // stricter Looker match that can fail (leaving it unconfirmed) even
+                                    // when this looser dr match succeeded and produced real numbers.
+                                    const drSpend = dr?.spend ?? 0;
+                                    const drFundedDollars = dr?.fundedDollars ?? 0;
+                                    const rowRoas = drSpend > 0 ? (drFundedDollars / drSpend) * 100 : null;
                                     return (
                                       <React.Fragment key={sendKey}>
                                         <tr className="border-b border-zinc-800/40 hover:bg-zinc-800/20">
@@ -2505,8 +2512,8 @@ function CreativeIntelligenceView({ rows, disRows }: { rows: ContentAnalysisRow[
                                               </div>
                                             )}
                                           </td>
-                                          <td className={`px-4 py-2 text-right font-semibold tabular-nums ${r.roas >= 150 ? 'text-teal-400' : r.roas >= 100 ? 'text-amber-400' : r.roas > 0 ? 'text-red-400' : 'text-zinc-600'}`}>
-                                            {r.roas > 0 ? `${Math.round(r.roas)}%` : '—'}
+                                          <td className={`px-4 py-2 text-right font-semibold tabular-nums ${rowRoas === null ? 'text-zinc-600' : rowRoas >= 150 ? 'text-teal-400' : rowRoas >= 100 ? 'text-amber-400' : 'text-red-400'}`}>
+                                            {rowRoas === null ? '—' : `${Math.round(rowRoas)}%`}
                                           </td>
                                           <td className="px-4 py-2 text-right text-zinc-300 tabular-nums">
                                             {dr && dr.spend > 0 ? `$${Math.round(dr.spend).toLocaleString()}` : <span className="text-zinc-600">—</span>}

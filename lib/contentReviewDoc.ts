@@ -251,15 +251,18 @@ function esc(s: string): string {
 }
 
 // Same four tiers used throughout this review: >=150 Scale, 100-149 Good,
-// 50-99 Monitor, <50 Cut. A confirmed-real 0% still counts as Cut (red); an
-// UNconfirmed zero means no ROAS data at all, not a real zero — neutral gray.
-function formatRoas(roas: number, roasConfirmed: boolean): { text: string; tier: 'green' | 'blue' | 'amber' | 'red' | 'none' } {
-  if (roas > 0) {
-    const tier = roas >= 150 ? 'green' : roas >= 100 ? 'blue' : roas >= 50 ? 'amber' : 'red';
-    return { text: `${Math.round(roas)}%`, tier };
-  }
-  if (roasConfirmed) return { text: '0%', tier: 'red' };
-  return { text: '—', tier: 'none' };
+// 50-99 Monitor, <50 Cut. Computed from the SAME spend/fundedDollars already
+// shown in this stat block (the loose-matched disRow), not from row.roas/
+// roasConfirmed — those come from a separate, stricter Looker match that can
+// fail (leaving roasConfirmed false) even when this looser match succeeded
+// and produced real Spend/Funded $ figures right next to it. Dashes only on
+// genuine divide-by-zero (no spend), never on send_category/match-confirmed
+// status — a send with real spend and funded $ always gets a real ROAS.
+function formatRoas(spend: number, fundedDollars: number): { text: string; tier: 'green' | 'blue' | 'amber' | 'red' | 'none' } {
+  if (!(spend > 0)) return { text: '—', tier: 'none' };
+  const roas = (fundedDollars / spend) * 100;
+  const tier = roas >= 150 ? 'green' : roas >= 100 ? 'blue' : roas >= 50 ? 'amber' : 'red';
+  return { text: `${Math.round(roas)}%`, tier };
 }
 
 function statCell(label: string, value: string, extraClass = ''): string {
@@ -274,9 +277,11 @@ function renderSendCard({ row, disRow }: ContentReviewSend): string {
   const headline = resolveCardHeadline(row);
   const metaLine = [row.date, row.publisher, row.issuer, row.placement].filter(Boolean).join(' · ');
 
-  const spend = disRow && disRow.spend > 0 ? `$${Math.round(disRow.spend).toLocaleString()}` : '—';
-  const fundedDollars = disRow && disRow.fundedDollars > 0 ? `$${Math.round(disRow.fundedDollars).toLocaleString()}` : '—';
-  const { text: roasText, tier } = formatRoas(row.roas, row.roasConfirmed);
+  const rawSpend = disRow?.spend ?? 0;
+  const rawFundedDollars = disRow?.fundedDollars ?? 0;
+  const spend = rawSpend > 0 ? `$${Math.round(rawSpend).toLocaleString()}` : '—';
+  const fundedDollars = rawFundedDollars > 0 ? `$${Math.round(rawFundedDollars).toLocaleString()}` : '—';
+  const { text: roasText, tier } = formatRoas(rawSpend, rawFundedDollars);
   const hasTraffic = !!disRow && disRow.traffic > 0;
   const traffic = hasTraffic ? disRow!.traffic.toLocaleString() : '—';
   const starts = hasTraffic ? disRow!.starts.toLocaleString() : '—';

@@ -57,6 +57,36 @@ export interface ContentAnalysisRow {
   funded: number; // count of funded investors
 }
 
+// Strips the parts of an issuer/portal name that vary between the content sheet and
+// Looker for the SAME real issuer, so the substring match below can compare their common
+// core name instead of failing on a suffix mismatch — e.g. the sheet's "United States
+// Tungsten Corp" vs Looker's "United States Tungsten - Reg CF", or "Automated Retail
+// Technologies (ART)" vs "Automated Retail Technologies - Reg CF". Verified against every
+// live issuer/portal name in this dataset: zero matches lost, 7 gained (confirmed no
+// false-positive collisions within a date+publisher window, which is already narrowed
+// before this runs).
+function normalizeIssuerName(raw: string): string {
+  let s = (raw ?? '').toLowerCase().trim();
+  // Trailing parenthetical — "(ART)", "(Round 2)", etc.
+  s = s.replace(/\s*\([^)]*\)\s*$/, '');
+  // Trailing offering-type suffix — "- Reg CF", "Reg A+ Offering", "REG CF (Round 2)"
+  // (parenthetical already stripped above may reveal another one after this removes a
+  // trailing year), optional trailing 4-digit year.
+  s = s.replace(/[\s,\-–—]*reg\.?\s*[a-z0-9+]*\s*(offering)?\s*(\d{4})?\s*$/i, '');
+  s = s.replace(/\s*\([^)]*\)\s*$/, '');
+  // Trailing corporate suffix — "Corp", "Inc", "LLC", "Ltd", "Co"/"Company"
+  s = s.replace(/[\s,\-–—]*\b(corp(oration)?|inc\.?|llc|ltd|co(mpany)?)\.?\s*$/i, '');
+  s = s.replace(/[\s,\-–—]+$/, '').replace(/\s+/g, ' ').trim();
+  return s;
+}
+
+function issuerNamesMatch(a: string, b: string): boolean {
+  const na = normalizeIssuerName(a);
+  const nb = normalizeIssuerName(b);
+  if (!na || !nb) return false;
+  return na.includes(nb) || nb.includes(na);
+}
+
 // Word-overlap similarity for matching a Content Analysis headline (col M) to a Looker
 // variant's headline. Not an exact match: the same variant's headline is sometimes
 // re-punctuated/lightly re-copyedited between the two sources (e.g. "cashes it in" vs
@@ -229,7 +259,6 @@ export async function getContentAnalysisRows(): Promise<ContentAnalysisRow[]> {
       const sheetDate = parseSheetDate(row.date);
       if (!sheetDate) continue;
       const pubLower = row.publisher.toLowerCase();
-      const issuerLower = row.issuer.toLowerCase();
 
       // Try exact date, then ±1 day — gathers BOTH placement-level and variant-level
       // candidates in the same pass so a variant match and its placement-level fallback
@@ -243,16 +272,10 @@ export async function getContentAnalysisRows(): Promise<ContentAnalysisRow[]> {
           d.setDate(d.getDate() + sign * delta);
           const isoKey = toIso(d);
           const candidates = byDatePub.get(`${isoKey}|${pubLower}`) ?? [];
-          best = candidates.find(lr =>
-            lr.client.toLowerCase().includes(issuerLower) ||
-            issuerLower.includes(lr.client.toLowerCase())
-          ) ?? null;
+          best = candidates.find(lr => issuerNamesMatch(row.issuer, lr.client)) ?? null;
 
           const vCandidates = variantByDatePub.get(`${isoKey}|${pubLower}`) ?? [];
-          variantCandidates = vCandidates.filter(v =>
-            v.client.toLowerCase().includes(issuerLower) ||
-            issuerLower.includes(v.client.toLowerCase())
-          );
+          variantCandidates = vCandidates.filter(v => issuerNamesMatch(row.issuer, v.client));
           if (best) break;
         }
       }

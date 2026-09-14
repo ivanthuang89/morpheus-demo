@@ -354,4 +354,14 @@ export const AD_ACCOUNTS: {
     slackChannelId: 'C09CZ6E0MV5',
     keyDates: { period1: '', period2: '', period3: '', endDate: '' },
   },
+  {
+    id: 'portal_4338',
+    name: 'Kara Water',
+    portalId: '4338',
+    sheetId: '',
+    partnershipsSheetId: '',
+    assetTrackerSheetId: '',
+    slackChannelId: '',
+    keyDates: { period1: '', period2: '', period3: '', endDate: '' },
+  },
 ];

@@ -582,6 +582,53 @@ export async function fetchRecentSpendByPortal(days = 7): Promise<{ portalId: st
   return [...totals.entries()].map(([portalId, spend]) => ({ portalId, spend }));
 }
 
+// Distinct issuers with any send/spend activity in the trailing window — drives the
+// dynamic issuer list (default window: 6 months). Confirmed against a 190-portal
+// all-time baseline: a 6-month window yields ~49 active issuers, and widening past
+// that mostly re-admits dormant/closed raises rather than currently-relevant ones.
+export async function fetchActiveIssuerPortals(days = 182): Promise<{ portalId: string; portalName: string }[]> {
+  const fields = [
+    'int_partnership_metrics.portal_id',
+    'int_partnership_metrics.portal_name',
+  ];
+  const filters: Record<string, string> = {
+    'int_partnership_metrics.flight_date': `${days} days`,
+  };
+
+  const rows = await queryLookerExplore('marketing_performance', 'partnership_metrics', fields, filters, 50000);
+  console.log(`[looker] fetchActiveIssuerPortals: ${rows.length} rows in the last ${days} days (all portals)`);
+
+  const seen = new Map<string, string>();
+  for (const r of rows) {
+    const portalId = String(r['int_partnership_metrics.portal_id'] ?? '');
+    if (!portalId || seen.has(portalId)) continue;
+    seen.set(portalId, String(r['int_partnership_metrics.portal_name'] ?? ''));
+  }
+  return [...seen.entries()].map(([portalId, portalName]) => ({ portalId, portalName }));
+}
+
+// Unscoped-by-date lookup for a single issuer by name — the deep-link fallback path.
+// The dynamic list above is windowed to 6 months, so an issuer dormant longer than that
+// (an old shared link, e.g.) would otherwise silently fail to resolve; this trades the
+// window for a direct name match so it still does.
+export async function fetchIssuerPortalByName(name: string): Promise<{ portalId: string; portalName: string } | null> {
+  const trimmed = name.trim();
+  if (!trimmed) return null;
+  const fields = [
+    'int_partnership_metrics.portal_id',
+    'int_partnership_metrics.portal_name',
+  ];
+  const filters: Record<string, string> = {
+    'int_partnership_metrics.portal_name': `%${trimmed}%`,
+  };
+  const rows = await queryLookerExplore('marketing_performance', 'partnership_metrics', fields, filters, 10);
+  const row = rows[0];
+  if (!row) return null;
+  const portalId = String(row['int_partnership_metrics.portal_id'] ?? '');
+  if (!portalId) return null;
+  return { portalId, portalName: String(row['int_partnership_metrics.portal_name'] ?? '') };
+}
+
 export interface LookerVariantRow {
   isoDate:         string;
   date:            string;

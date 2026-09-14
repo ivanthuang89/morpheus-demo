@@ -440,6 +440,24 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
       setHubAccountId(found.id);
     }
   }, [accounts, disView, pendingIssuerName]);
+  // The dynamic accounts list is windowed to ~6 months of Looker activity, so a deep-linked
+  // issuer dormant longer than that (an old shared link) won't be in `accounts` above. Once
+  // the dynamic fetch has resolved (topSpendAccountIds no longer undefined) and still hasn't
+  // matched, ask the server for an unscoped, name-only Looker lookup and append it to
+  // `accounts` if found — same resolution effect above then picks it up on the next pass.
+  useEffect(() => {
+    if (disView !== 'ad-network' || hubAccountInitialized.current) return;
+    if (!pendingIssuerName || topSpendAccountIds === undefined) return;
+    const needle = pendingIssuerName.trim().toLowerCase();
+    if (accounts.some(a => a.name.trim().toLowerCase() === needle)) return;
+    fetch(`/api/accounts?issuer=${encodeURIComponent(pendingIssuerName)}`, { cache: 'no-store' })
+      .then(r => r.ok ? r.json() : null)
+      .then((data: { accounts: AccountConfig[] } | null) => {
+        const extra = data?.accounts?.find(a => a.name.trim().toLowerCase() === needle);
+        if (extra) setAccounts(prev => prev.some(a => a.id === extra.id) ? prev : [...prev, extra]);
+      })
+      .catch(() => {}); // silent — falls through to the "pick an issuer" empty state
+  }, [accounts, disView, pendingIssuerName, topSpendAccountIds]);
   // Write pp_issuer whenever the selected issuer changes — this is the ONLY place issuer
   // writes to the URL now; the old mechanism's own write effect no longer touches `issuer`.
   useEffect(() => {

@@ -5,6 +5,21 @@ export interface KeyDates {
   endDate: string;
 }
 
+// Strips the Looker portal-name suffix ("- Reg CF", "Reg A+ Offering", "- Reg CF (Round 2)",
+// etc. — not every portal_name uses a dash before "Reg") so a dynamically-discovered issuer's
+// display name matches the short, clean-name convention every hand-entered registry name below
+// already follows (e.g. "TerraCycle", not "TerraCycle - Reg CF"). Same offering-suffix pattern
+// content-analysis/route.ts's normalizeIssuerName matches on, just case-preserving and without
+// its additional corporate-suffix stripping — so the dynamic list's identity and DIS/content
+// category matching agree on what the "core" issuer name is.
+export function stripIssuerSuffix(portalName: string): string {
+  let s = portalName.trim();
+  s = s.replace(/\s*\([^)]*\)\s*$/, '');
+  s = s.replace(/[\s,\-–—]*reg\.?\s*[a-z0-9+]*\s*(offering)?\s*(\d{4})?\s*$/i, '');
+  s = s.replace(/\s*\([^)]*\)\s*$/, '');
+  return s.trim();
+}
+
 export const AD_ACCOUNTS: {
   id: string;
   name: string;
@@ -280,7 +295,7 @@ export const AD_ACCOUNTS: {
   {
     id: 'act_416286864316514',
     name: 'Oakland Ballers',
-    portalId: '4279',
+    portalId: '3887',
     sheetId: '',
     partnershipsSheetId: '',
     metaAid: '416286864316514',

@@ -1,0 +1,82 @@
+# Dependabot config, adopted from template-vibe-coded (2026-09).
+#
+# Version updates are OFF. `open-pull-requests-limit: 0` disables version-update
+# pull requests; security updates ignore that limit entirely, so advisory fixes
+# keep flowing. This is the same exemption that made the original backlog
+# unbounded, used deliberately.
+#
+# Docker is the one exception, and the reason is in the block below.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+
+    # Version updates off — security only. See the note at the top.
+    open-pull-requests-limit: 0
+
+    # Grouping is the only thing that bounds the security-PR count, since
+    # security updates are exempt from open-pull-requests-limit. Without these
+    # groups a week of advisories arrives as a couple of dozen pull requests.
+    #
+    # Split by what actually ships: a vulnerable production dependency and a
+    # vulnerable build tool deserve different urgency, so they should not
+    # arrive in the same pull request.
+    groups:
+      security-production:
+        applies-to: security-updates
+        dependency-type: production
+        patterns: ["*"]
+      security-development:
+        applies-to: security-updates
+        dependency-type: development
+        patterns: ["*"]
+
+    # NOTE: there is deliberately no `ignore` list here. Ignore entries scoped
+    # to `version-update:*` would be dead config now that version updates are
+    # off, and an unscoped `dependency-name` ignore suppresses security updates
+    # too — which is never what we want. Framework majors are handled as
+    # deliberate migrations, not by config.
+
+  # Docker is the exception. Dependabot has NO security-update channel for the
+  # docker ecosystem — version updates are the only way a base-image patch ever
+  # reaches you, and container CVEs do not appear in `npm audit` at all. On the
+  # Stoda template a single digest bump (node:22.22.2 -> 22.23.2) cleared 7 high
+  # and 10 medium findings that no dependency scanner could see. So this one
+  # keeps version updates, grouped to one PR a week.
+  - package-ecosystem: docker
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
+    # Applies to version updates only, which is all this ecosystem has. Holds
+    # back a brand-new tag for a few days — those are the ones most likely to
+    # be yanked or immediately superseded.
+    #
+    # `default-days` only: Dependabot rejects `semver-patch-days` for docker,
+    # because docker tags are not semver in its model.
+    cooldown:
+      default-days: 7
+
+    groups:
+      docker:
+        patterns: ["*"]
+    ignore:
+      # Digest and patch bumps within node 22 are welcome; a major is a
+      # deliberate template decision (Prisma musl engines, app.json contract).
+      - dependency-name: "node"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+
+    # Actions support security updates, so the same treatment as npm.
+    open-pull-requests-limit: 0
+    groups:
+      security-actions:
+        applies-to: security-updates
+        patterns: ["*"]

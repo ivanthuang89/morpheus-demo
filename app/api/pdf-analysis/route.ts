@@ -44,10 +44,14 @@ function validateBuffer(buf: ArrayBuffer): string | null {
 // Extract plain text from a PDF buffer using pdfjs-dist (server-side)
 async function extractTextFromPdf(base64Data: string): Promise<string | null> {
   try {
-    const pdfjsLib = await import('pdfjs-dist');
-    pdfjsLib.GlobalWorkerOptions.workerSrc = '';
+    // pdfjs-dist 6: Node.js must use the `legacy` build, and workerSrc must be
+    // left alone (v6 points it at its own pdf.worker.mjs; the old `= ''` now
+    // throws "No GlobalWorkerOptions.workerSrc specified"). `isEvalSupported`
+    // is gone in v6 along with the eval path it disabled. Kept external and
+    // traced explicitly in next.config.ts so the worker ships in the image.
+    const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf.mjs');
     const data = new Uint8Array(Buffer.from(base64Data, 'base64'));
-    const pdf = await pdfjsLib.getDocument({ data, useWorkerFetch: false, isEvalSupported: false }).promise;
+    const pdf = await pdfjsLib.getDocument({ data, useWorkerFetch: false }).promise;
     const parts: string[] = [];
     const maxPages = Math.min(pdf.numPages, 50);
     for (let i = 1; i <= maxPages; i++) {

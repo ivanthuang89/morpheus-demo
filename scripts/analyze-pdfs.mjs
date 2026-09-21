@@ -270,10 +270,11 @@ async function fetchContent(url) {
 
 async function extractTextFromPdf(base64Data) {
   try {
-    const pdfjsLib = await import('pdfjs-dist');
-    pdfjsLib.GlobalWorkerOptions.workerSrc = '';
+    // pdfjs-dist 6: legacy build for Node.js, and no workerSrc override
+    // (see app/api/pdf-analysis/route.ts).
+    const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf.mjs');
     const data = new Uint8Array(Buffer.from(base64Data, 'base64'));
-    const pdf = await pdfjsLib.getDocument({ data, useWorkerFetch: false, isEvalSupported: false }).promise;
+    const pdf = await pdfjsLib.getDocument({ data, useWorkerFetch: false }).promise;
     const parts = [];
     for (let i = 1; i <= Math.min(pdf.numPages, 50); i++) {
       const page = await pdf.getPage(i);

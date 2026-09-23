@@ -85,128 +85,188 @@ interface DateRangePillProps {
   setCustomEnd: (v: string) => void;
 }
 
-// ── Mini calendar for two-step custom date range selection ──────────────────
-function MiniCalendar({
-  customStart, customEnd,
-  onSelectStart, onSelectEnd, onClose,
+// ── Single month grid, shared by both sides of the range calendar ───────────
+function MonthGrid({
+  year, month, todayIso, draftStart, draftEnd, hoverIso,
+  onDayClick, onDayHover,
 }: {
-  customStart: string; customEnd: string;
-  onSelectStart: (v: string) => void;
-  onSelectEnd: (v: string) => void;
-  onClose: () => void;
+  year: number; month: number; todayIso: string;
+  draftStart: string | null; draftEnd: string | null; hoverIso: string | null;
+  onDayClick: (iso: string) => void;
+  onDayHover: (iso: string | null) => void;
 }) {
-  const today = new Date();
-  const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-  const initDate  = customStart ? new Date(customStart + 'T00:00:00') : today;
-
-  const [viewYear,  setViewYear]  = useState(initDate.getFullYear());
-  const [viewMonth, setViewMonth] = useState(initDate.getMonth());
-  // 'start' = waiting for first click; 'end' = start is set, waiting for end
-  const [step, setStep] = useState<'start' | 'end'>(customStart ? 'end' : 'start');
-  const navCooldown = useRef(false);
-
-  const navigate = (dir: -1 | 1) => {
-    // Debounce: ignore rapid double-clicks on nav arrows
-    if (navCooldown.current) return;
-    navCooldown.current = true;
-    setTimeout(() => { navCooldown.current = false; }, 100);
-    const next = viewMonth + dir;
-    if (next < 0)  { setViewYear(y => y - 1); setViewMonth(11); }
-    else if (next > 11) { setViewYear(y => y + 1); setViewMonth(0); }
-    else { setViewMonth(next); }
-  };
-
   const toIso = (y: number, m: number, d: number) =>
     `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-
-  const handleDayClick = (iso: string) => {
-    if (step === 'start') {
-      onSelectStart(iso);
-      setStep('end');
-    } else if (!customStart || iso >= customStart) {
-      // Valid end date — complete the range and close
-      onSelectEnd(iso);
-      onClose();
-    } else {
-      // Clicked before current start — treat as new start
-      onSelectStart(iso);
-      setStep('end');
-    }
-  };
-
-  const firstDow    = new Date(viewYear, viewMonth, 1).getDay();
-  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+  const firstDow    = new Date(year, month, 1).getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
   const cells: (number | null)[] = [
     ...Array(firstDow).fill(null),
     ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
   ];
+  // While only the start is picked, preview the range out to whatever day is hovered.
+  const previewEnd = draftStart && !draftEnd && hoverIso && hoverIso > draftStart ? hoverIso : null;
+  const rangeEnd = draftEnd || previewEnd;
 
-  const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 1 }}>
+      {cells.map((d, i) => {
+        if (d === null) return <div key={i} />;
+        const iso        = toIso(year, month, d);
+        const isEndpoint = iso === draftStart || iso === draftEnd || iso === previewEnd;
+        const inRange    = !!(draftStart && rangeEnd && iso > draftStart && iso < rangeEnd);
+        const isToday    = iso === todayIso;
+        return (
+          <button
+            key={i}
+            onMouseDown={e => e.preventDefault()}
+            onMouseEnter={() => onDayHover(iso)}
+            onClick={() => onDayClick(iso)}
+            style={{
+              fontSize: 11,
+              padding: '4px 0',
+              textAlign: 'center',
+              borderRadius: 4,
+              border: isToday && !isEndpoint ? '1px solid #1a4a5a' : '1px solid transparent',
+              background: isEndpoint ? '#0e7490' : inRange ? '#082f49' : 'transparent',
+              color: isEndpoint ? '#f0f9ff' : inRange ? '#7dd3fc' : '#a0b4c4',
+              cursor: 'pointer',
+            }}
+          >
+            {d}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+const MONTH_NAMES = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+
+// One calendar pane (header + nav + grid) — used twice, side by side, in RangeCalendar.
+function CalendarPane({
+  year, month, onNav, ...gridProps
+}: {
+  year: number; month: number; onNav: (dir: -1 | 1) => void;
+} & Omit<Parameters<typeof MonthGrid>[0], 'year' | 'month'>) {
   const navBtn: React.CSSProperties = {
     background: 'none', border: 'none', cursor: 'pointer', color: '#8899aa',
     fontSize: 15, padding: '2px 8px', borderRadius: 4, lineHeight: 1,
   };
-
   return (
-    <div style={{ padding: '10px 12px', borderTop: '1px solid #27272a', width: 236, userSelect: 'none' }}>
-      {/* Step hint */}
-      <p style={{ fontSize: 10, color: '#5a7a8a', textAlign: 'center', marginBottom: 8, minHeight: 14 }}>
-        {step === 'start'
-          ? 'Click a start date'
-          : `From ${customStart} — click end date`}
-      </p>
-      {/* Month / year navigation */}
+    <div style={{ width: 208 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-        <button
-          style={navBtn}
-          onMouseDown={e => e.preventDefault()}
-          onClick={() => navigate(-1)}
-        >‹</button>
-        <span style={{ fontSize: 12, fontWeight: 600, color: '#e2e8f0' }}>
-          {MONTHS[viewMonth]} {viewYear}
-        </span>
-        <button
-          style={navBtn}
-          onMouseDown={e => e.preventDefault()}
-          onClick={() => navigate(1)}
-        >›</button>
+        <button style={navBtn} onMouseDown={e => e.preventDefault()} onClick={() => onNav(-1)}>‹</button>
+        <span style={{ fontSize: 12, fontWeight: 600, color: '#e2e8f0' }}>{MONTH_NAMES[month]} {year}</span>
+        <button style={navBtn} onMouseDown={e => e.preventDefault()} onClick={() => onNav(1)}>›</button>
       </div>
-      {/* Day-of-week header */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', marginBottom: 3 }}>
         {['S','M','T','W','T','F','S'].map((d, i) => (
           <div key={i} style={{ fontSize: 9, color: '#3d5a6a', textAlign: 'center' }}>{d}</div>
         ))}
       </div>
-      {/* Date cells — click-only, no hover selection */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 1 }}>
-        {cells.map((d, i) => {
-          if (d === null) return <div key={i} />;
-          const iso       = toIso(viewYear, viewMonth, d);
-          const isStart   = iso === customStart;
-          const isEnd     = iso === customEnd;
-          const inRange   = !!(customStart && customEnd && iso > customStart && iso < customEnd);
-          const isPending = step === 'end' && iso === customStart && !customEnd;
-          const isToday   = iso === todayIso;
-          return (
-            <button
-              key={i}
-              onMouseDown={e => e.preventDefault()}
-              onClick={() => handleDayClick(iso)}
-              style={{
-                fontSize: 11,
-                padding: '4px 0',
-                textAlign: 'center',
-                borderRadius: 4,
-                border: isToday && !isStart && !isEnd ? '1px solid #1a4a5a' : '1px solid transparent',
-                background: isStart || isEnd ? '#0e7490' : isPending ? '#155e75' : inRange ? '#082f49' : 'transparent',
-                color: isStart || isEnd || isPending ? '#f0f9ff' : inRange ? '#7dd3fc' : '#a0b4c4',
-                cursor: 'pointer',
-              }}
-            >
-              {d}
-            </button>
-          );
-        })}
+      <MonthGrid year={year} month={month} {...gridProps} />
+    </div>
+  );
+}
+
+// ── Two-month range calendar — left pane picks the start, right pane picks the
+// end (Google Analytics / old Snapshot pattern). Start and end are both freely
+// re-pickable: clicking before a completed range starts a new one from scratch.
+function RangeCalendar({
+  customStart, customEnd, onApply, onClose,
+}: {
+  customStart: string; customEnd: string;
+  onApply: (start: string, end: string) => void;
+  onClose: () => void;
+}) {
+  const today = new Date();
+  const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  const lastMonth = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+  const leftInit  = customStart ? new Date(customStart + 'T00:00:00') : lastMonth;
+  const rightInit = customEnd   ? new Date(customEnd   + 'T00:00:00') : today;
+
+  const [leftYear,   setLeftYear]   = useState(leftInit.getFullYear());
+  const [leftMonth,  setLeftMonth]  = useState(leftInit.getMonth());
+  const [rightYear,  setRightYear]  = useState(rightInit.getFullYear());
+  const [rightMonth, setRightMonth] = useState(rightInit.getMonth());
+  const [draftStart, setDraftStart] = useState<string | null>(customStart || null);
+  const [draftEnd,   setDraftEnd]   = useState<string | null>(customEnd || null);
+  const [hoverIso,   setHoverIso]   = useState<string | null>(null);
+  const navCooldown = useRef(false);
+
+  const shiftMonth = (
+    setYear: (fn: (y: number) => number) => void,
+    setMonth: (fn: (m: number) => number) => void,
+    dir: -1 | 1,
+  ) => {
+    // Debounce: ignore rapid double-clicks on nav arrows
+    if (navCooldown.current) return;
+    navCooldown.current = true;
+    setTimeout(() => { navCooldown.current = false; }, 100);
+    setMonth(m => {
+      const next = m + dir;
+      if (next < 0)  { setYear(y => y - 1); return 11; }
+      if (next > 11) { setYear(y => y + 1); return 0; }
+      return next;
+    });
+  };
+
+  const handleDayClick = (iso: string) => {
+    if (!draftStart || draftEnd) {
+      // Nothing picked yet, or a complete range already exists — start over.
+      setDraftStart(iso);
+      setDraftEnd(null);
+    } else if (iso >= draftStart) {
+      setDraftEnd(iso);
+    } else {
+      // Clicked before the current start — treat as the new start.
+      setDraftStart(iso);
+      setDraftEnd(null);
+    }
+  };
+
+  const fmt = (iso: string) => {
+    const d = new Date(iso + 'T00:00:00');
+    return `${d.toLocaleString('default', { month: 'short' })} ${d.getDate()}`;
+  };
+  const rangeLabel = draftStart && draftEnd ? `${fmt(draftStart)} – ${fmt(draftEnd)}`
+    : draftStart ? `${fmt(draftStart)} — click an end date`
+    : 'Click a start date';
+
+  const gridProps = { todayIso, draftStart, draftEnd, hoverIso, onDayClick: handleDayClick, onDayHover: setHoverIso };
+  const canApply = !!(draftStart && draftEnd);
+  const applyBtn: React.CSSProperties = {
+    fontSize: 11, padding: '4px 10px', borderRadius: 6, border: 'none',
+    background: canApply ? '#0e7490' : '#27272a',
+    color: canApply ? '#f0f9ff' : '#5a7a8a',
+    cursor: canApply ? 'pointer' : 'default',
+  };
+
+  return (
+    <div style={{ padding: '10px 12px', borderTop: '1px solid #27272a', userSelect: 'none' }} onMouseLeave={() => setHoverIso(null)}>
+      <p style={{ fontSize: 10, color: '#5a7a8a', textAlign: 'center', marginBottom: 8, minHeight: 14 }}>
+        {rangeLabel}
+      </p>
+      <div style={{ display: 'flex', gap: 16 }}>
+        <CalendarPane year={leftYear} month={leftMonth} onNav={dir => shiftMonth(setLeftYear, setLeftMonth, dir)} {...gridProps} />
+        <CalendarPane year={rightYear} month={rightMonth} onNav={dir => shiftMonth(setRightYear, setRightMonth, dir)} {...gridProps} />
+      </div>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 10 }}>
+        <button
+          onMouseDown={e => e.preventDefault()}
+          onClick={onClose}
+          style={{ fontSize: 11, padding: '4px 10px', borderRadius: 6, border: '1px solid #27272a', background: 'transparent', color: '#a0b4c4', cursor: 'pointer' }}
+        >
+          Cancel
+        </button>
+        <button
+          onMouseDown={e => e.preventDefault()}
+          disabled={!canApply}
+          onClick={() => { if (draftStart && draftEnd) onApply(draftStart, draftEnd); }}
+          style={applyBtn}
+        >
+          Apply
+        </button>
       </div>
     </div>
   );
@@ -263,11 +323,14 @@ function DateRangePill({ dateRange, customStart, customEnd, setDateRange, setCus
             </button>
           ))}
           {dateRange === 'custom' && (
-            <MiniCalendar
+            <RangeCalendar
               customStart={customStart}
               customEnd={customEnd}
-              onSelectStart={setCustomStart}
-              onSelectEnd={setCustomEnd}
+              onApply={(start, end) => {
+                setCustomStart(start);
+                setCustomEnd(end);
+                setOpen(false);
+              }}
               onClose={() => setOpen(false)}
             />
           )}

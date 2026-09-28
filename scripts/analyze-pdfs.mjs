@@ -695,7 +695,13 @@ async function main() {
   saveProgress((prev.totalProcessed ?? 0) + sessionCount);
 }
 
-main().catch(e => {
-  console.error('\n✗ Fatal error:', e.message);
-  process.exit(1);
-});
+// Guard: only auto-run when this file is executed directly (`node scripts/analyze-pdfs.mjs`
+// or the GitHub Actions workflow that does the same). Without this, merely importing the
+// module for its helpers — e.g. from an investigation script — runs the live pipeline against
+// Sheets/Drive/Anthropic as a side effect of the import itself.
+if (import.meta.url === `file://${process.argv[1]}`) {
+  main().catch(e => {
+    console.error('\n✗ Fatal error:', e.message);
+    process.exit(1);
+  });
+}

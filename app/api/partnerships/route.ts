@@ -26,9 +26,15 @@ export async function GET(req: NextRequest) {
     const startDate = searchParams.get('startDate');
     const endDate   = searchParams.get('endDate');
 
-    // 1. Try Looker first using portalId (only present in AD_ACCOUNTS)
+    // 1. Try Looker first using portalId — either from the static registry, or (for an
+    // issuer with no registry entry) decoded straight off the synthetic `portal_<id>` id
+    // /api/accounts assigns via its own syntheticAccount() helper. Without this fallback,
+    // any Looker-only issuer resolved correctly everywhere else in the app (the issuer
+    // picker, deep links) still landed here with no portalId, skipped the Looker fetch
+    // entirely, and fell through to the Sheets path below — which has nothing for a
+    // registry-less issuer either — silently showing zero sends regardless of real data.
     const hardcoded = AD_ACCOUNTS.find(a => a.id === accountId);
-    const portalId = hardcoded?.portalId;
+    const portalId = hardcoded?.portalId ?? accountId.match(/^portal_(.+)$/)?.[1];
     if (portalId) {
       try {
         const lookerRows = await fetchPartnershipsData(portalId);

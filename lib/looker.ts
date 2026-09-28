@@ -50,6 +50,7 @@ export async function queryLookerExplore(
   fields: string[],
   filters: Record<string, string>,
   limit = 5000,
+  sorts?: string[],
 ): Promise<Record<string, unknown>[]> {
   const token = await getLookerToken();
 
@@ -59,6 +60,7 @@ export async function queryLookerExplore(
     fields,
     filters,
     limit: String(limit),
+    ...(sorts ? { sorts } : {}),
   };
 
   const queryUrl = `${LOOKER_BASE}/api/4.0/queries/run/json`;
@@ -611,17 +613,27 @@ export async function fetchActiveIssuerPortals(days = 182): Promise<{ portalId: 
 // The dynamic list above is windowed to 6 months, so an issuer dormant longer than that
 // (an old shared link, e.g.) would otherwise silently fail to resolve; this trades the
 // window for a direct name match so it still does.
+//
+// Multiple Looker portal_ids can share the same stripped display name across offering
+// rounds (e.g. "Infinity Fuel Reg CF" / "Infinity Fuel - Reg CF Offering 2025" / "Infinity
+// Fuel - Reg CF 2026 (Round 3)" all normalize to "Infinity Fuel" — see stripIssuerSuffix in
+// lib/accounts.ts). Sorting by flight_date desc (portal_id desc as a tiebreak) before taking
+// rows[0] ensures the most recently active round wins instead of whatever arbitrary order
+// Looker would otherwise return — without a sort this previously returned portal 3283 (dead
+// since Oct 2024) instead of the live 4375 for "Infinity Fuel".
 export async function fetchIssuerPortalByName(name: string): Promise<{ portalId: string; portalName: string } | null> {
   const trimmed = name.trim();
   if (!trimmed) return null;
   const fields = [
     'int_partnership_metrics.portal_id',
     'int_partnership_metrics.portal_name',
+    'int_partnership_metrics.flight_date',
   ];
   const filters: Record<string, string> = {
     'int_partnership_metrics.portal_name': `%${trimmed}%`,
   };
-  const rows = await queryLookerExplore('marketing_performance', 'partnership_metrics', fields, filters, 10);
+  const sorts = ['int_partnership_metrics.flight_date desc', 'int_partnership_metrics.portal_id desc'];
+  const rows = await queryLookerExplore('marketing_performance', 'partnership_metrics', fields, filters, 1, sorts);
   const row = rows[0];
   if (!row) return null;
   const portalId = String(row['int_partnership_metrics.portal_id'] ?? '');

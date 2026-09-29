@@ -220,6 +220,42 @@ async function fetchContent(url) {
   const fileId = extractDriveFileId(url);
   if (!fileId) return { error: `Could not extract file ID from: ${url}` };
 
+  // Google Docs are not binary files — `alt: 'media'` (the Drive-PDF path below) returns
+  // either an error or the wrong bytes for a native Doc, which is why these were producing
+  // title-only/filename-only extractions. `files.export` is the correct Drive API call for
+  // a Doc: it renders the document to a requested format server-side. Falls back to the
+  // public unauthenticated export URL on failure — verified live that the authenticated call
+  // 403s with SERVICE_DISABLED in this project (Drive API not enabled), the same reason the
+  // Drive-PDF path below already needs its own public-URL fallback; the public export URL
+  // works for any Doc shared the same way these placements already are (link-viewable).
+  const isGoogleDoc = url.includes('docs.google.com/document');
+  if (isGoogleDoc) {
+    try {
+      const drive = google.drive({ version: 'v3', auth: WRITE_AUTH });
+      const res = await drive.files.export(
+        { fileId, mimeType: 'text/plain' },
+        { responseType: 'text' },
+      );
+      const text = typeof res.data === 'string' ? res.data : String(res.data ?? '');
+      if (text.length < 100) throw new Error(`exported text too short (${text.length} chars)`);
+      return { type: 'html', content: text };
+    } catch (e) {
+      process.stdout.write(`[Doc export failed→public] `);
+    }
+
+    try {
+      const res = await fetch(`https://docs.google.com/document/d/${fileId}/export?format=txt`, {
+        headers: { 'User-Agent': 'Mozilla/5.0' }, redirect: 'follow',
+      });
+      if (res.ok) {
+        const text = await res.text();
+        if (text.length >= 100) return { type: 'html', content: text };
+      }
+    } catch { /* fall through */ }
+
+    return { error: `Google Doc export failed (both authenticated and public) for fileId=${fileId}` };
+  }
+
   // Step 1: Authenticated Drive API
   try {
     const drive = google.drive({ version: 'v3', auth: WRITE_AUTH });
@@ -495,10 +531,132 @@ Find the sponsored placement and return ONLY the full verbatim text of that plac
   return text.length > 0 ? text : null;
 }
 
+// ── Google Doc backfill mode ────────────────────────────────────────────────────
+// Targets only rows whose source is a docs.google.com link and whose captured
+// placementText is title-only (the alt:'media' Drive-PDF path doesn't work on native
+// Docs — see the fetchContent branch above). Always overwrites the existing row via
+// updateRowInPlace; never appends a new one.
+
+const GOOGLE_DOC_TITLE_ONLY_THRESHOLD = 200; // chars — matches the investigation's heuristic
+
+async function findGoogleDocTitleOnlyRows() {
+  const sheets = google.sheets({ version: 'v4', auth: WRITE_AUTH });
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId: CONTENT_ANALYSIS_SHEET_ID,
+    range: 'Content Analysis!A:M',
+  });
+  const allRows = res.data.values ?? [];
+  const SKIP = new Set(['unavailable', 'analysis_failed', '']);
+  const targets = [];
+
+  for (let i = 1; i < allRows.length; i++) {
+    const row = allRows[i];
+    const angle = row[6]?.toString().trim() ?? '';
+    if (SKIP.has(angle)) continue; // never touched a successful analysis — not this mode's job
+
+    const pdfUrl = row[10]?.toString().trim() ?? '';
+    if (!pdfUrl.includes('docs.google.com/document')) continue;
+
+    const placementText = row[11]?.toString().trim() ?? '';
+    const headline      = row[12]?.toString().trim() ?? '';
+    const titleOnly = placementText.length < GOOGLE_DOC_TITLE_ONLY_THRESHOLD || placementText === headline;
+    if (!titleOnly) continue;
+
+    targets.push({
+      sheetRow:  i + 1,
+      date:      row[0]?.toString() ?? '',
+      publisher: row[1]?.toString() ?? '',
+      issuer:    row[2]?.toString() ?? '',
+      placement: row[3]?.toString() ?? '',
+      roas:      parseFloat(row[4]?.toString() ?? '0') || 0,
+      pdfUrl,
+    });
+  }
+  return targets;
+}
+
+async function runGoogleDocBackfill(disRows) {
+  console.log('📋  Google Doc Backfill Mode — title-only rows only');
+  console.log('    Reading Content Analysis sheet…\n');
+
+  const targets = await findGoogleDocTitleOnlyRows();
+  console.log(`  Title-only Google Doc rows found: ${targets.length}\n`);
+
+  if (targets.length === 0) {
+    console.log('✓ Nothing to backfill.');
+    return { updated: 0, failed: 0, total: 0 };
+  }
+
+  // Same ROAS fallback convention as Phase 1's credit-failed reprocessing: the sheet's own
+  // ROAS may be stale/zero, the DIS dashboard is authoritative.
+  const disMap = new Map(disRows.filter(r => r.pdfUrl).map(r => [r.pdfUrl, r]));
+
+  let updated = 0;
+  const failures = [];
+
+  for (let i = 0; i < targets.length; i++) {
+    const item      = targets[i];
+    const remaining = targets.length - i - 1;
+
+    if (updated > 0 && updated % 50 === 0) {
+      console.log(`\n⏸  Taking a 60s break after ${updated} rows (rate limit precaution)…`);
+      await new Promise(r => setTimeout(r, 60_000));
+      console.log('   Resuming…\n');
+    }
+
+    process.stdout.write(`[${i + 1}/${targets.length}] row ${item.sheetRow} ${item.publisher} ${item.date}… `);
+
+    const fetched = await fetchContent(item.pdfUrl);
+    if (fetched.error) {
+      console.log(`✗ fetch: ${fetched.error}`);
+      failures.push({ sheetRow: item.sheetRow, publisher: item.publisher, date: item.date, reason: `fetch: ${fetched.error}` });
+      if (remaining > 0) await new Promise(r => setTimeout(r, 5_000));
+      continue;
+    }
+
+    const dis  = disMap.get(item.pdfUrl);
+    const roas = dis?.roas ?? item.roas;
+
+    let analysis;
+    try {
+      analysis = await analyzeContent(fetched, item.issuer, item.publisher, item.placement, roas);
+    } catch (e) {
+      console.log(`✗ analysis: ${e.message}`);
+      failures.push({ sheetRow: item.sheetRow, publisher: item.publisher, date: item.date, reason: `analysis: ${e.message}` });
+      if (remaining > 0) await new Promise(r => setTimeout(r, 5_000));
+      continue;
+    }
+
+    const rawText       = analysis.placementText ?? '';
+    const placementText = rawText.length > MAX_PLACEMENT_TEXT ? rawText.slice(0, MAX_PLACEMENT_TEXT) + '[truncated]' : rawText;
+
+    // Overwrite in place — never append. This is the only sheet-mutating call in this mode.
+    await updateRowInPlace(item.sheetRow, {
+      date: item.date, publisher: item.publisher, issuer: item.issuer, placement: item.placement,
+      roas, converted: roas >= 100 ? 'Y' : 'N',
+      angle: analysis.angle, proofPoints: analysis.proofPoints, ctaFraming: analysis.ctaFraming, tone: analysis.tone,
+      pdfUrl: item.pdfUrl, placementText, headline: analysis.headline ?? '',
+    });
+
+    console.log(`✓ (${remaining} remaining)`);
+    updated++;
+    if (remaining > 0) await new Promise(r => setTimeout(r, 5_000));
+  }
+
+  console.log(`\n✓ Backfill complete. Updated: ${updated}/${targets.length}, Failed: ${failures.length}`);
+  if (failures.length > 0) {
+    console.log('\nFailures:');
+    for (const f of failures) console.log(`  row ${f.sheetRow} (${f.publisher} ${f.date}): ${f.reason}`);
+  }
+  return { updated, failed: failures.length, total: targets.length, failures };
+}
+
 // ── Main ──────────────────────────────────────────────────────────────────────
 
 async function main() {
-  const skipPhase2 = process.argv.includes('--skip-missing-data');
+  const onlyMissingData    = process.argv.includes('--only-missing-data');
+  const skipPhase2         = process.argv.includes('--skip-missing-data') && !onlyMissingData;
+  const backfillGoogleDocs = process.argv.includes('--backfill-google-docs');
 
   console.log('📋  PDF Analysis Pipeline — Local Mode');
   console.log('    Reading sheets…\n');
@@ -508,15 +666,25 @@ async function main() {
     readContentAnalysisSheet(),
   ]);
 
-  const eligible = disRows.filter(r => r.pdfUrl && parseDateYear(r.date) >= 2025);
-  const pending  = eligible.filter(r => !completedUrls.has(r.pdfUrl));
+  // Separate mode: targets only the title-only Google Doc rows, ignores the normal Phase
+  // 1/2 queues entirely, and returns before any of that logic runs.
+  if (backfillGoogleDocs) {
+    await runGoogleDocBackfill(disRows);
+    return;
+  }
+
+  // --only-missing-data (the weekly job): run ONLY the Phase 2 backfill below — never touch
+  // new placements or credit-failed reprocessing, so it can never compete with the daily job.
+  const eligible = onlyMissingData ? [] : disRows.filter(r => r.pdfUrl && parseDateYear(r.date) >= 2025);
+  const pending  = onlyMissingData ? [] : eligible.filter(r => !completedUrls.has(r.pdfUrl));
 
   // Build DIS lookup by pdfUrl so credit-failed items get real ROAS + placement
   // (storeAnalysisFailed wrote those columns as empty; the DIS sheet is authoritative)
   const disMap = new Map(disRows.filter(r => r.pdfUrl).map(r => [r.pdfUrl, r]));
 
-  // Queue: credit-failed reprocesses first, then new unprocessed rows
-  const queue = [
+  // Queue: credit-failed reprocesses first, then new unprocessed rows (both empty under
+  // --only-missing-data, per the comment above)
+  const queue = onlyMissingData ? [] : [
     ...creditFailed.map(r => {
       const dis = disMap.get(r.pdfUrl);
       return {
@@ -538,7 +706,10 @@ async function main() {
   if (prev.totalProcessed) console.log(`  All-time rows processed    : ${prev.totalProcessed}`);
   console.log('');
 
-  if (queue.length === 0) {
+  // Bug fix: this used to check only queue.length, so a day with zero new/reprocess items
+  // (queue empty) but a nonzero missing-data backlog exited here and never reached Phase 2
+  // below — regardless of --skip-missing-data. Both must be empty to truly have nothing to do.
+  if (queue.length === 0 && missingData.length === 0) {
     console.log('✓ Nothing to process — pipeline is complete!');
     return;
   }

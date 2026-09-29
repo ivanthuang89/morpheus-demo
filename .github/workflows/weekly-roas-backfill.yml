@@ -1,0 +1,52 @@
+name: Weekly ROAS Backfill (Phase 2)
+
+on:
+  schedule:
+    # 0 9 * * 0 = 09:00 UTC every Sunday — same off-peak slot as the daily job, but only once
+    # a week so this never competes with the daily job's new-placement queue for time.
+    - cron: '0 9 * * 0'
+  workflow_dispatch:
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    # Current backlog (~1,700 rows, all missing ROAS only — no Drive/Claude call needed per
+    # row, just a single-cell Sheets update plus the script's built-in 5s pacing delay and a
+    # 60s break every 50 rows) works out to roughly 3 hours worst case. Generous ceiling since
+    # this runs alone, off-peak, once a week — a timeout here just picks up next Sunday
+    # (progress is per-row, same resumability as the daily job).
+    timeout-minutes: 300
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run phase 2 only (missing ROAS/placement backfill — no new placements)
+        run: node scripts/analyze-pdfs.mjs --only-missing-data
+        env:
+          GOOGLE_SERVICE_ACCOUNT_EMAIL: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_EMAIL }}
+          GOOGLE_SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY }}
+          GOOGLE_SERVICE_ACCOUNT_KEY_B64: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY_B64 }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CONTENT_ANALYSIS_SHEET_ID: ${{ secrets.CONTENT_ANALYSIS_SHEET_ID }}
+
+      - name: Notify Slack on failure
+        if: failure()
+        run: |
+          curl -sf -X POST https://slack.com/api/chat.postMessage \
+            -H "Authorization: Bearer ${{ secrets.SLACK_BOT_TOKEN }}" \
+            -H "Content-Type: application/json" \
+            -d "$(cat <<EOF
+          {
+            "channel": "C0BFL3A1LPM",
+            "text": "Weekly ROAS Backfill (Phase 2) failed — run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          }
+          EOF
+          )"

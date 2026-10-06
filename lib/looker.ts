@@ -290,8 +290,8 @@ export function groupLookerDailyRows(rawRows: LookerDailyRow[]): SheetRow[] {
 
 export interface LookerDailyRow {
   date: string;
-  marketingFunnel: string; // fct_marketing_funnel_metrics.marketing_funnel value
-  channel: string;         // fct_marketing_funnel_metrics.channel value
+  marketingFunnel: string; // marketing_funnel_semantic.marketing_funnel value
+  channel: string;         // marketing_funnel_semantic.channel value
   spend: number;
   traffic: number;
   starts: number;
@@ -308,30 +308,33 @@ export async function fetchDailyPacingData(
   startDate: string,
   endDate: string,
 ): Promise<LookerDailyRow[]> {
+  // paid_media_metrics' base view was renamed from fct_marketing_funnel_metrics to
+  // marketing_funnel_semantic; date_date -> event_date, dynamic_traffic ->
+  // total_dynamic_traffic, and portal_id -> deal. Confirmed field-for-field against
+  // GET /lookml_models/marketing_performance/explores/paid_media_metrics.
   const fields = [
-    'fct_marketing_funnel_metrics.date_date',
-    // TODO: confirm these are the right dimension fields with Geronimo
-    'fct_marketing_funnel_metrics.marketing_funnel',
-    'fct_marketing_funnel_metrics.channel',
-    'fct_marketing_funnel_metrics.total_spend',
-    'fct_marketing_funnel_metrics.dynamic_traffic',
-    'fct_marketing_funnel_metrics.started_dynamic_measure',
-    'fct_marketing_funnel_metrics.total_tofu_count',
-    'fct_marketing_funnel_metrics.total_tofu_amount',
-    'fct_marketing_funnel_metrics.total_funded_count',
-    'fct_marketing_funnel_metrics.total_funded_amount',
-    'fct_marketing_funnel_metrics.total_pixel_funded_count',
-    'fct_marketing_funnel_metrics.total_pixel_funded_amount',
-    'fct_marketing_funnel_metrics.cost_per_funded',
-    'fct_marketing_funnel_metrics.cost_per_pixel_funded',
-    'fct_marketing_funnel_metrics.start_percentage',
-    'fct_marketing_funnel_metrics.tufo_percentage',
-    'fct_marketing_funnel_metrics.funded_count_percentage',
-    'fct_marketing_funnel_metrics.funded_amount_percentage',
-    'fct_marketing_funnel_metrics.cost_per_start',
-    'fct_marketing_funnel_metrics.cost_per_tofu',
-    'fct_marketing_funnel_metrics.cost_per_click',
-    'fct_marketing_funnel_metrics.portal_id',
+    'marketing_funnel_semantic.event_date',
+    'marketing_funnel_semantic.marketing_funnel',
+    'marketing_funnel_semantic.channel',
+    'marketing_funnel_semantic.total_spend',
+    'marketing_funnel_semantic.total_dynamic_traffic',
+    'marketing_funnel_semantic.started_dynamic_measure',
+    'marketing_funnel_semantic.total_tofu_count',
+    'marketing_funnel_semantic.total_tofu_amount',
+    'marketing_funnel_semantic.total_funded_count',
+    'marketing_funnel_semantic.total_funded_amount',
+    'marketing_funnel_semantic.total_pixel_funded_count',
+    'marketing_funnel_semantic.total_pixel_funded_amount',
+    'marketing_funnel_semantic.cost_per_funded',
+    'marketing_funnel_semantic.cost_per_pixel_funded',
+    'marketing_funnel_semantic.start_percentage',
+    'marketing_funnel_semantic.tufo_percentage',
+    'marketing_funnel_semantic.funded_count_percentage',
+    'marketing_funnel_semantic.funded_amount_percentage',
+    'marketing_funnel_semantic.cost_per_start',
+    'marketing_funnel_semantic.cost_per_tofu',
+    'marketing_funnel_semantic.cost_per_click',
+    'marketing_funnel_semantic.deal',
   ];
 
   const rows = await queryLookerExplore(
@@ -339,8 +342,8 @@ export async function fetchDailyPacingData(
     'paid_media_metrics',
     fields,
     {
-      'fct_marketing_funnel_metrics.portal_id': portalId,
-      'fct_marketing_funnel_metrics.date_date': `${startDate} to ${endDate}`,
+      'marketing_funnel_semantic.deal': portalId,
+      'marketing_funnel_semantic.event_date': `${startDate} to ${endDate}`,
     },
     5000,
   );
@@ -348,20 +351,20 @@ export async function fetchDailyPacingData(
   console.log(`[looker] fetchDailyPacingData: ${rows.length} rows for portalId=${portalId}`);
 
   return rows
-    .filter(r => r['fct_marketing_funnel_metrics.date_date'])
+    .filter(r => r['marketing_funnel_semantic.event_date'])
     .map(r => ({
-      date:               isoToAppDate(String(r['fct_marketing_funnel_metrics.date_date'])),
-      marketingFunnel:    String(r['fct_marketing_funnel_metrics.marketing_funnel'] ?? ''),
-      channel:            String(r['fct_marketing_funnel_metrics.channel'] ?? ''),
-      spend:              n(r['fct_marketing_funnel_metrics.total_spend']),
-      traffic:            n(r['fct_marketing_funnel_metrics.dynamic_traffic']),
-      starts:             n(r['fct_marketing_funnel_metrics.started_dynamic_measure']),
-      tofu:               n(r['fct_marketing_funnel_metrics.total_tofu_count']),
-      tofuDollars:        n(r['fct_marketing_funnel_metrics.total_tofu_amount']),
-      funded:             n(r['fct_marketing_funnel_metrics.total_funded_count']),
-      fundedDollars:      n(r['fct_marketing_funnel_metrics.total_funded_amount']),
-      pixelFundedDollars: n(r['fct_marketing_funnel_metrics.total_pixel_funded_amount']),
-      pixelFunded:        n(r['fct_marketing_funnel_metrics.total_pixel_funded_count']),
+      date:               isoToAppDate(String(r['marketing_funnel_semantic.event_date'])),
+      marketingFunnel:    String(r['marketing_funnel_semantic.marketing_funnel'] ?? ''),
+      channel:            String(r['marketing_funnel_semantic.channel'] ?? ''),
+      spend:              n(r['marketing_funnel_semantic.total_spend']),
+      traffic:            n(r['marketing_funnel_semantic.total_dynamic_traffic']),
+      starts:             n(r['marketing_funnel_semantic.started_dynamic_measure']),
+      tofu:               n(r['marketing_funnel_semantic.total_tofu_count']),
+      tofuDollars:        n(r['marketing_funnel_semantic.total_tofu_amount']),
+      funded:             n(r['marketing_funnel_semantic.total_funded_count']),
+      fundedDollars:      n(r['marketing_funnel_semantic.total_funded_amount']),
+      pixelFundedDollars: n(r['marketing_funnel_semantic.total_pixel_funded_amount']),
+      pixelFunded:        n(r['marketing_funnel_semantic.total_pixel_funded_count']),
     }));
 }
 

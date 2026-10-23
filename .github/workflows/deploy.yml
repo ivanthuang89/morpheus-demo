@@ -23,6 +23,7 @@ env:
   ECR_REPO: 818598532718.dkr.ecr.ca-central-1.amazonaws.com/morpheus-app
   ECS_CLUSTER: morpheus
   ECS_SERVICE: morpheus
+  ECS_TASK_FAMILY: morpheus
 
 jobs:
   deploy:
@@ -71,11 +72,16 @@ jobs:
             --query 'imageDetails[0].imagePushedAt' --output text
 
       # --- Deploy ---
+      # --task-definition names the family, so ECS uses its NEWEST revision.
+      # Without it, the service keeps restarting the revision it is already
+      # on, and anything `terraform apply` changed in the task definition (an
+      # env var, a secret, the task size) never goes live.
       - name: Deploy to ECS
         run: |
           aws ecs update-service \
             --cluster ${{ env.ECS_CLUSTER }} \
             --service ${{ env.ECS_SERVICE }} \
+            --task-definition ${{ env.ECS_TASK_FAMILY }} \
             --force-new-deployment \
             --region ${{ env.AWS_REGION }}
 

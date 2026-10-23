@@ -90,6 +90,19 @@ resource "aws_iam_role_policy" "github_actions" {
         ]
         Resource = aws_ecs_service.morpheus.id
       },
+      # IAM — hand the task's two roles to ECS. Needed when a deploy moves
+      # the service onto a newer task-definition revision (deploy.yml and
+      # set-secret.yml pass --task-definition). Only these two roles, and
+      # only to ECS tasks.
+      {
+        Sid      = "PassTaskRoles"
+        Effect   = "Allow"
+        Action   = ["iam:PassRole"]
+        Resource = [aws_iam_role.ecs_task_execution.arn, aws_iam_role.ecs_task.arn]
+        Condition = {
+          StringEquals = { "iam:PassedToService" = "ecs-tasks.amazonaws.com" }
+        }
+      },
       # ECS: describe cluster (needed by wait services-stable)
       {
         Sid    = "ECSCluster"

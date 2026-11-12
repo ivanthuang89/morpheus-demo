@@ -4,8 +4,9 @@
  * Local PDF analysis pipeline — no Vercel timeouts, runs indefinitely.
  *
  * Processes two queues in order:
- *   1. Rows in Content Analysis sheet where Angle = "analysis_failed" and reason
- *      contains "credit balance" — updates those rows in place
+ *   1. Rows in Content Analysis sheet where Angle = "analysis_failed" — retried
+ *      regardless of why they failed (credit outage, bad JSON, fetch error, etc.)
+ *      and updated in place; a retry that fails again is left marked failed
  *   2. Unprocessed rows from the DB | Newsletter sheet — appends new rows
  *
  * Run:  node scripts/analyze-pdfs.mjs
@@ -148,9 +149,9 @@ async function readContentAnalysisSheet() {
   // A=0 Date, B=1 Publisher, C=2 Issuer, D=3 Placement, E=4 ROAS, F=5 Converted
   // G=6 Angle, H=7 ProofPoints, I=8 CTA, J=9 Tone/Reason, K=10 PDF URL, L=11 Placement Text
   const allRows = res.data.values ?? [];
-  const completedUrls = new Set();
-  const creditFailed  = [];
-  const missingData   = [];
+  const completedUrls     = new Set();
+  const failedToReprocess = [];
+  const missingData       = [];
 
   for (let i = 1; i < allRows.length; i++) {
     const row = allRows[i];
@@ -159,12 +160,17 @@ async function readContentAnalysisSheet() {
     completedUrls.add(pdfUrl);
 
     const angle         = row[6]?.toString().trim() ?? '';
-    const reason        = row[9]?.toString().trim().toLowerCase() ?? '';
     const roas          = parseFloat(row[4]?.toString() ?? '0') || 0;
     const placementText = row[11]?.toString().trim() ?? '';
 
-    if (angle === 'analysis_failed' && (reason.includes('credit') || reason.includes('too low'))) {
-      creditFailed.push({
+    // Retry every analysis_failed row regardless of stored reason — not just the ones whose
+    // reason text mentions credit. The PDF fallback chain in analyzeContent() swallows the
+    // real Anthropic error into a generic "All analysis methods failed" at each fallback step,
+    // so a credit-outage failure on a PDF placement never had "credit" in its stored reason to
+    // begin with. A row that fails again for a genuine (non-outage) reason just gets re-marked
+    // analysis_failed in place by writeAnalysisFailed below — never left stuck un-retried.
+    if (angle === 'analysis_failed') {
+      failedToReprocess.push({
         sheetRow:  i + 1,
         date:      row[0]?.toString() ?? '',
         publisher: row[1]?.toString() ?? '',
@@ -192,7 +198,7 @@ async function readContentAnalysisSheet() {
       }
     }
   }
-  return { completedUrls, creditFailed, missingData };
+  return { completedUrls, failedToReprocess, missingData };
 }
 
 // ── PDF fetch ─────────────────────────────────────────────────────────────────
@@ -587,7 +593,7 @@ async function runGoogleDocBackfill(disRows) {
     return { updated: 0, failed: 0, total: 0 };
   }
 
-  // Same ROAS fallback convention as Phase 1's credit-failed reprocessing: the sheet's own
+  // Same ROAS fallback convention as Phase 1's analysis_failed reprocessing: the sheet's own
   // ROAS may be stale/zero, the DIS dashboard is authoritative.
   const disMap = new Map(disRows.filter(r => r.pdfUrl).map(r => [r.pdfUrl, r]));
 
@@ -661,7 +667,7 @@ async function main() {
   console.log('📋  PDF Analysis Pipeline — Local Mode');
   console.log('    Reading sheets…\n');
 
-  const [disRows, { completedUrls, creditFailed, missingData }] = await Promise.all([
+  const [disRows, { completedUrls, failedToReprocess, missingData }] = await Promise.all([
     fetchDISRows(),
     readContentAnalysisSheet(),
   ]);
@@ -674,18 +680,18 @@ async function main() {
   }
 
   // --only-missing-data (the weekly job): run ONLY the Phase 2 backfill below — never touch
-  // new placements or credit-failed reprocessing, so it can never compete with the daily job.
+  // new placements or analysis_failed reprocessing, so it can never compete with the daily job.
   const eligible = onlyMissingData ? [] : disRows.filter(r => r.pdfUrl && parseDateYear(r.date) >= 2025);
   const pending  = onlyMissingData ? [] : eligible.filter(r => !completedUrls.has(r.pdfUrl));
 
-  // Build DIS lookup by pdfUrl so credit-failed items get real ROAS + placement
+  // Build DIS lookup by pdfUrl so reprocessed items get real ROAS + placement
   // (storeAnalysisFailed wrote those columns as empty; the DIS sheet is authoritative)
   const disMap = new Map(disRows.filter(r => r.pdfUrl).map(r => [r.pdfUrl, r]));
 
-  // Queue: credit-failed reprocesses first, then new unprocessed rows (both empty under
+  // Queue: analysis_failed reprocesses first, then new unprocessed rows (both empty under
   // --only-missing-data, per the comment above)
   const queue = onlyMissingData ? [] : [
-    ...creditFailed.map(r => {
+    ...failedToReprocess.map(r => {
       const dis = disMap.get(r.pdfUrl);
       return {
         ...r,
@@ -699,10 +705,10 @@ async function main() {
   ];
 
   const prev = loadProgress();
-  console.log(`  Credit-failed to reprocess : ${creditFailed.length}`);
-  console.log(`  New unprocessed rows       : ${pending.length}`);
-  console.log(`  Missing ROAS/placement     : ${missingData.length}`);
-  console.log(`  Total queue                : ${queue.length + missingData.length}`);
+  console.log(`  analysis_failed to reprocess : ${failedToReprocess.length}`);
+  console.log(`  New unprocessed rows         : ${pending.length}`);
+  console.log(`  Missing ROAS/placement       : ${missingData.length}`);
+  console.log(`  Total queue                  : ${queue.length + missingData.length}`);
   if (prev.totalProcessed) console.log(`  All-time rows processed    : ${prev.totalProcessed}`);
   console.log('');
 

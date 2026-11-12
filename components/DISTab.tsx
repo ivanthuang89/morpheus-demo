@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import type { DisRow } from '@/lib/dis';
 import { safeExternalUrl } from '@/lib/safe-url';
 import { ANALYZE_ERROR_PREFIX } from '@/lib/types';
+import { stripDuplicateHeadline } from '@/lib/articleText';
 import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
 import {
   Card, PageHeader, ControlStrip, Button, Tab, TabGroup, VariantGroup, StatRail, SearchableSelect, KPITile, DataTable,
@@ -856,8 +857,8 @@ function RepoRowBody({ row, keyword }: {
   row: ContentAnalysisRow;
   keyword: string;
 }) {
-  const text = row.placementText;
   const headline = resolveCardHeadline(row);
+  const text = stripDuplicateHeadline(headline, row.placementText);
   const showAngleSubtitle = !!row.angle && row.angle !== headline;
 
   return (
@@ -1501,7 +1502,7 @@ function ContentRepoView({ caStats, disRows }: {
                     // Full copy shown inline, no expand, no max-width — fills the content column.
                     body: row.placementText ? (
                       <p className="text-micro text-text-secondary leading-relaxed">
-                        <RepoHighlight text={row.placementText} query={keyword} />
+                        <RepoHighlight text={stripDuplicateHeadline(headline, row.placementText)} query={keyword} />
                       </p>
                     ) : undefined,
                   };

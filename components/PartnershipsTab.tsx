@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { PartnershipRow, PartnershipVariant } from '@/lib/sheets';
 import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
 import { safeExternalUrl } from '@/lib/safe-url';
+import { stripDuplicateHeadline } from '@/lib/articleText';
 import { Card, ControlStrip, PageHeader, DataTable, KPITile, Button, Tab, VariantGroup, roasColor, MultiSelectFilter, Skeleton, useCountUp } from '@/components/ds';
 import type { DataTableColumn, VariantGroupItem } from '@/components/ds';
 import {
@@ -205,8 +206,8 @@ function SendDetailModal({ row, caRow, variantCaRows, issuer, onClose }: {
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  const text = caRow?.placementText ?? '';
   const headline = row.headline || caRow?.angle || '';
+  const text = stripDuplicateHeadline(headline, caRow?.placementText ?? '');
   const displayIssuer = caRow?.issuer || variantCaRows[0]?.issuer || issuer;
   const variants = row.variants ?? [];
   const isSplit = variants.length > 1;
@@ -222,10 +223,11 @@ function SendDetailModal({ row, caRow, variantCaRows, issuer, onClose }: {
   const vgItems: VariantGroupItem[] = variants.map((v: PartnershipVariant) => {
     const vLabel = shortVariantLabel(v.variantLabel || v.variantRecordId);
     const match = variantCaRows.find(r => shortVariantLabel(r.variantLabel || '') === vLabel);
+    const variantHeadline = v.headline || match?.angle || '(no headline captured)';
     return {
       id: v.variantRecordId,
       label: vLabel,
-      headline: v.headline || match?.angle || '(no headline captured)',
+      headline: variantHeadline,
       subhead: `Spend ${fmtC(v.spend)} · Traffic ${v.traffic > 0 ? fmtN(v.traffic) : '—'} · Starts ${v.starts > 0 ? fmtN(v.starts) : '—'} · TOFU ${v.tofuAmount > 0 ? fmtC(v.tofuAmount) : '—'} · Funded ${v.funded > 0 ? fmtN(v.funded) : '—'} (${fmtC(v.fundedDollars)})`,
       roas: v.roas > 0 ? v.roas : null,
       isWinner: winnerCount === 1 && v.roas === maxRoas,
@@ -240,7 +242,7 @@ function SendDetailModal({ row, caRow, variantCaRows, issuer, onClose }: {
         </a>
       ) : undefined,
       body: match?.placementText ? (
-        <p className="max-w-[72ch] text-body text-text leading-relaxed whitespace-pre-line">{match.placementText}</p>
+        <p className="max-w-[72ch] text-body text-text leading-relaxed whitespace-pre-line">{stripDuplicateHeadline(variantHeadline, match.placementText)}</p>
       ) : (
         <p className="max-w-[72ch] text-body text-text-tertiary">No article copy captured for this variant.</p>
       ),

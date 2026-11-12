@@ -1,5 +1,6 @@
 import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
 import type { DisRow } from './dis';
+import { stripDuplicateHeadline } from './articleText';
 
 // ── Date / placement helpers ──────────────────────────────────────────────────
 // Mirrors components/DISTab.tsx's parseDisDate / normalizePlacement exactly —
@@ -299,7 +300,7 @@ function renderSendCard({ row, disRow }: ContentReviewSend): string {
         ${statCell('Starts', starts)}
         ${statCell('Start Rate', startRate)}
       </div>
-      <div class="send-copy">${esc(row.placementText || '—')}</div>
+      <div class="send-copy">${esc(stripDuplicateHeadline(headline, row.placementText) || '—')}</div>
       <div class="send-fields">
         ${fieldCell('Angle', row.angle)}
         ${fieldCell('Proof Points', row.proofPoints)}

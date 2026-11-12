@@ -9,6 +9,7 @@ const sora = Sora({ subsets: ['latin'], weight: ['300', '700'] });
 import Image from 'next/image';
 import { Bot, BookOpen, ChevronDown } from 'lucide-react';
 import { AppData, ThresholdSettings, DEFAULT_THRESHOLDS } from '@/lib/types';
+import { PAID_MEDIA_ENABLED } from '@/lib/flags';
 import { SheetRow, type AccountConfig } from '@/lib/sheets';
 import { getKeyDates } from '@/lib/clientDocs';
 import { AD_ACCOUNTS } from '@/lib/accounts';
@@ -579,11 +580,14 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
         if (found) { setHubAccountId(found.id); hubAccountInitialized.current = true; }
       }
     }
-    else if (tab) {
+    else if (tab && PAID_MEDIA_ENABLED) {
       const tabMap: Record<string, Tab> = { overview: 'overview', pacing: 'pacing', agents: 'ivanbot' };
       const mapped = tabMap[tab];
       if (mapped) { setNavMode('morpheus'); setActiveTab(mapped); setAccountContextActive(mapped !== 'overview'); }
     }
+    // When PAID_MEDIA_ENABLED is false, an old Paid Media tab value (or a bare ?account=)
+    // falls through here with navMode/disView left at their defaults ('dis'/'library') —
+    // lands on Publisher Hub instead of a blank/disabled screen.
 
     if (account) {
       const found = AD_ACCOUNTS.find(a => a.portalId === account || a.id === account);
@@ -663,14 +667,20 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
   }, [dateRange, customStart, customEnd]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Sheets data for AlertPanel ─────────────────────────────────────────────
+  // Feeds only SnapshotTab, a Paid Media component — skip the fetch entirely while Paid Media
+  // is flagged off (see lib/flags.ts) rather than just not rendering its consumer.
   const [sheetsData, setSheetsData] = useState<{ daily: SheetRow[]; forecast: SheetRow[] } | null>(null);
 
   useEffect(() => {
+    if (!PAID_MEDIA_ENABLED) return;
     fetch(`/api/sheets?accountId=${selectedAccountId}`).then(r => r.json()).then(setSheetsData).catch(() => {});
   }, [selectedAccountId]);
 
   // ── Auto-load Meta Ads data on mount and date/account changes ──────────────
+  // Feeds Paid Media's Overview/Pacing/Agents tabs only — skip entirely while Paid Media is
+  // flagged off (see lib/flags.ts), not just hidden, so no Meta fetch fires on page load.
   useEffect(() => {
+    if (!PAID_MEDIA_ENABLED) return;
     if (!selectedAccountId.startsWith('act_')) return; // no Meta account configured
     if (dateRange === 'custom' && (!customStart || !customEnd)) return;
     let cancelled = false;
@@ -767,40 +777,44 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
               </div>
             </div>
 
-            {/* Mode switcher — visually separated from logo and tabs */}
-            <div className="flex items-center shrink-0 self-stretch">
-              <div className="w-px bg-zinc-800 self-stretch mx-3" />
-              <div className="flex items-center gap-1.5 bg-zinc-900 border border-zinc-700 rounded-xl p-1.5">
-                <button
-                  onClick={() => setNavMode('dis')}
-                  onMouseDown={e => e.preventDefault()}
-                  className={`px-5 py-2 text-xs font-bold rounded-lg transition-all whitespace-nowrap ${
-                    navMode === 'dis'
-                      ? 'bg-amber-500 text-zinc-950 shadow'
-                      : 'bg-zinc-800 text-zinc-500 hover:text-zinc-300'
-                  }`}
-                >
-                  Publisher Hub
-                </button>
-                <button
-                  onClick={() => setNavMode('morpheus')}
-                  onMouseDown={e => e.preventDefault()}
-                  className={`px-5 py-2 text-xs font-bold rounded-lg transition-all whitespace-nowrap ${
-                    navMode === 'morpheus'
-                      ? 'bg-cyan-500 text-zinc-950 shadow'
-                      : 'bg-zinc-800 text-zinc-500 hover:text-zinc-300'
-                  }`}
-                >
-                  Paid Media
-                </button>
+            {/* Mode switcher — visually separated from logo and tabs. Hidden entirely while
+                Paid Media is flagged off (see lib/flags.ts) — Publisher Hub is the only mode,
+                so there's nothing to switch between. */}
+            {PAID_MEDIA_ENABLED && (
+              <div className="flex items-center shrink-0 self-stretch">
+                <div className="w-px bg-zinc-800 self-stretch mx-3" />
+                <div className="flex items-center gap-1.5 bg-zinc-900 border border-zinc-700 rounded-xl p-1.5">
+                  <button
+                    onClick={() => setNavMode('dis')}
+                    onMouseDown={e => e.preventDefault()}
+                    className={`px-5 py-2 text-xs font-bold rounded-lg transition-all whitespace-nowrap ${
+                      navMode === 'dis'
+                        ? 'bg-amber-500 text-zinc-950 shadow'
+                        : 'bg-zinc-800 text-zinc-500 hover:text-zinc-300'
+                    }`}
+                  >
+                    Publisher Hub
+                  </button>
+                  <button
+                    onClick={() => setNavMode('morpheus')}
+                    onMouseDown={e => e.preventDefault()}
+                    className={`px-5 py-2 text-xs font-bold rounded-lg transition-all whitespace-nowrap ${
+                      navMode === 'morpheus'
+                        ? 'bg-cyan-500 text-zinc-950 shadow'
+                        : 'bg-zinc-800 text-zinc-500 hover:text-zinc-300'
+                    }`}
+                  >
+                    Paid Media
+                  </button>
+                </div>
+                <div className="w-px bg-zinc-800 self-stretch mx-3" />
               </div>
-              <div className="w-px bg-zinc-800 self-stretch mx-3" />
-            </div>
+            )}
 
             {/* Center: Tabs — morpheus or Publisher Hub */}
             <nav className="flex-1 flex items-center min-w-0">
               <div className="flex items-center">
-                {navMode === 'morpheus' ? (
+                {PAID_MEDIA_ENABLED && navMode === 'morpheus' ? (
                   TABS.map(tab => {
                     const disabled = tab.id !== 'overview' && !accountContextActive;
                     return (
@@ -841,7 +855,7 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
 
             {/* Right: Controls — hidden in DIS mode; Placement Performance's date range moved into its own control row */}
             <div className="flex items-center gap-1.5 shrink-0">
-              {navMode === 'morpheus' && (
+              {PAID_MEDIA_ENABLED && navMode === 'morpheus' && (
                 <>
                   {/* Date range pill */}
                   <DateRangePill
@@ -874,7 +888,7 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
         </div>
 
         {/* Account context subheader — visible only when an account is selected */}
-        {navMode === 'morpheus' && accountContextActive && (
+        {PAID_MEDIA_ENABLED && navMode === 'morpheus' && accountContextActive && (
           <div className="border-t border-zinc-800">
             <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center justify-between h-10">
               <div className="flex items-center gap-3">
@@ -1017,7 +1031,7 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
         )}
 
         {/* Overview tab */}
-        {navMode === 'morpheus' && activeTab === 'overview' && (
+        {PAID_MEDIA_ENABLED && navMode === 'morpheus' && activeTab === 'overview' && (
           <OverviewTab
             accounts={accounts}
             dateRange={dateRange}
@@ -1028,7 +1042,7 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
         )}
 
         {/* morpheus mode */}
-        {navMode === 'morpheus' && activeTab === 'pacing' && (
+        {PAID_MEDIA_ENABLED && navMode === 'morpheus' && activeTab === 'pacing' && (
           <>
             {/* Pacing sub-nav */}
             <div className="flex items-center gap-1 mb-5 bg-zinc-900 border border-zinc-800 rounded-xl p-1 w-fit">
@@ -1108,7 +1122,7 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
             </div>
           </>
         )}
-        {navMode === 'morpheus' && activeTab === 'ivanbot' && (
+        {PAID_MEDIA_ENABLED && navMode === 'morpheus' && activeTab === 'ivanbot' && (
           <IvanBot
             data={appData}
             thresholds={thresholds}
@@ -1120,7 +1134,7 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
       </main>
 
       {/* Floating document upload button */}
-      {navMode === 'morpheus' && (
+      {PAID_MEDIA_ENABLED && navMode === 'morpheus' && (
         <FloatingDocUpload accountId={selectedAccountId} />
       )}
 

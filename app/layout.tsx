@@ -3,8 +3,8 @@ import "./globals.css";
 import UserpilotInit from "@/components/UserpilotInit";
 
 export const metadata: Metadata = {
-  title: "morpheus — Meta Paid Media Performance",
-  description: "Creative performance and test tracker for Meta paid media campaigns",
+  title: "morpheus — Publisher Hub",
+  description: "Newsletter publisher performance, placement matching, and content analysis for the ad network",
 };
 
 export default function RootLayout({

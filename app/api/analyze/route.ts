@@ -910,7 +910,8 @@ export async function POST(req: NextRequest) {
           system: 'Return ONLY a valid JSON array of exactly 3 short follow-up question strings. No explanation, no preamble, no markdown, no code fences. Output nothing except the raw JSON array. Example: ["Question one?","Question two?","Question three?"]',
           messages: chipMessages,
         });
-        const text = msg.content[0]?.type === 'text' ? msg.content[0].text : '[]';
+        const textBlock = msg.content.find(b => b.type === 'text');
+        const text = textBlock ? textBlock.text : '[]';
         return new Response(text, { headers: { 'Content-Type': 'application/json' } });
       } catch {
         return new Response('[]', { headers: { 'Content-Type': 'application/json' } });

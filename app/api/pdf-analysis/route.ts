@@ -206,9 +206,19 @@ async function callClaudeWithContent(messageContent: ContentBlockParam[], prompt
   const msg = await anthropic.messages.create({
     model: 'claude-sonnet-5-5',
     max_tokens: 4096,
+    // No tool calls happen in this request, so there's nothing for the model to write
+    // progress updates between — 'between_tools' is this model's way to turn thinking off.
+    // Without it, thinking tokens compete with max_tokens and can crowd out the JSON output.
+    // Cast: the installed @anthropic-ai/sdk's ThinkingConfigParam type (0.78.0) only knows
+    // 'enabled' | 'disabled' | 'adaptive' — 'between_tools' is real and API-accepted (confirmed
+    // live) but the SDK's types haven't caught up yet.
+    thinking: { type: 'between_tools' } as any,
     messages: [{ role: 'user', content: messageContent }],
   });
-  const text = msg.content[0]?.type === 'text' ? msg.content[0].text.trim() : '';
+  // Find the text block by type, not position — a thinking block (when the model emits one)
+  // comes first, so content[0] is not reliably the text block.
+  const textBlock = msg.content.find(b => b.type === 'text');
+  const text = textBlock ? textBlock.text.trim() : '';
   const clean = text.replace(/```json\n?/gi, '').replace(/```\n?/gi, '').trim();
   const start = clean.indexOf('{');
   const end = clean.lastIndexOf('}');
@@ -348,10 +358,15 @@ Find the sponsored placement and return ONLY the full verbatim text of that plac
     const msg = await anthropic.messages.create({
       model: 'claude-sonnet-5-5',
       max_tokens: 4096,
+      // 'between_tools' is a real, API-accepted value for this model (confirmed live) that the
+      // installed @anthropic-ai/sdk's ThinkingConfigParam type (0.78.0) doesn't know about yet —
+      // only 'enabled' | 'disabled' | 'adaptive' are typed. Cast until the SDK catches up.
+      thinking: { type: 'between_tools' } as any,
       messages: [{ role: 'user', content: messageContent }],
     });
 
-    const text = msg.content[0]?.type === 'text' ? msg.content[0].text.trim() : '';
+    const textBlock = msg.content.find(b => b.type === 'text');
+    const text = textBlock ? textBlock.text.trim() : '';
     return text.length > 0 ? text : null;
   } catch {
     return null;

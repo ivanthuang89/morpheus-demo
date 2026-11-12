@@ -276,10 +276,17 @@ ${issuerSummaries}`;
   const response = await client.messages.create({
     model: 'claude-sonnet-5-5',
     max_tokens: 2048,
+    // 'between_tools' is a real, API-accepted value for this model (confirmed live) that the
+    // installed @anthropic-ai/sdk's ThinkingConfigParam type (0.78.0) doesn't know about yet —
+    // only 'enabled' | 'disabled' | 'adaptive' are typed. Cast until the SDK catches up.
+    thinking: { type: 'between_tools' } as any,
     messages: [{ role: 'user', content: prompt }],
   });
 
-  const text = response.content[0].type === 'text' ? response.content[0].text.trim() : '[]';
+  // Find the text block by type, not position — a thinking block (when the model emits one)
+  // comes first, so content[0] is not reliably the text block.
+  const textBlock = response.content.find(b => b.type === 'text');
+  const text = textBlock ? textBlock.text.trim() : '[]';
   let aiResults: { issuer: string; insight: string; recommendations: string[] }[] = [];
   try {
     const clean = text.replace(/```json\n?/gi, '').replace(/```\n?/gi, '').trim();
@@ -387,7 +394,8 @@ EPISTEMIC STANDARDS — CRITICAL:
     messages: [{ role: 'user', content: userContent }],
   });
 
-  const text = response.content[0].type === 'text' ? response.content[0].text.trim() : '';
+  const textBlock = response.content.find(b => b.type === 'text');
+  const text = textBlock ? textBlock.text.trim() : '';
   const clean = text.replace(/```json\n?/gi, '').replace(/```\n?/gi, '').trim();
   const start = clean.indexOf('{');
   const end = clean.lastIndexOf('}');

@@ -354,9 +354,16 @@ async function callClaude(messageContent) {
   const msg = await anthropic.messages.create({
     model: 'claude-sonnet-5-5',
     max_tokens: 4096,
+    // No tool calls happen in this request, so there's nothing for the model to write
+    // progress updates between — 'between_tools' is this model's way to turn thinking off.
+    // Without it, thinking tokens compete with max_tokens and can crowd out the JSON output.
+    thinking: { type: 'between_tools' },
     messages: [{ role: 'user', content: messageContent }],
   });
-  const text = msg.content[0]?.type === 'text' ? msg.content[0].text.trim() : '';
+  // Find the text block by type, not position — a thinking block (when the model emits one)
+  // comes first, so content[0] is not reliably the text block.
+  const textBlock = msg.content.find(b => b.type === 'text');
+  const text = textBlock ? textBlock.text.trim() : '';
   const clean = text.replace(/```json\n?/gi, '').replace(/```\n?/gi, '').trim();
   const start = clean.indexOf('{');
   const end   = clean.lastIndexOf('}');
@@ -506,12 +513,14 @@ Find the sponsored placement and return ONLY the full verbatim text of that plac
     try {
       const msg = await anthropic.messages.create({
         model: 'claude-sonnet-5-5', max_tokens: 4096,
+        thinking: { type: 'between_tools' }, // no tool calls here — this turns thinking off
         messages: [{ role: 'user', content: [
           { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: fetched.data } },
           { type: 'text', text: prompt },
         ] }],
       });
-      const text = msg.content[0]?.type === 'text' ? msg.content[0].text.trim() : '';
+      const textBlock = msg.content.find(b => b.type === 'text');
+      const text = textBlock ? textBlock.text.trim() : '';
       return text.length > 0 ? text : null;
     } catch { process.stdout.write('[PDF→text] '); }
 
@@ -531,9 +540,11 @@ Find the sponsored placement and return ONLY the full verbatim text of that plac
 
   const msg = await anthropic.messages.create({
     model: 'claude-sonnet-5-5', max_tokens: 4096,
+    thinking: { type: 'between_tools' }, // no tool calls here — this turns thinking off
     messages: [{ role: 'user', content }],
   });
-  const text = msg.content[0]?.type === 'text' ? msg.content[0].text.trim() : '';
+  const textBlock = msg.content.find(b => b.type === 'text');
+  const text = textBlock ? textBlock.text.trim() : '';
   return text.length > 0 ? text : null;
 }
 

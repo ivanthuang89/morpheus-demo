@@ -10,6 +10,7 @@ import { fetchDailyPacingData, fetchGeoData, groupLookerDailyRows } from '@/lib/
 // import { fetchAgeData } from '@/lib/looker';
 import { fetchDISRows, buildDISContext, buildDISIssuerContext, getDisAuth, type DisRow } from '@/lib/dis';
 import { computeRoasTrend, computeBreakdown, computeOutlierImpact } from '@/lib/aggregates';
+import { ANALYZE_ERROR_PREFIX } from '@/lib/types';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300; // 5 minutes — DIS analyze can take 2+ min with large context
@@ -853,6 +854,34 @@ Threshold Settings:
 - RTG Winner: ROAS > ${((thresholds?.rtgWinnerRoas ?? 2.0) * 100).toFixed(0)}% OR CPA < $${thresholds?.rtgWinnerCpa ?? 1000} (min ${thresholds?.minPurchases ?? 2} purchases)`;
 }
 
+// Turns a thrown Anthropic SDK error into a short, user-facing message. Checked
+// most-specific-subclass-first per the SDK's typed exception hierarchy.
+function describeAnthropicError(err: unknown): string {
+  if (err instanceof Anthropic.AuthenticationError) {
+    return 'Anthropic API key is invalid or missing.';
+  }
+  if (err instanceof Anthropic.PermissionDeniedError) {
+    return 'Anthropic API key does not have permission for this request.';
+  }
+  if (err instanceof Anthropic.RateLimitError) {
+    return 'Anthropic API rate limit reached — try again in a moment.';
+  }
+  if (err instanceof Anthropic.BadRequestError) {
+    const msg = err.message ?? '';
+    if (/credit balance|plans\s*&\s*billing/i.test(msg)) {
+      return 'Anthropic account is out of credits — add credits in Plans & Billing.';
+    }
+    return `Anthropic API error: ${msg}`;
+  }
+  if (err instanceof Anthropic.APIConnectionError) {
+    return 'Could not reach the Anthropic API — try again.';
+  }
+  if (err instanceof Anthropic.APIError) {
+    return `Anthropic API error: ${err.message}`;
+  }
+  return 'Something went wrong generating a response. Please try again.';
+}
+
 export async function POST(req: NextRequest) {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   console.log('[analyze] API key present:', !!apiKey, 'length:', apiKey?.length);
@@ -1233,7 +1262,7 @@ export async function POST(req: NextRequest) {
               // its final text response. Each iteration yields its own stream — forward
               // text deltas from all of them (an iteration that only calls a tool has none).
               const runner = anthropic.beta.messages.toolRunner({
-                model: 'claude-sonnet-4-5',
+                model: 'claude-sonnet-5-5',
                 max_tokens: 4000,
                 system: systemPrompt,
                 messages: messages,
@@ -1253,7 +1282,7 @@ export async function POST(req: NextRequest) {
             } else {
               const stream = await anthropic.messages.stream(
                 {
-                  model: 'claude-sonnet-4-5',
+                  model: 'claude-sonnet-5-5',
                   max_tokens: isAgentCall ? 4000 : 1000,
                   system: systemPrompt,
                   messages: messages,
@@ -1270,13 +1299,20 @@ export async function POST(req: NextRequest) {
           } catch (streamError) {
             const msg = (streamError as Error)?.message ?? '';
             const isTimeout = /timeout|timed out|ETIMEDOUT/i.test(msg);
-            if (!msg.includes('Invalid state') && !msg.includes('ERR_INVALID_STATE')) {
+            const isInvalidState = msg.includes('Invalid state') || msg.includes('ERR_INVALID_STATE');
+            if (!isInvalidState) {
               console.error('[analyze] stream error:', streamError);
             }
-            // Give the user a readable message instead of an abrupt cutoff when the
-            // model never started responding — most commonly a huge/slow context.
-            if (isTimeout && !hasEnqueuedContent) {
-              safeEnqueue(controller, 'This request is taking longer than expected. Try narrowing your question (a specific publisher, issuer, or time period) and asking again.');
+            // Give the user a readable message instead of a silent empty response when
+            // the model never started responding — a huge/slow context, a bad key, no
+            // credits, or a rate limit. Prefixed with a sentinel so the client can tell
+            // this apart from ordinary streamed assistant text. Skipped when content was
+            // already streamed (nothing to replace) or the client already disconnected.
+            if (!hasEnqueuedContent && !isInvalidState) {
+              const userMessage = isTimeout
+                ? 'This request is taking longer than expected. Try narrowing your question (a specific publisher, issuer, or time period) and asking again.'
+                : describeAnthropicError(streamError);
+              safeEnqueue(controller, ANALYZE_ERROR_PREFIX + userMessage);
             }
           } finally {
             if (!controllerClosed) {

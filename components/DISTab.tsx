@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import type { DisRow } from '@/lib/dis';
 import { safeExternalUrl } from '@/lib/safe-url';
+import { ANALYZE_ERROR_PREFIX } from '@/lib/types';
 import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
 import {
   Card, PageHeader, ControlStrip, Button, Tab, TabGroup, VariantGroup, StatRail, SearchableSelect, KPITile, DataTable,
@@ -1603,7 +1604,7 @@ COMPUTED AGGREGATE TOOLS: You have three tools for exact, computed portfolio-lev
 const MAX_AGENT_SEND_ROWS = 150;
 
 // Safe ceiling on total article-text characters injected across all matched sends in one query —
-// leaves comfortable room in claude-sonnet-4-5's 200K-token window for the system prompt and the
+// leaves comfortable room in claude-sonnet-5-5's 1M-token window for the system prompt and the
 // other context blocks (pacing, partnerships, etc.) that share the same call. Rows are already
 // relevance-sorted by filterRowsByQuery, so the most relevant matched sends get full text first;
 // once the budget is spent, remaining matched sends fall back to a longer excerpt (not the old
@@ -1932,6 +1933,13 @@ function AgentsChatView({ rows, externalQuery, issuerName }: { rows: DisRow[]; e
         if (done) break;
         acc += decoder.decode(value, { stream: true });
         setMessages(prev => { const u = [...prev]; u[u.length - 1] = { role: 'assistant', content: acc }; return u; });
+      }
+      // Server sends this sentinel-prefixed instead of assistant text when the
+      // Anthropic call failed before any content streamed — show the real error
+      // instead of leaving an empty assistant bubble.
+      if (acc.startsWith(ANALYZE_ERROR_PREFIX)) {
+        setError(acc.slice(ANALYZE_ERROR_PREFIX.length));
+        setMessages(prev => prev.slice(0, -1));
       }
     } catch (err) {
       if ((err as Error).name === 'AbortError') return;
@@ -4081,6 +4089,12 @@ function IssuerMatchView({
       );
       console.log('[DIS] firing analyze — issuer:', issuerName);
       console.log('[DIS] agent response length:', acc.length, 'first 200 chars:', acc.slice(0, 200));
+      // Sentinel-prefixed means the Anthropic call itself failed — show the real
+      // error instead of treating the empty/missing body as a malformed response.
+      if (acc.startsWith(ANALYZE_ERROR_PREFIX)) {
+        setError(acc.slice(ANALYZE_ERROR_PREFIX.length));
+        return;
+      }
       const { data: parsed, error: parseError } = parseJSONArray<IssuerMatchResult>(acc);
       console.log('[DIS] parseJSONArray result:', parsed ? `${parsed.length} items` : `failed — ${parseError}`);
       if (parsed === null) {
@@ -4453,6 +4467,12 @@ function PublisherMatchView({
         () => {},
       );
       console.log('[Publisher Match] raw API response:', acc);
+      // Sentinel-prefixed means the Anthropic call itself failed — show the real
+      // error instead of treating the empty/missing body as a malformed response.
+      if (acc.startsWith(ANALYZE_ERROR_PREFIX)) {
+        setError(acc.slice(ANALYZE_ERROR_PREFIX.length));
+        return;
+      }
       const { data: parsed, error: parseError } = parseJSONArray<PublisherMatchResult>(acc);
       console.log('[Publisher Match] parseJSONArray result:', parsed ? `${parsed.length} items` : `failed — ${parseError}`);
       if (parsed === null) {

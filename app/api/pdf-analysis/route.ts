@@ -204,7 +204,7 @@ type AnalysisResult =
 
 async function callClaudeWithContent(messageContent: ContentBlockParam[], prompt: string): Promise<ClaudeAnalysis> {
   const msg = await anthropic.messages.create({
-    model: 'claude-sonnet-4-5',
+    model: 'claude-sonnet-5-5',
     max_tokens: 4096,
     messages: [{ role: 'user', content: messageContent }],
   });
@@ -346,7 +346,7 @@ Find the sponsored placement and return ONLY the full verbatim text of that plac
     }
 
     const msg = await anthropic.messages.create({
-      model: 'claude-sonnet-4-5',
+      model: 'claude-sonnet-5-5',
       max_tokens: 4096,
       messages: [{ role: 'user', content: messageContent }],
     });

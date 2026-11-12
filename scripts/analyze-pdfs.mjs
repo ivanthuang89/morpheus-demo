@@ -346,7 +346,7 @@ Return ONLY valid JSON, no markdown fences:
 
 async function callClaude(messageContent) {
   const msg = await anthropic.messages.create({
-    model: 'claude-sonnet-4-5',
+    model: 'claude-sonnet-5-5',
     max_tokens: 4096,
     messages: [{ role: 'user', content: messageContent }],
   });
@@ -499,7 +499,7 @@ Find the sponsored placement and return ONLY the full verbatim text of that plac
     // Try PDF document block first
     try {
       const msg = await anthropic.messages.create({
-        model: 'claude-sonnet-4-5', max_tokens: 4096,
+        model: 'claude-sonnet-5-5', max_tokens: 4096,
         messages: [{ role: 'user', content: [
           { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: fetched.data } },
           { type: 'text', text: prompt },
@@ -524,7 +524,7 @@ Find the sponsored placement and return ONLY the full verbatim text of that plac
   }
 
   const msg = await anthropic.messages.create({
-    model: 'claude-sonnet-4-5', max_tokens: 4096,
+    model: 'claude-sonnet-5-5', max_tokens: 4096,
     messages: [{ role: 'user', content }],
   });
   const text = msg.content[0]?.type === 'text' ? msg.content[0].text.trim() : '';

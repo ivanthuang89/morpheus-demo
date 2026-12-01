@@ -647,6 +647,26 @@ Note: The Daily tab "forecast" columns show % variance between actuals and snaps
 ${dailyLines.join('\n')}${channelSection}`;
 }
 
+// ── New Biz: generic header-row parser ────────────────────────────────────────
+// New Biz sheets (Tracker, Stage Log, Publisher First Run, 2026 MoM Revenue) are plain
+// header-row tables at a configurable row index, unlike Daily/Forecast's row-1/row-2/row-3
+// channel×metric template above — kept entirely separate from parseFullSheet/parseRows so
+// neither parser's assumptions leak into the other. Returns both the header labels (for
+// callers that resolve columns by label, e.g. Publisher First Run) and the data rows (for
+// callers with a known fixed column layout, e.g. Tracker/Stage Log) — see lib/newbiz.ts.
+
+export interface HeaderRowSheet {
+  headers: string[];
+  rows: string[][];
+}
+
+export function parseNewBizHeaderRows(rawRows: string[][], headerRowIndex = 0): HeaderRowSheet {
+  if (rawRows.length <= headerRowIndex) return { headers: [], rows: [] };
+  const headers = (rawRows[headerRowIndex] ?? []).map(h => h?.trim() ?? '');
+  const rows = rawRows.slice(headerRowIndex + 1).filter(r => r.some(c => c?.trim()));
+  return { headers, rows };
+}
+
 // ── Master Accounts Sheet ──────────────────────────────────────────────────────
 
 export interface AccountConfig {

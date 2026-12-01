@@ -1165,6 +1165,118 @@ export async function fetchCriticalPeriods(portalId: string): Promise<CriticalPe
   }
 }
 
+// ── New Biz performance (B3) ────────────────────────────────────────────────────
+
+export interface NewBizPerformanceRow {
+  flightMonth: string;
+  publisher: string;
+  sendCategory: string;
+  sendCount: number;
+  cost: number;
+  fundedDollars: number;
+}
+
+let newBizPerformanceCache: { data: NewBizPerformanceRow[]; ts: number } | null = null;
+const NEW_BIZ_CACHE_TTL = 10 * 60 * 1000; // 10 minutes, per spec B3
+
+// marketing_performance/partnership_metrics, grouped by month (not quarter — rolled up in TS by
+// callers). B6 guardrail: is_external_spend = No is REQUIRED and enforced here — those rows
+// carry funded $ at zero cost and inflate ROAS; never relax this filter.
+export async function fetchNewBizPerformance(): Promise<NewBizPerformanceRow[]> {
+  if (newBizPerformanceCache && Date.now() - newBizPerformanceCache.ts < NEW_BIZ_CACHE_TTL) {
+    console.log(`[looker] fetchNewBizPerformance: cache hit (${newBizPerformanceCache.data.length} rows)`);
+    return newBizPerformanceCache.data;
+  }
+
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const fields = [
+    'int_partnership_metrics.flight_month',
+    'int_partnership_metrics.publisher',
+    'int_partnership_metrics.send_category',
+    'int_partnership_metrics.send_count',
+    'int_partnership_metrics.total_cost',
+    'int_partnership_metrics.total_funded_amount',
+  ];
+  const filters: Record<string, string> = {
+    'int_partnership_metrics.is_upcoming': 'No',
+    'int_partnership_metrics.is_no_performance_data': 'No',
+    'int_partnership_metrics.include_in_core_reporting': 'Yes',
+    'int_partnership_metrics.send_category': '-Sponsored Content',
+    'int_partnership_metrics.is_external_spend': 'No', // REQUIRED — see B6, never relax
+    'int_partnership_metrics.total_cost': '>0',
+    'int_partnership_metrics.flight_date': `2023/01/01 to ${todayStr}`,
+  };
+
+  const rows = await queryLookerExplore('marketing_performance', 'partnership_metrics', fields, filters, 5000);
+  console.log(`[looker] fetchNewBizPerformance: ${rows.length} rows`);
+
+  const mapped: NewBizPerformanceRow[] = rows.map(r => ({
+    flightMonth:   String(r['int_partnership_metrics.flight_month'] ?? ''),
+    publisher:     String(r['int_partnership_metrics.publisher'] ?? ''),
+    sendCategory:  String(r['int_partnership_metrics.send_category'] ?? ''),
+    sendCount:     n(r['int_partnership_metrics.send_count']),
+    cost:          n(r['int_partnership_metrics.total_cost']),
+    fundedDollars: n(r['int_partnership_metrics.total_funded_amount']),
+  }));
+
+  newBizPerformanceCache = { data: mapped, ts: Date.now() };
+  return mapped;
+}
+
+// ── Sponsored Content performance (B3) ──────────────────────────────────────────
+
+export interface SponsoredPerformanceRow {
+  flightMonth: string;
+  publisher: string;
+  sendCount: number;
+  mediaSpend: number;
+  pixelFundedDollars: number; // Pixel ROAS basis — never blended with funded-$ ROAS elsewhere
+}
+
+let sponsoredPerformanceCache: { data: SponsoredPerformanceRow[]; ts: number } | null = null;
+
+// marketing_performance/ongoing_sponsored_performance. Phase 0's probe (scripts/probe-newbiz.mjs)
+// confirmed this explore EXISTS, but not its field catalog — the `ongoing_sponsored_performance.*`
+// view prefix below follows this file's existing convention (view name = explore name, e.g.
+// int_partnership_metrics.* for partnership_metrics) but is UNCONFIRMED against the live field
+// list. Fails soft (returns []) rather than throwing so a wrong prefix here can't break the rest
+// of the /api/new-biz payload — the real Looker error still lands in the server console for
+// whoever fixes the prefix.
+export async function fetchSponsoredPerformance(): Promise<SponsoredPerformanceRow[]> {
+  if (sponsoredPerformanceCache && Date.now() - sponsoredPerformanceCache.ts < NEW_BIZ_CACHE_TTL) {
+    console.log(`[looker] fetchSponsoredPerformance: cache hit (${sponsoredPerformanceCache.data.length} rows)`);
+    return sponsoredPerformanceCache.data;
+  }
+
+  const fields = [
+    'ongoing_sponsored_performance.flight_month',
+    'ongoing_sponsored_performance.publisher',
+    'ongoing_sponsored_performance.send_count',
+    'ongoing_sponsored_performance.total_media_spend',
+    'ongoing_sponsored_performance.total_pixel_funded_amount',
+  ];
+  const filters: Record<string, string> = {
+    'ongoing_sponsored_performance.ongoing_sponsored_category': 'Sponsored Content',
+  };
+
+  try {
+    const rows = await queryLookerExplore('marketing_performance', 'ongoing_sponsored_performance', fields, filters, 5000);
+    console.log(`[looker] fetchSponsoredPerformance: ${rows.length} rows`);
+    const mapped: SponsoredPerformanceRow[] = rows.map(r => ({
+      flightMonth:         String(r['ongoing_sponsored_performance.flight_month'] ?? ''),
+      publisher:           String(r['ongoing_sponsored_performance.publisher'] ?? ''),
+      sendCount:           n(r['ongoing_sponsored_performance.send_count']),
+      mediaSpend:          n(r['ongoing_sponsored_performance.total_media_spend']),
+      pixelFundedDollars:  n(r['ongoing_sponsored_performance.total_pixel_funded_amount']),
+    }));
+    sponsoredPerformanceCache = { data: mapped, ts: Date.now() };
+    return mapped;
+  } catch (err) {
+    console.error(`[looker] fetchSponsoredPerformance failed (non-fatal, returning empty — field prefix may need adjustment): ${err instanceof Error ? err.message : err}`);
+    return [];
+  }
+}
+
 export function getCampaignStage(sendDate: string, periods: CriticalPeriod[]): string {
   // Classify by date-range overlap — is_critical_period is NOT used (unreliable in Looker)
   const match = periods.find(p => p.startDate && p.endDate && p.startDate <= sendDate && sendDate <= p.endDate);

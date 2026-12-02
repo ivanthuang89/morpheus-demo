@@ -633,7 +633,7 @@ interface QuarterSummaryInput {
   weeklyNeeded: number;
   newPublisherCount: number;
   topChannel: { name: string; roasPct: number } | null;
-  stuckCount: number;
+  stuckCount: number; // Contract Review deals over 10 days — same threshold as the visible summary row and Team lens's alert strip
 }
 
 // 3 sentences max, no hedging, no "currently"/"at this time". Past tense for what happened
@@ -730,11 +730,11 @@ function ExecutiveLens({ data }: { data: NewBizData }) {
     if (!topChannel || roasPct > topChannel.roasPct) topChannel = { name: g.key, roasPct };
   }
 
-  // Deals stuck in Contract Review — dealsList()'s own "14+ days in Contract Review" to-update
-  // flag (B5), not a separate re-derivation.
-  const newPublisherNames = new Set(newPubs.map(p => p.publisher.toLowerCase()));
-  const stuckCount = dealsList(tracker, stageLog, newPublisherNames, new Date(), quarter)
-    .filter(d => d.flags.includes('14+ days in Contract Review')).length;
+  // Deals stuck in Contract Review — same >10-day threshold as Team lens's
+  // ContractReviewAlertStrip, used consistently here for both the visible summary row and the
+  // Copy button's Slack text (previously the copy text used dealsList()'s stricter 14+ day
+  // "stuck" flag, which disagreed with the visible row's count).
+  const stuckOver10Count = tracker.filter(r => r.stage === 'Contract Review' && r.daysInContractReview !== null && r.daysInContractReview > 10).length;
 
   const wow = weekOverWeek(stageLog, tracker, reportDate);
   const thisWeekByStage = new Map<string, number>();
@@ -749,7 +749,7 @@ function ExecutiveLens({ data }: { data: NewBizData }) {
     weeklyNeeded: gg.perWeek,
     newPublisherCount: newPubs.length,
     topChannel,
-    stuckCount,
+    stuckCount: stuckOver10Count,
   });
 
   const bookedCount = useCountUp(booked);
@@ -773,15 +773,11 @@ function ExecutiveLens({ data }: { data: NewBizData }) {
   const affiliateOnTrack = affiliatePct >= quarterElapsedPct;
 
   // Quarter summary card's structured rows — same inputs as generateQuarterSummary() above
-  // (which still backs the Copy button's Slack-formatted text), rendered as label/value rows
-  // instead of a paragraph.
+  // (which backs the Copy button's Slack-formatted text — both now share stuckOver10Count),
+  // rendered as label/value rows instead of a paragraph.
   const goalPct = goal > 0 ? Math.round((booked / goal) * 100) : 0;
   const weeksElapsed = Math.max(1, Math.ceil((reportDate.getTime() - quarter.start.getTime()) / (7 * 86_400_000)));
   const bookedPerWeekSoFar = booked / weeksElapsed;
-  // Row 5 uses the same >10-day threshold as Team lens's ContractReviewAlertStrip — a more
-  // sensitive, earlier warning than B5's formal 14-day "stuck" definition (stuckCount above,
-  // which still backs the Copy button's paragraph text).
-  const stuckOver10Count = tracker.filter(r => r.stage === 'Contract Review' && r.daysInContractReview !== null && r.daysInContractReview > 10).length;
 
   const summaryRows: { label: string; value: string; className: string }[] = [
     { label: 'Booked to date', value: `${fmtC(booked)} · ${goalPct}% of ${fmtC(goal)} goal`, className: 'text-text' },

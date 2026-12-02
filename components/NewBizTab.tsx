@@ -28,7 +28,6 @@ import {
   OPEN_STAGES,
   reportNumber,
   reportDate as reportDateOf,
-  reportString,
   type ReportData,
   type TrackerRow,
   type StageLogRow,
@@ -594,8 +593,45 @@ function buildExecutiveThread(newPubs: NewPublisherPerformance[], cohortRows: Co
   return lines.join('\n');
 }
 
+// ── Quarter summary — generated replacement for the static "C-suite post" report field ──────
+
+interface QuarterSummaryInput {
+  booked: number;
+  goal: number;
+  weeksLeft: number;
+  weeklyNeeded: number;
+  newPublisherCount: number;
+  topChannel: { name: string; roasPct: number } | null;
+  stuckCount: number;
+}
+
+// 3 sentences max, no hedging, no "currently"/"at this time". Past tense for what happened
+// (booked, went live), present tense for what's needed (leading, stuck, needed). Dollar
+// formatting matches fmtC() everywhere else on this page (full comma-separated numbers, not
+// compact M/K notation) — a second number format for the same figures shown elsewhere on this
+// same screen would recreate the exact KPI-tile-vs-chart mismatch already fixed once in the
+// By-manager lens (OPEN_STAGES scoping).
+function generateQuarterSummary(input: QuarterSummaryInput): string {
+  const { booked, goal, weeksLeft, weeklyNeeded, newPublisherCount, topChannel, stuckCount } = input;
+  const goalPct = goal > 0 ? Math.round((booked / goal) * 100) : 0;
+
+  const s1 = `The team has booked ${fmtC(booked)} (${goalPct}% of the ${fmtC(goal)} goal) with ${weeksLeft} week${weeksLeft === 1 ? '' : 's'} remaining and ${newPublisherCount} new publisher${newPublisherCount === 1 ? '' : 's'} live this quarter.`;
+
+  const channelClause = topChannel
+    ? `${topChannel.name} is leading on ROAS at ${Math.round(topChannel.roasPct)}%`
+    : 'No channel has enough spend yet to rank by ROAS';
+  const stuckClause = stuckCount > 0
+    ? `${stuckCount} deal${stuckCount === 1 ? '' : 's'} ${stuckCount === 1 ? 'is' : 'are'} stuck in Contract Review`
+    : 'nothing is stuck in Contract Review';
+  const s2 = `${channelClause} — ${stuckClause}.`;
+
+  const s3 = `${fmtC(Math.round(weeklyNeeded))}/week needed to close the gap.`;
+
+  return `${s1} ${s2} ${s3}`;
+}
+
 function ExecutiveLens({ data }: { data: NewBizData }) {
-  const [copiedCSuite, setCopiedCSuite] = useState(false);
+  const [copiedSummary, setCopiedSummary] = useState(false);
   const [copiedThread, setCopiedThread] = useState(false);
   const [chartMounted, setChartMounted] = useState(false);
   useEffect(() => { setChartMounted(true); }, []);
@@ -605,10 +641,6 @@ function ExecutiveLens({ data }: { data: NewBizData }) {
   const reportDate = reportDateOf(report, 'Report date') ?? new Date();
   const goal = reportNumber(report, 'Q3 goal ($)');
   const dealTargets = reportNumber(report, 'Deal targets ($)');
-  // Live data check (see scripts/probe-newbiz.mjs / Phase 1 smoke test) showed the "C-suite
-  // post" row's actual text sits in column B (index 0), not column C (index 1) as originally
-  // specced — using what the sheet actually has.
-  const csuitePost = reportString(report, 'C-suite post', 0);
 
   // "Booked" is read from the Report tab's own pre-computed figures rather than recomputed from
   // Tracker.estValue (lib/newbiz.ts's computeBooked/computeAffiliatePipeline/etc. use the latter
@@ -648,11 +680,46 @@ function ExecutiveLens({ data }: { data: NewBizData }) {
   // best-effort lookup against Tracker by publisher name for display only.
   const channelByPublisher = buildFieldByPublisher(tracker, 'channel');
 
+  // Top-performing channel by ROAS — same channel-level aggregation as Team lens's
+  // ChannelBarChart (perf joined via channelByPublisher, scoped to channels with active
+  // pipeline this quarter via pipelineByChannel()), reused here for the quarter summary.
+  const channelRoas = new Map<string, { spend: number; funded: number }>();
+  for (const p of perf) {
+    const ch = channelByPublisher.get(p.publisher.toLowerCase()) ?? 'Unassigned';
+    const cur = channelRoas.get(ch) ?? { spend: 0, funded: 0 };
+    cur.spend += p.cost;
+    cur.funded += p.fundedDollars;
+    channelRoas.set(ch, cur);
+  }
+  let topChannel: { name: string; roasPct: number } | null = null;
+  for (const g of pipelineByChannel(tracker, quarter)) {
+    const r = channelRoas.get(g.key) ?? { spend: 0, funded: 0 };
+    if (r.spend <= 0) continue; // no real spend yet — nothing to rank
+    const roasPct = (r.funded / r.spend) * 100;
+    if (!topChannel || roasPct > topChannel.roasPct) topChannel = { name: g.key, roasPct };
+  }
+
+  // Deals stuck in Contract Review — dealsList()'s own "14+ days in Contract Review" to-update
+  // flag (B5), not a separate re-derivation.
+  const newPublisherNames = new Set(newPubs.map(p => p.publisher.toLowerCase()));
+  const stuckCount = dealsList(tracker, stageLog, newPublisherNames, new Date(), quarter)
+    .filter(d => d.flags.includes('14+ days in Contract Review')).length;
+
   const wow = weekOverWeek(stageLog, tracker, reportDate);
   const thisWeekByStage = new Map<string, number>();
   for (const m of wow.movesThisWeek) thisWeekByStage.set(m.stage, (thisWeekByStage.get(m.stage) ?? 0) + 1);
   const lastWeekByStage = new Map<string, number>();
   for (const m of wow.movesLastWeek) lastWeekByStage.set(m.stage, (lastWeekByStage.get(m.stage) ?? 0) + 1);
+
+  const quarterSummary = generateQuarterSummary({
+    booked,
+    goal,
+    weeksLeft: gg.weeksLeft,
+    weeklyNeeded: gg.perWeek,
+    newPublisherCount: newPubs.length,
+    topChannel,
+    stuckCount,
+  });
 
   const bookedCount = useCountUp(booked);
   const toGoCount = useCountUp(gg.toGo);
@@ -717,23 +784,23 @@ function ExecutiveLens({ data }: { data: NewBizData }) {
         <PipelineFunnel thisWeekByStage={thisWeekByStage} lastWeekByStage={lastWeekByStage} />
       </Card>
 
-      {/* C-suite post + New publisher returns, side by side */}
+      {/* Quarter summary + New publisher returns, side by side */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <Card>
           <div className="flex items-center justify-between mb-1.5">
-            <h4 className="text-section-heading text-text">C-suite post</h4>
+            <h4 className="text-section-heading text-text">Quarter summary</h4>
             <Button
               variant="secondary"
               onClick={() => {
-                navigator.clipboard.writeText(csuitePost);
-                setCopiedCSuite(true);
-                setTimeout(() => setCopiedCSuite(false), 1500);
+                navigator.clipboard.writeText(quarterSummary);
+                setCopiedSummary(true);
+                setTimeout(() => setCopiedSummary(false), 1500);
               }}
             >
-              {copiedCSuite ? 'Copied' : 'Copy'}
+              {copiedSummary ? 'Copied' : 'Copy'}
             </Button>
           </div>
-          <p className="text-body text-text-secondary whitespace-pre-wrap">{csuitePost || 'No C-suite post found for this report.'}</p>
+          <p className="text-body text-text-secondary">{quarterSummary}</p>
         </Card>
 
         <div>

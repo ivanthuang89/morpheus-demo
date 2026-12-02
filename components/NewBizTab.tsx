@@ -21,6 +21,7 @@ import {
   pipelineByManager,
   pipelineByChannel,
   dealsList,
+  cohorts,
   LATE_STAGES,
   reportNumber,
   reportDate as reportDateOf,
@@ -35,6 +36,7 @@ import {
   type NewPublisherPerformance,
   type PipelineGroup,
   type DealListItem,
+  type Cohort,
 } from '@/lib/newbiz';
 import type { NewBizPerformanceRow, SponsoredPerformanceRow } from '@/lib/looker';
 
@@ -255,8 +257,73 @@ interface WeekOverWeekRow {
 
 const STAGE_DISPLAY_ORDER = ['Outreach', 'Negotiating', 'Contract Review', 'Planning/Pitching', 'Won', 'Dead'];
 
+// ── Cohorts + copy-for-Slack (B5 cohorts, B6 guardrail, B8 Executive thread) ──────
+
+interface CohortRow extends Cohort {
+  roasPct: number; // lifetimeFundedDollars / lifetimeSpend * 100 — recomputed here, never summed from per-row ROAS
+}
+
+function buildCohortRows(cohortList: Cohort[]): CohortRow[] {
+  return cohortList.map(c => ({ ...c, roasPct: c.lifetimeSpend > 0 ? (c.lifetimeFundedDollars / c.lifetimeSpend) * 100 : 0 }));
+}
+
+const cohortColumns: DataTableColumn<CohortRow>[] = [
+  { key: 'quarterLabel', header: 'Cohort', render: c => c.quarterLabel },
+  { key: 'publishers', header: 'Publishers', numeric: true, render: c => fmtN(c.publishers.length) },
+  { key: 'lifetimeSpend', header: 'Lifetime Spend', numeric: true, render: c => fmtC(c.lifetimeSpend) },
+  { key: 'lifetimeFundedDollars', header: 'Lifetime Funded $', numeric: true, render: c => fmtC(c.lifetimeFundedDollars) },
+  {
+    key: 'roasPct',
+    header: 'ROAS',
+    numeric: true,
+    render: c => <span className={`font-semibold ${roasColor(c.roasPct)}`}>{Math.round(c.roasPct)}%</span>,
+  },
+  {
+    key: 'launch',
+    header: 'Launch quarter (spend / funded)',
+    render: c => c.showLaunchSubtotal
+      ? `${fmtC(c.launchQuarterSpend)} / ${fmtC(c.launchQuarterFundedDollars)}`
+      : <span className="text-text-tertiary">—</span>,
+  },
+  {
+    key: 'note',
+    header: 'Note',
+    truncate: true,
+    render: c => c.dominantPublisherNote ?? <span className="text-text-tertiary">—</span>,
+  },
+];
+
+// B8: "Executive thread: new publishers this quarter plus cohorts plus the funded-basis
+// footnote. In morpheus, build this live from B3/B5 instead of reading the Command Center cell."
+function buildExecutiveThread(newPubs: NewPublisherPerformance[], cohortRows: CohortRow[]): string {
+  const lines: string[] = [];
+  lines.push(`*New publishers this quarter (${newPubs.length})*`);
+  if (newPubs.length === 0) {
+    lines.push('None');
+  } else {
+    for (const p of newPubs) {
+      const roasLabel = p.spend > 0 ? `${Math.round(p.roasPct)}% ROAS` : 'no spend yet';
+      lines.push(`• ${p.publisher} — ${fmtC(p.spend)} spend, ${roasLabel}, ${p.tier}`);
+    }
+  }
+  lines.push('');
+  lines.push('*Cohorts (lifetime, by first-run quarter)*');
+  if (cohortRows.length === 0) {
+    lines.push('No cohort data yet');
+  } else {
+    for (const c of cohortRows) {
+      const note = c.dominantPublisherNote ? ` (${c.dominantPublisherNote})` : '';
+      lines.push(`• ${c.quarterLabel}: ${fmtN(c.publishers.length)} publishers, ${fmtC(c.lifetimeSpend)} / ${Math.round(c.roasPct)}% ROAS${note}`);
+    }
+  }
+  lines.push('');
+  lines.push('_Funded $ excludes externally-booked placements (is_external_spend = Yes) — zero-cost rows that would otherwise inflate ROAS (B6)._');
+  return lines.join('\n');
+}
+
 function ExecutiveLens({ data }: { data: NewBizData }) {
   const [copiedCSuite, setCopiedCSuite] = useState(false);
+  const [copiedThread, setCopiedThread] = useState(false);
   const [chartMounted, setChartMounted] = useState(false);
   useEffect(() => { setChartMounted(true); }, []);
 
@@ -293,6 +360,16 @@ function ExecutiveLens({ data }: { data: NewBizData }) {
     perf.map(p => ({ publisher: p.publisher, cost: p.cost, fundedDollars: p.fundedDollars })),
     quarter,
   );
+
+  // B6 guardrail (always exclude is_external_spend=Yes) is already enforced upstream in
+  // fetchNewBizPerformance's Looker filter (lib/looker.ts) — perf never carries those rows, so
+  // cohorts() doesn't need to re-filter here. flightMonth is "YYYY-MM" (Looker's month grain,
+  // per B3 — "Group by month, not quarter"); cohorts() only needs month-level precision to test
+  // which quarter/launch-window a row falls in, so the "-01" day stub is exact, not a shortcut.
+  const cohortRows = buildCohortRows(
+    cohorts(firstRun, perf.map(p => ({ publisher: p.publisher, isoDate: `${p.flightMonth}-01`, cost: p.cost, fundedDollars: p.fundedDollars }))),
+  );
+  const executiveThread = buildExecutiveThread(newPubs, cohortRows);
 
   // Channel isn't on NewPublisherPerformance (Publisher First Run has no Channel column) —
   // best-effort lookup against Tracker by publisher name for display only.
@@ -439,6 +516,27 @@ function ExecutiveLens({ data }: { data: NewBizData }) {
         ) : (
           <p className="text-body text-text-tertiary">No revenue data available.</p>
         )}
+      </Card>
+
+      {/* Cohorts, with a Copy button for the Slack thread (B7/B8) */}
+      <Card>
+        <div className="flex items-center justify-between mb-2">
+          <h4 className="text-section-heading text-text">Cohorts by first-run quarter</h4>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              navigator.clipboard.writeText(executiveThread);
+              setCopiedThread(true);
+              setTimeout(() => setCopiedThread(false), 1500);
+            }}
+          >
+            {copiedThread ? 'Copied' : 'Copy for Slack'}
+          </Button>
+        </div>
+        <DataTable columns={cohortColumns} rows={cohortRows} rowKey={c => c.quarterLabel} emptyMessage="No cohort data yet" />
+        <p className="text-micro text-text-tertiary mt-2">
+          Funded $ excludes externally-booked placements (is_external_spend = Yes) — always enforced upstream in the Looker query (B6).
+        </p>
       </Card>
 
       {/* 8. Sponsored */}

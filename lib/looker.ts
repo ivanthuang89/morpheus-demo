@@ -1212,7 +1212,11 @@ export async function fetchNewBizPerformance(): Promise<NewBizPerformanceRow[]> 
 
   const mapped: NewBizPerformanceRow[] = rows.map(r => ({
     flightMonth:   String(r['int_partnership_metrics.flight_month'] ?? ''),
-    publisher:     String(r['int_partnership_metrics.publisher'] ?? ''),
+    // Trimmed — Looker's publisher field can carry trailing whitespace (e.g. "Yahoo Finance ")
+    // that silently breaks lowercase-match lookups against Tracker/Publisher First Run's own
+    // (sheet-trimmed) publisher names in lib/newbiz.ts's cohorts()/newPublishers(), found by
+    // cross-checking a cohort's lifetime-spend total against perf's raw total during Phase 4.
+    publisher:     String(r['int_partnership_metrics.publisher'] ?? '').trim(),
     sendCategory:  String(r['int_partnership_metrics.send_category'] ?? ''),
     sendCount:     n(r['int_partnership_metrics.send_count']),
     cost:          n(r['int_partnership_metrics.total_cost']),

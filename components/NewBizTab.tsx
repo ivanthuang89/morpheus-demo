@@ -11,7 +11,8 @@ import {
   Legend,
   type TooltipItem,
 } from 'chart.js';
-import { Card, ControlStrip, PageHeader, DataTable, KPITile, Button, Tab, TabGroup, SearchableSelect, Skeleton, roasColor, useCountUp } from '@/components/ds';
+import { AlertTriangle } from 'lucide-react';
+import { Card, ControlStrip, PageHeader, DataTable, KPITile, Button, TabGroup, SearchableSelect, Skeleton, roasColor, useCountUp } from '@/components/ds';
 import type { DataTableColumn, TabGroupOption } from '@/components/ds';
 import { useDeepLink } from '@/lib/urlState';
 import {
@@ -22,7 +23,9 @@ import {
   pipelineByChannel,
   dealsList,
   cohorts,
+  scaleDecision,
   LATE_STAGES,
+  OPEN_STAGES,
   reportNumber,
   reportDate as reportDateOf,
   reportString,
@@ -180,38 +183,307 @@ function buildFieldByPublisher(tracker: TrackerRow[], field: 'channel' | 'owner'
   return map;
 }
 
-// Shared "pipeline by X" table (B7: pipeline by manager, pipeline by channel) — same shape,
-// grouped by a different TrackerRow field (see lib/newbiz.ts's pipelineByManager/pipelineByChannel).
-function buildPipelineColumns(keyHeader: string): DataTableColumn<PipelineGroup>[] {
-  // Fixed, narrow width for every stage count column — these are all 1-2 digit counts, the
-  // "main offender" the padding/width audit called out (values floating at variable widths).
-  const stageColumns: DataTableColumn<PipelineGroup>[] = STAGE_DISPLAY_ORDER.map(stage => ({
-    key: `stage-${stage}`,
-    header: stage,
-    numeric: true,
-    width: '110px',
-    render: (g: PipelineGroup) => fmtN(g.countsByStage[stage] ?? 0),
-  }));
-  return [
-    { key: 'key', header: keyHeader, truncate: true, width: '140px', render: g => g.key },
-    ...stageColumns,
-    { key: 'estValueSum', header: 'Est. Value (late stage)', numeric: true, width: '150px', render: g => fmtC(g.estValueSum) },
-    { key: 'wonValue', header: 'Won $', numeric: true, width: '110px', render: g => fmtC(g.wonValue) },
-    {
-      key: 'noEstimateCount',
-      header: 'No estimate',
-      numeric: true,
-      width: '110px',
-      render: g => g.noEstimateCount > 0 ? <span className="text-warning">{g.noEstimateCount}</span> : '—',
+const STAGE_DISPLAY_ORDER = ['Outreach', 'Negotiating', 'Contract Review', 'Planning/Pitching', 'Won', 'Dead'];
+const FUNNEL_STAGES = STAGE_DISPLAY_ORDER.filter(s => s !== 'Dead');
+
+// ── Phase 6: shared chart/visual helpers ──────────────────────────────────────────
+// Chart.js canvas datasets need real resolved color strings (CSS custom properties don't apply
+// inside <canvas>) — every OTHER color below (alert strip, arc meter, funnel bars, pills) stays
+// on real DOM elements and uses this app's actual semantic tokens/Tailwind classes directly, per
+// "use semantic color tokens throughout, never hardcode except inside Chart.js canvas datasets."
+
+const PIPELINE_BLUE = '#257de0'; // single-series bar color — distinct, more saturated than --color-accent, deliberately for chart legibility against the dark canvas background
+const TIER_HEX: Record<ScaleTier, string> = {
+  'Scale now': '#0aac23',
+  Scale: '#257de0',
+  Hold: '#f47230',
+  'Fix or cut': '#ec4647',
+  'Too early': '#5E666D', // no tier color given for this one — matches --color-text-tertiary, the same muted/neutral treatment "Too early" gets everywhere else (an honesty label, not a quality judgment)
+};
+
+function funnelBarClass(stage: string): string {
+  if (stage === 'Contract Review') return 'bg-warning';
+  if (stage === 'Won') return 'bg-positive';
+  return 'bg-accent';
+}
+
+// Replaces the old WoW DataTable — same thisWeek/lastWeek/change-by-stage data (from
+// weekOverWeek()), rendered as funnel bars instead of table rows. Stages are the Tracker's own
+// (Outreach/Negotiating/Contract Review/Planning-Pitching/Won) — not a generic funnel vocabulary
+// — to stay consistent with every other stage label on this tab.
+function PipelineFunnel({ thisWeekByStage, lastWeekByStage }: { thisWeekByStage: Map<string, number>; lastWeekByStage: Map<string, number> }) {
+  const maxVal = Math.max(1, ...FUNNEL_STAGES.map(s => thisWeekByStage.get(s) ?? 0));
+  return (
+    <div className="space-y-2.5">
+      {FUNNEL_STAGES.map(stage => {
+        const thisWeek = thisWeekByStage.get(stage) ?? 0;
+        const lastWeek = lastWeekByStage.get(stage) ?? 0;
+        const change = thisWeek - lastWeek;
+        const pct = Math.max(2, (thisWeek / maxVal) * 100); // 2% floor so a zero-value stage still shows a visible sliver
+        return (
+          <div key={stage} className="flex items-center gap-3">
+            <span className="w-[150px] shrink-0 text-body text-text-secondary truncate">{stage}</span>
+            <div className="flex-1 h-6 rounded-[var(--radius-sm)] bg-surface-raised overflow-hidden">
+              <div className={`h-full rounded-[var(--radius-sm)] ${funnelBarClass(stage)}`} style={{ width: `${pct}%` }} />
+            </div>
+            <span className="w-[70px] shrink-0 text-right text-body tabular-nums text-text">{fmtN(thisWeek)}</span>
+            <span className={`w-[60px] shrink-0 text-right text-micro tabular-nums ${change > 0 ? 'text-positive' : change < 0 ? 'text-negative' : 'text-text-tertiary'}`}>
+              {change > 0 ? '+' : ''}{fmtN(change)}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// Goal card's arc meter — plain inline SVG, no external lib. Uses var(--color-accent)/
+// var(--color-surface-raised) directly as SVG stroke colors (inline SVG fully supports CSS
+// custom properties, unlike <canvas>), so this needs no hex at all.
+function ArcMeter({ pct, label }: { pct: number; label: string }) {
+  const size = 160;
+  const strokeWidth = 14;
+  const radius = (size - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const clamped = Math.max(0, Math.min(100, pct));
+  const offset = circumference * (1 - clamped / 100);
+  return (
+    <div className="relative" style={{ width: size, height: size }}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90">
+        <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="var(--color-surface-raised)" strokeWidth={strokeWidth} />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke="var(--color-accent)"
+          strokeWidth={strokeWidth}
+          strokeDasharray={circumference}
+          strokeDashoffset={offset}
+          strokeLinecap="round"
+          style={{ transition: 'stroke-dashoffset var(--motion-medium) var(--motion-ease)' }}
+        />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center px-4 text-center">
+        <span className="text-display tabular-nums text-text">{Math.round(pct)}%</span>
+        <span className="text-micro text-text-tertiary">{label}</span>
+      </div>
+    </div>
+  );
+}
+
+function StatItem({ label, value, sub }: { label: string; value: string; sub: string }) {
+  return (
+    <div className="text-center">
+      <p className="text-label text-text-secondary uppercase">{label}</p>
+      <p className="text-section-heading text-text">{value}</p>
+      <p className="text-micro text-text-tertiary">{sub}</p>
+    </div>
+  );
+}
+
+// Compact card row for a new publisher's return — replaces the DataTable row shape in Executive
+// and By-manager lenses (Team's "Where to scale spend" keeps the full DataTable).
+function NewPubCardRow({ p, channelByPublisher }: { p: NewPublisherPerformance; channelByPublisher: Map<string, string> }) {
+  const channel = channelByPublisher.get(p.publisher.toLowerCase()) ?? '—';
+  return (
+    <div className="flex items-center justify-between gap-3 px-4 py-2.5 border-b border-border last:border-b-0">
+      <div className="min-w-0">
+        <p className="text-body text-text truncate">{p.publisher}</p>
+        <p className="text-micro text-text-tertiary">{channel}</p>
+      </div>
+      <div className="flex items-center gap-2 shrink-0">
+        <span className={`font-semibold tabular-nums ${roasColor(p.roasPct)}`}>{Math.round(p.roasPct)}%</span>
+        <ScaleTierPill tier={p.tier} />
+      </div>
+    </div>
+  );
+}
+
+function NewPubCardList({ rows, channelByPublisher, emptyMessage }: { rows: NewPublisherPerformance[]; channelByPublisher: Map<string, string>; emptyMessage: string }) {
+  if (rows.length === 0) return <p className="text-body text-text-tertiary">{emptyMessage}</p>;
+  return (
+    <Card padding="none">
+      {rows.map(p => <NewPubCardRow key={p.publisher} p={p} channelByPublisher={channelByPublisher} />)}
+    </Card>
+  );
+}
+
+// Contract Review alert strip (Team lens) — bg-warning/border-warning/text-warning, same opacity
+// convention this file's own error box already uses (bg-negative/10 border-negative/30). A more
+// sensitive 10-day threshold than the formal "stuck" definition used elsewhere (Days in Contract
+// Review >= 14, B5) — deliberately earlier warning for a top-of-page attention strip.
+function ContractReviewAlertStrip({ rows }: { rows: TrackerRow[] }) {
+  const stuck = rows
+    .filter(r => r.stage === 'Contract Review' && r.daysInContractReview !== null && r.daysInContractReview > 10)
+    .sort((a, b) => (b.daysInContractReview ?? 0) - (a.daysInContractReview ?? 0));
+  if (stuck.length === 0) return null;
+  return (
+    <div className="flex items-start gap-2.5 rounded-[var(--radius)] px-4 py-3 bg-warning/10 border border-warning/30">
+      <AlertTriangle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
+      <div className="min-w-0">
+        <p className="text-body font-medium text-warning">Stuck in Contract Review (10+ days)</p>
+        <p className="text-micro text-text-secondary mt-0.5">{stuck.map(r => `${r.publisher} (${r.daysInContractReview}d)`).join(', ')}</p>
+      </div>
+    </div>
+  );
+}
+
+// Horizontal bar chart — pipeline by manager, single pipeline-blue series. Height scales with
+// row count per the redesign spec: (managerCount * 40) + 60px.
+function ManagerBarChart({ groups }: { groups: PipelineGroup[] }) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
+  if (groups.length === 0) return <p className="text-body text-text-tertiary">No pipeline this quarter</p>;
+  if (!mounted) return null;
+  const axisColor = cssVar('--color-text-tertiary', '#5E666D');
+  const gridColor = cssVar('--color-border', '#262B30');
+  const data = {
+    labels: groups.map(g => g.key),
+    datasets: [{ label: 'Est. Value (late stage)', data: groups.map(g => Math.round(g.estValueSum)), backgroundColor: PIPELINE_BLUE }],
+  };
+  const options = {
+    indexAxis: 'y' as const,
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: { legend: { display: false }, tooltip: { callbacks: { label: (ctx: TooltipItem<'bar'>) => fmtC(ctx.parsed.x ?? 0) } } },
+    scales: {
+      x: { ticks: { color: axisColor, font: { size: 10 }, callback: (v: unknown) => `$${Number(v).toLocaleString('en-US', { notation: 'compact' })}` }, grid: { color: gridColor }, border: { color: gridColor } },
+      y: { ticks: { color: axisColor, font: { size: 11 } }, grid: { display: false }, border: { color: gridColor } },
     },
-    {
-      key: 'stuckCount',
-      header: 'Stuck 14+ days',
-      numeric: true,
-      width: '110px',
-      render: g => g.stuckCount > 0 ? <span className="text-warning">{g.stuckCount}</span> : '—',
+  };
+  return <div style={{ height: groups.length * 40 + 60 }}><Bar data={data} options={options} /></div>;
+}
+
+// Horizontal bar chart — pipeline by channel, each bar colored by that channel's own ROAS tier
+// (scaleDecision() — same tier function/thresholds as the Scale decision pill elsewhere, just
+// applied at the channel-aggregation grain instead of publisher-grain; "preserve existing data
+// logic" per the redesign brief).
+function ChannelBarChart({ groups, channelRoas }: { groups: PipelineGroup[]; channelRoas: Map<string, { spend: number; funded: number }> }) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
+  if (groups.length === 0) return <p className="text-body text-text-tertiary">No pipeline this quarter</p>;
+  if (!mounted) return null;
+  const axisColor = cssVar('--color-text-tertiary', '#5E666D');
+  const gridColor = cssVar('--color-border', '#262B30');
+  const barColors = groups.map(g => {
+    const r = channelRoas.get(g.key) ?? { spend: 0, funded: 0 };
+    const roasPct = r.spend > 0 ? (r.funded / r.spend) * 100 : 0;
+    return TIER_HEX[scaleDecision(roasPct, r.spend)];
+  });
+  const data = {
+    labels: groups.map(g => g.key),
+    datasets: [{ label: 'Est. Value (late stage)', data: groups.map(g => Math.round(g.estValueSum)), backgroundColor: barColors }],
+  };
+  const options = {
+    indexAxis: 'y' as const,
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: { legend: { display: false }, tooltip: { callbacks: { label: (ctx: TooltipItem<'bar'>) => fmtC(ctx.parsed.x ?? 0) } } },
+    scales: {
+      x: { ticks: { color: axisColor, font: { size: 10 }, callback: (v: unknown) => `$${Number(v).toLocaleString('en-US', { notation: 'compact' })}` }, grid: { color: gridColor }, border: { color: gridColor } },
+      y: { ticks: { color: axisColor, font: { size: 11 } }, grid: { display: false }, border: { color: gridColor } },
     },
-  ];
+  };
+  return <div style={{ height: groups.length * 40 + 60 }}><Bar data={data} options={options} /></div>;
+}
+
+// Compact card rows — Contract Review delays and late-stage-by-go-live-month (Team lens). Kept
+// as rows (not charts) since names and exact dates are what matters here, per the redesign brief.
+function ContractReviewCardRows({ rows }: { rows: TrackerRow[] }) {
+  if (rows.length === 0) return <p className="text-body text-text-tertiary">Nothing in Contract Review this quarter</p>;
+  return (
+    <Card padding="none">
+      {rows.map(r => (
+        <div key={r.publisher} className="flex items-center justify-between gap-3 px-4 py-2.5 border-b border-border last:border-b-0">
+          <div className="min-w-0">
+            <p className="text-body text-text truncate">{r.publisher}</p>
+            <p className="text-micro text-text-tertiary">{r.owner} · {r.channel} · {r.estValue > 0 ? fmtC(r.estValue) : 'No estimate'}</p>
+          </div>
+          <span className={`shrink-0 text-body tabular-nums font-semibold ${r.daysInContractReview !== null && r.daysInContractReview >= 14 ? 'text-warning' : 'text-text'}`}>
+            {r.daysInContractReview === null ? 'Not logged' : `${r.daysInContractReview}d`}
+          </span>
+        </div>
+      ))}
+    </Card>
+  );
+}
+
+interface GoLiveMonthRow {
+  month: string;
+  monthDate: Date | null;
+  count: number;
+  estValueSum: number;
+}
+
+function GoLiveMonthCardRows({ rows }: { rows: GoLiveMonthRow[] }) {
+  if (rows.length === 0) return <p className="text-body text-text-tertiary">No late-stage pipeline this quarter</p>;
+  return (
+    <Card padding="none">
+      {rows.map(r => (
+        <div key={r.month} className="flex items-center justify-between gap-3 px-4 py-2.5 border-b border-border last:border-b-0">
+          <span className={`text-body ${r.month === 'No go-live' ? 'text-text-tertiary' : 'text-text'}`}>{r.month}</span>
+          <span className="text-body text-text-secondary tabular-nums">{fmtN(r.count)} deals · {fmtC(r.estValueSum)}</span>
+        </div>
+      ))}
+    </Card>
+  );
+}
+
+// Flagged/to-update deals — compact card rows with a stage badge and days-open count (By manager
+// lens), replacing the full Deals DataTable.
+function FlaggedDealCardRows({ deals }: { deals: DealListItem[] }) {
+  const flagged = deals.filter(d => d.flags.length > 0);
+  if (flagged.length === 0) return <p className="text-body text-text-tertiary">No deals need an update</p>;
+  return (
+    <Card padding="none">
+      {flagged.map(d => (
+        <div key={d.row.publisher} className="px-4 py-2.5 border-b border-border last:border-b-0">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-body text-text truncate">{d.row.publisher}</span>
+              <span className="shrink-0 text-micro font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full bg-surface-raised text-text-secondary">
+                {d.bucket === 'Dead' ? 'Dead' : d.row.stage}
+              </span>
+            </div>
+            <span className="shrink-0 text-micro tabular-nums text-text-tertiary">{d.daysSince === null ? '—' : `${d.daysSince}d open`}</span>
+          </div>
+          <p className="text-micro text-warning mt-1">{d.flags.join('; ')}</p>
+        </div>
+      ))}
+    </Card>
+  );
+}
+
+// Stage breakdown for one manager — horizontal bar chart, single pipeline-blue series.
+// Height = (stageCount * 40) + 60px. `stages` defaults to OPEN_STAGES rather than
+// STAGE_DISPLAY_ORDER (which also includes Won/Dead) — pipelineByManager's own stage counts for
+// Won/Dead use a different in-quarter test than dealsList()'s Won/Dead buckets (B5's own two
+// separate definitions), so showing both Won and Dead here as well as in the KPI tiles above
+// produced two different numbers for the same label on the same screen. Scoping this chart to
+// the open stages (already covered by the Open KPI tile) avoids that rather than reconciling
+// two intentionally-different metrics into one.
+function StageBarChart({ countsByStage, stages = OPEN_STAGES }: { countsByStage: Record<string, number>; stages?: string[] }) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
+  if (!mounted) return null;
+  const axisColor = cssVar('--color-text-tertiary', '#5E666D');
+  const gridColor = cssVar('--color-border', '#262B30');
+  const data = {
+    labels: stages,
+    datasets: [{ data: stages.map(s => countsByStage[s] ?? 0), backgroundColor: PIPELINE_BLUE }],
+  };
+  const options = {
+    indexAxis: 'y' as const,
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: { legend: { display: false } },
+    scales: {
+      x: { ticks: { color: axisColor, font: { size: 10 } }, grid: { color: gridColor }, border: { color: gridColor } },
+      y: { ticks: { color: axisColor, font: { size: 11 } }, grid: { display: false }, border: { color: gridColor } },
+    },
+  };
+  return <div style={{ height: stages.length * 40 + 60 }}><Bar data={data} options={options} /></div>;
 }
 
 // ── Loading / error placeholders ─────────────────────────────────────────────────
@@ -253,15 +525,6 @@ const LENS_OPTIONS: TabGroupOption<Lens>[] = [
 ];
 
 // ── Executive lens ───────────────────────────────────────────────────────────────
-
-interface WeekOverWeekRow {
-  stage: string;
-  thisWeek: number;
-  lastWeek: number;
-  change: number;
-}
-
-const STAGE_DISPLAY_ORDER = ['Outreach', 'Negotiating', 'Contract Review', 'Planning/Pitching', 'Won', 'Dead'];
 
 // ── Cohorts + copy-for-Slack (B5 cohorts, B6 guardrail, B8 Executive thread) ──────
 
@@ -390,10 +653,6 @@ function ExecutiveLens({ data }: { data: NewBizData }) {
   for (const m of wow.movesThisWeek) thisWeekByStage.set(m.stage, (thisWeekByStage.get(m.stage) ?? 0) + 1);
   const lastWeekByStage = new Map<string, number>();
   for (const m of wow.movesLastWeek) lastWeekByStage.set(m.stage, (lastWeekByStage.get(m.stage) ?? 0) + 1);
-  const wowRows: WeekOverWeekRow[] = STAGE_DISPLAY_ORDER
-    .map(stage => ({ stage, thisWeek: thisWeekByStage.get(stage) ?? 0, lastWeek: lastWeekByStage.get(stage) ?? 0 }))
-    .map(r => ({ ...r, change: r.thisWeek - r.lastWeek }))
-    .filter(r => r.thisWeek > 0 || r.lastWeek > 0);
 
   const bookedCount = useCountUp(booked);
   const toGoCount = useCountUp(gg.toGo);
@@ -401,26 +660,6 @@ function ExecutiveLens({ data }: { data: NewBizData }) {
   const newPubCount = useCountUp(newPubs.length);
 
   const barFillPct = goal > 0 ? Math.min(100, (booked / goal) * 100) : 0;
-  const markerPct = goal > 0 ? Math.min(100, (dealTargets / goal) * 100) : 0;
-
-  const wowColumns: DataTableColumn<WeekOverWeekRow>[] = [
-    { key: 'stage', header: 'Stage', width: '180px', render: r => r.stage },
-    { key: 'thisWeek', header: 'This week', numeric: true, width: '120px', render: r => fmtN(r.thisWeek) },
-    { key: 'lastWeek', header: 'Last week', numeric: true, width: '120px', render: r => fmtN(r.lastWeek) },
-    {
-      key: 'change',
-      header: 'Change',
-      numeric: true,
-      width: '120px',
-      render: r => (
-        <span className={r.change > 0 ? 'text-positive' : r.change < 0 ? 'text-negative' : 'text-text-tertiary'}>
-          {r.change > 0 ? '+' : ''}{fmtN(r.change)}
-        </span>
-      ),
-    },
-  ];
-
-  const newPubColumns = buildNewPubColumns(channelByPublisher);
 
   const accentColor = cssVar('--color-accent', '#3B82F6');
   const axisColor = cssVar('--color-text-tertiary', '#5E666D');
@@ -451,7 +690,7 @@ function ExecutiveLens({ data }: { data: NewBizData }) {
 
   return (
     <div className="space-y-4">
-      {/* 2. KPITiles */}
+      {/* KPITiles */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <KPITile label="Booked" value={fmtC(bookedCount)} />
         <KPITile label="To go" value={fmtC(toGoCount)} />
@@ -459,71 +698,55 @@ function ExecutiveLens({ data }: { data: NewBizData }) {
         <KPITile label="New publishers this quarter" value={fmtN(newPubCount)} />
       </div>
 
-      {/* 3. Goal card */}
+      {/* Goal card — arc meter, Gap 1/Gap 2/Affiliate as three stat items below */}
       <Card>
         <h4 className="text-section-heading text-text mb-3">Goal</h4>
-        <div className="relative h-3 rounded-full bg-surface-raised overflow-hidden">
-          <div className="h-full rounded-full bg-accent" style={{ width: `${barFillPct}%` }} />
-          {markerPct > 0 && (
-            <div
-              className="absolute top-0 bottom-0 w-0.5 bg-text"
-              style={{ left: `${markerPct}%` }}
-              title={`Deal targets: ${fmtC(dealTargets)}`}
-            />
-          )}
+        <div className="flex flex-col items-center">
+          <ArcMeter pct={barFillPct} label={`${fmtC(booked)} of ${fmtC(goal)}`} />
         </div>
-        <div className="mt-3 flex items-center justify-between text-micro text-text-secondary">
-          <span>{fmtC(booked)} booked</span>
-          <span>Goal {fmtC(goal)}</span>
-        </div>
-        <div className="mt-4 space-y-1.5 text-body">
-          <p className="text-text">
-            Gap 1: <span className="font-semibold">{Math.round(gg.gap1Pct * 100)}%</span> of deal targets booked ({fmtC(booked)} of {fmtC(dealTargets)})
-          </p>
-          <p className="text-text">
-            Gap 2: <span className="font-semibold">{fmtC(gg.gap2Booked)}</span> booked beyond deal targets
-          </p>
-          <p className="text-micro text-text-tertiary">
-            Affiliate booked {fmtC(gg.affiliateBooked)} / pipeline {fmtC(gg.affiliatePipeline)} — context only, never added to Gap 2
-          </p>
+        <div className="grid grid-cols-3 gap-3 mt-4 pt-4 border-t border-border">
+          <StatItem label="Gap 1" value={`${Math.round(gg.gap1Pct * 100)}%`} sub={`of ${fmtC(dealTargets)} deal targets`} />
+          <StatItem label="Gap 2" value={fmtC(gg.gap2Booked)} sub="beyond deal targets" />
+          <StatItem label="Affiliate" value={fmtC(gg.affiliateBooked)} sub={`pipeline ${fmtC(gg.affiliatePipeline)}`} />
         </div>
       </Card>
 
-      {/* 4. C-suite post card */}
+      {/* Pipeline Funnel — replaces the Week over week DataTable, same thisWeek/lastWeek-by-stage data */}
       <Card>
-        <div className="flex items-center justify-between mb-1.5">
-          <h4 className="text-section-heading text-text">C-suite post</h4>
-          <Button
-            variant="secondary"
-            onClick={() => {
-              navigator.clipboard.writeText(csuitePost);
-              setCopiedCSuite(true);
-              setTimeout(() => setCopiedCSuite(false), 1500);
-            }}
-          >
-            {copiedCSuite ? 'Copied' : 'Copy'}
-          </Button>
-        </div>
-        <p className="text-body text-text-secondary whitespace-pre-wrap">{csuitePost || 'No C-suite post found for this report.'}</p>
+        <h4 className="text-section-heading text-text mb-3">Pipeline funnel — this week</h4>
+        <PipelineFunnel thisWeekByStage={thisWeekByStage} lastWeekByStage={lastWeekByStage} />
       </Card>
 
-      {/* 5. Week over week */}
-      <div>
-        <h4 className="text-section-heading text-text mb-1.5">Week over week</h4>
-        <DataTable compact columns={wowColumns} rows={wowRows} rowKey={r => r.stage} emptyMessage="No stage movement this week" />
+      {/* C-suite post + New publisher returns, side by side */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card>
+          <div className="flex items-center justify-between mb-1.5">
+            <h4 className="text-section-heading text-text">C-suite post</h4>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                navigator.clipboard.writeText(csuitePost);
+                setCopiedCSuite(true);
+                setTimeout(() => setCopiedCSuite(false), 1500);
+              }}
+            >
+              {copiedCSuite ? 'Copied' : 'Copy'}
+            </Button>
+          </div>
+          <p className="text-body text-text-secondary whitespace-pre-wrap">{csuitePost || 'No C-suite post found for this report.'}</p>
+        </Card>
+
+        <div>
+          <h4 className="text-section-heading text-text mb-1.5">New publisher returns, this quarter</h4>
+          <NewPubCardList rows={newPubs} channelByPublisher={channelByPublisher} emptyMessage="No new publishers this quarter" />
+        </div>
       </div>
 
-      {/* 6. New publisher returns */}
-      <div>
-        <h4 className="text-section-heading text-text mb-1.5">New publisher returns, this quarter</h4>
-        <DataTable compact columns={newPubColumns} rows={newPubs} rowKey={p => p.publisher} emptyMessage="No new publishers this quarter" />
-      </div>
-
-      {/* 7. Net new revenue by month */}
+      {/* Net new revenue by month */}
       <Card>
         <h4 className="text-section-heading text-text mb-3">Net new revenue by month, 2026 YTD</h4>
         {chartMounted && revenueMonths.length > 0 ? (
-          <div style={{ height: '220px' }}><Bar data={chartData} options={chartOptions} /></div>
+          <div style={{ height: '140px' }}><Bar data={chartData} options={chartOptions} /></div>
         ) : (
           <p className="text-body text-text-tertiary">No revenue data available.</p>
         )}
@@ -550,7 +773,7 @@ function ExecutiveLens({ data }: { data: NewBizData }) {
         </p>
       </Card>
 
-      {/* 8. Sponsored */}
+      {/* Sponsored */}
       {sponsored.length === 0 ? (
         <Card className="text-center py-8">
           <p className="text-body text-text-secondary">Sponsored data unavailable — field prefix unconfirmed</p>
@@ -566,13 +789,6 @@ function ExecutiveLens({ data }: { data: NewBizData }) {
 }
 
 // ── Team lens ────────────────────────────────────────────────────────────────────
-
-interface GoLiveMonthRow {
-  month: string;
-  monthDate: Date | null;
-  count: number;
-  estValueSum: number;
-}
 
 // Not quarter-scoped — unlike Pipeline by manager/channel (B5 explicitly scopes those to "Tracker
 // rows in this quarter"), this is a forward-looking operational view grouped BY go-live month, so
@@ -629,37 +845,19 @@ function TeamLens({ data }: { data: NewBizData }) {
     .sort((a, b) => b.date!.getTime() - a.date!.getTime())
     .slice(0, 30);
 
+  // Channel-level ROAS for the channel bar chart's tier coloring — aggregated from the same
+  // lifetime perf rows and classified via the same scaleDecision() tiers as the Scale decision
+  // pill elsewhere (only the grouping key — channel instead of publisher — is new).
+  const channelRoas = new Map<string, { spend: number; funded: number }>();
+  for (const p of perf) {
+    const ch = channelByPublisher.get(p.publisher.toLowerCase()) ?? 'Unassigned';
+    const cur = channelRoas.get(ch) ?? { spend: 0, funded: 0 };
+    cur.spend += p.cost;
+    cur.funded += p.fundedDollars;
+    channelRoas.set(ch, cur);
+  }
+
   const newPubColumns = buildNewPubColumns(channelByPublisher);
-  const managerColumns = buildPipelineColumns('Manager');
-  const channelColumns = buildPipelineColumns('Channel');
-
-  const contractReviewColumns: DataTableColumn<TrackerRow>[] = [
-    { key: 'publisher', header: 'Publisher', truncate: true, width: '220px', render: r => r.publisher },
-    { key: 'owner', header: 'Owner', width: '110px', render: r => r.owner },
-    { key: 'channel', header: 'Channel', truncate: true, width: '130px', render: r => r.channel },
-    {
-      key: 'estValue',
-      header: 'Est. Value',
-      numeric: true,
-      width: '130px',
-      render: r => r.estValue > 0 ? fmtC(r.estValue) : <span className="text-text-tertiary">No estimate</span>,
-    },
-    {
-      key: 'daysInContractReview',
-      header: 'Days in Contract Review',
-      numeric: true,
-      width: '170px',
-      render: r => r.daysInContractReview === null
-        ? <span className="text-text-tertiary">Not logged</span>
-        : <span className={r.daysInContractReview >= 14 ? 'text-warning font-semibold' : 'text-text'}>{r.daysInContractReview}</span>,
-    },
-  ];
-
-  const goLiveMonthColumns: DataTableColumn<GoLiveMonthRow>[] = [
-    { key: 'month', header: 'Go-live month', width: '180px', render: r => r.month === 'No go-live' ? <span className="text-text-tertiary">No go-live</span> : r.month },
-    { key: 'count', header: 'Deals', numeric: true, width: '120px', render: r => fmtN(r.count) },
-    { key: 'estValueSum', header: 'Est. Value', numeric: true, width: '150px', render: r => fmtC(r.estValueSum) },
-  ];
 
   const recentChangeColumns: DataTableColumn<StageLogRow>[] = [
     { key: 'date', header: 'Date', width: '120px', render: r => fmtDate(r.date!) },
@@ -671,29 +869,31 @@ function TeamLens({ data }: { data: NewBizData }) {
 
   return (
     <div className="space-y-4">
+      <ContractReviewAlertStrip rows={tracker} />
+
       <div>
         <h4 className="text-section-heading text-text mb-1.5">Where to scale spend: new publishers</h4>
         <DataTable compact columns={newPubColumns} rows={whereToScale} rowKey={p => p.publisher} emptyMessage="No new publishers this quarter" />
       </div>
 
-      <div>
-        <h4 className="text-section-heading text-text mb-1.5">Pipeline by manager</h4>
-        <DataTable compact columns={managerColumns} rows={byManager} rowKey={g => g.key} emptyMessage="No pipeline this quarter" />
-      </div>
+      <Card>
+        <h4 className="text-section-heading text-text mb-3">Pipeline by manager</h4>
+        <ManagerBarChart groups={byManager} />
+      </Card>
 
-      <div>
-        <h4 className="text-section-heading text-text mb-1.5">Pipeline by channel</h4>
-        <DataTable compact columns={channelColumns} rows={byChannel} rowKey={g => g.key} emptyMessage="No pipeline this quarter" />
-      </div>
+      <Card>
+        <h4 className="text-section-heading text-text mb-3">Pipeline by channel</h4>
+        <ChannelBarChart groups={byChannel} channelRoas={channelRoas} />
+      </Card>
 
       <div>
         <h4 className="text-section-heading text-text mb-1.5">Contract Review delays</h4>
-        <DataTable compact columns={contractReviewColumns} rows={contractReviewRows} rowKey={r => r.publisher} emptyMessage="Nothing in Contract Review this quarter" />
+        <ContractReviewCardRows rows={contractReviewRows} />
       </div>
 
       <div>
         <h4 className="text-section-heading text-text mb-1.5">Late-stage pipeline by go-live month</h4>
-        <DataTable compact columns={goLiveMonthColumns} rows={lateStageByMonth} rowKey={r => r.month} emptyMessage="No late-stage pipeline this quarter" />
+        <GoLiveMonthCardRows rows={lateStageByMonth} />
       </div>
 
       <div>
@@ -706,21 +906,12 @@ function TeamLens({ data }: { data: NewBizData }) {
 
 // ── By manager lens ──────────────────────────────────────────────────────────────
 
-const DEAL_FILTER_OPTIONS: { id: 'all' | 'open' | 'won' | 'dead'; label: string }[] = [
-  { id: 'all', label: 'All' },
-  { id: 'open', label: 'Open' },
-  { id: 'won', label: 'Won' },
-  { id: 'dead', label: 'Dead' },
-];
-
 function ByManagerLens({ data }: { data: NewBizData }) {
   const { tracker, stageLog, firstRun, perf, quarter } = data;
 
   const managers = [...new Set(tracker.map(t => t.owner).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   // A5: "By manager defaults to the first manager alphabetically, with a SearchableSelect."
   const [selectedManager, setSelectedManager] = useState<string>(() => managers[0] ?? '');
-  const [dealFilter, setDealFilter] = useState<'all' | 'open' | 'won' | 'dead'>('all');
-  const [onlyToUpdate, setOnlyToUpdate] = useState(false);
 
   const channelByPublisher = buildFieldByPublisher(tracker, 'channel');
   const ownerByPublisher = buildFieldByPublisher(tracker, 'owner');
@@ -738,60 +929,13 @@ function ByManagerLens({ data }: { data: NewBizData }) {
   const allDeals = dealsList(tracker, stageLog, newPublisherNames, new Date(), quarter);
   const managerDeals = allDeals.filter(d => d.row.owner === selectedManager);
   const toUpdateCount = managerDeals.filter(d => d.flags.length > 0).length;
-
-  const filteredDeals = managerDeals.filter(d => {
-    if (dealFilter !== 'all' && d.bucket.toLowerCase() !== dealFilter) return false;
-    if (onlyToUpdate && d.flags.length === 0) return false;
-    return true;
-  });
-
-  const dealColumns: DataTableColumn<DealListItem>[] = [
-    { key: 'publisher', header: 'Publisher', truncate: true, width: '180px', render: d => d.row.publisher },
-    { key: 'stage', header: 'Stage', width: '130px', render: d => d.bucket === 'Dead' ? 'Dead' : d.row.stage },
-    { key: 'channel', header: 'Channel', truncate: true, width: '110px', render: d => d.row.channel },
-    {
-      key: 'estValue',
-      header: 'Est. Value',
-      numeric: true,
-      width: '120px',
-      render: d => d.row.estValue > 0 ? fmtC(d.row.estValue) : <span className="text-text-tertiary">No estimate</span>,
-    },
-    {
-      key: 'goLive',
-      header: 'Target Go-Live',
-      width: '130px',
-      render: d => d.row.targetGoLive || <span className="text-text-tertiary">No go-live</span>,
-    },
-    {
-      key: 'daysSince',
-      header: 'Days since update',
-      numeric: true,
-      width: '130px',
-      render: d => d.daysSince === null ? '—' : fmtN(d.daysSince),
-    },
-    {
-      // No `truncate` — flag text wraps within this fixed width rather than being cut off, since
-      // it's the whole point of the column (what needs to happen on this deal).
-      key: 'flags',
-      header: 'To update',
-      width: '280px',
-      render: d => d.flags.length === 0
-        ? <span className="text-text-tertiary">—</span>
-        : <span className="text-warning text-micro">{d.flags.join('; ')}</span>,
-    },
-  ];
-
-  const newPubColumns = buildNewPubColumns(channelByPublisher);
+  const openCount = managerDeals.filter(d => d.bucket === 'Open').length;
+  const wonCount = managerDeals.filter(d => d.bucket === 'Won').length;
+  const deadCount = managerDeals.filter(d => d.bucket === 'Dead').length;
 
   return (
     <div className="space-y-4">
-      <ControlStrip
-        actions={
-          <span className="text-micro font-semibold px-2.5 py-1 rounded-full bg-accent-subtle text-accent">
-            {toUpdateCount} to update
-          </span>
-        }
-      >
+      <ControlStrip>
         <SearchableSelect
           options={managers}
           value={selectedManager}
@@ -802,33 +946,29 @@ function ByManagerLens({ data }: { data: NewBizData }) {
         />
       </ControlStrip>
 
-      <div className="grid grid-cols-3 sm:grid-cols-6 gap-4">
-        {STAGE_DISPLAY_ORDER.map(stage => (
-          <KPITile key={stage} label={stage} value={fmtN(managerPipeline?.countsByStage[stage] ?? 0)} />
-        ))}
+      {/* "To update" count moved into the KPI tiles row as the 4th tile, accent-colored */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        <KPITile label="Open" value={fmtN(openCount)} />
+        <KPITile label="Won" value={fmtN(wonCount)} />
+        <KPITile label="Dead" value={fmtN(deadCount)} />
+        <KPITile label="To update" value={fmtN(toUpdateCount)} valueClassName="text-accent" />
       </div>
 
-      <div>
-        <div className="flex items-center justify-between mb-2 flex-wrap gap-2">
-          <h4 className="text-section-heading text-text">Deals</h4>
-          <div className="flex items-center gap-3 flex-wrap">
-            <div className="flex items-center gap-1">
-              {DEAL_FILTER_OPTIONS.map(opt => (
-                <Tab key={opt.id} active={dealFilter === opt.id} onClick={() => setDealFilter(opt.id)}>{opt.label}</Tab>
-              ))}
-            </div>
-            <label className="flex items-center gap-1.5 text-body text-text-secondary cursor-pointer">
-              <input type="checkbox" checked={onlyToUpdate} onChange={e => setOnlyToUpdate(e.target.checked)} className="accent-[var(--color-accent)]" />
-              Only deals to update
-            </label>
-          </div>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card>
+          <h4 className="text-section-heading text-text mb-3">{`${selectedManager || 'Manager'}'s stage breakdown`}</h4>
+          <StageBarChart countsByStage={managerPipeline?.countsByStage ?? {}} />
+        </Card>
+
+        <div>
+          <h4 className="text-section-heading text-text mb-1.5">{`${selectedManager || 'Manager'}'s new-publisher performance`}</h4>
+          <NewPubCardList rows={managerNewPubs} channelByPublisher={channelByPublisher} emptyMessage="No new publishers for this manager this quarter" />
         </div>
-        <DataTable compact columns={dealColumns} rows={filteredDeals} rowKey={d => d.row.publisher} emptyMessage="No deals match these filters" />
       </div>
 
       <div>
-        <h4 className="text-section-heading text-text mb-1.5">{selectedManager || 'Manager'}'s new-publisher performance</h4>
-        <DataTable compact columns={newPubColumns} rows={managerNewPubs} rowKey={p => p.publisher} emptyMessage="No new publishers for this manager this quarter" />
+        <h4 className="text-section-heading text-text mb-1.5">Deals to update</h4>
+        <FlaggedDealCardRows deals={managerDeals} />
       </div>
     </div>
   );

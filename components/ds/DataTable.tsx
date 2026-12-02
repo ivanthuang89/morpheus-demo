@@ -49,6 +49,13 @@ export interface DataTableProps<T> {
    * existing DataTable callers are unaffected until they opt in.
    */
   entranceStagger?: boolean;
+  /**
+   * Tighter cell padding (8px vertical / 12px horizontal, down from the 10px/12px default) — for
+   * dense multi-table surfaces (e.g. New Biz's Team lens) where the default spacing reads as too
+   * generous across many stacked tables. Opt-in so every existing DataTable caller is pixel-
+   * identical until it asks for this.
+   */
+  compact?: boolean;
 }
 
 function alignClassFor<T>(col: DataTableColumn<T>): string {
@@ -71,11 +78,24 @@ export default function DataTable<T>({
   emptyMessage = 'No data',
   className = '',
   entranceStagger = false,
+  compact = false,
 }: DataTableProps<T>) {
+  // Only switches the table to a fixed layout (via colgroup) when EVERY column specifies a
+  // width — a partial set (e.g. DISTab's single truncate-with-width column today) would make
+  // `table-layout: fixed` distribute remaining space across the unsized columns unpredictably,
+  // so this stays opt-in-by-completeness rather than opt-in-by-any-width.
+  const allColumnsSized = columns.every(c => c.width);
+  const cellPaddingY = compact ? 'py-2' : 'py-2.5';
+
   return (
     <Card padding="none" className={`overflow-hidden ${className}`}>
       <div className="overflow-x-auto">
-        <table className="w-full text-body">
+        <table className="w-full text-body" style={allColumnsSized ? { tableLayout: 'fixed' } : undefined}>
+          {allColumnsSized && (
+            <colgroup>
+              {columns.map(col => <col key={col.key} style={{ width: col.width }} />)}
+            </colgroup>
+          )}
           <thead>
             <tr className="border-b border-border">
               {columns.map((col, i) => {
@@ -87,9 +107,9 @@ export default function DataTable<T>({
                 return (
                   <th
                     key={col.key}
-                    style={col.width ? { width: col.width } : undefined}
+                    style={!allColumnsSized && col.width ? { width: col.width } : undefined}
                     onClick={col.sortable && onSortChange ? () => onSortChange(col.key) : undefined}
-                    className={`px-3 py-2.5 text-label text-text-secondary uppercase whitespace-nowrap ${alignClassFor(col)} ${isLastCol ? '' : 'border-r border-border'} ${
+                    className={`px-3 ${cellPaddingY} text-label text-text-secondary uppercase whitespace-nowrap ${alignClassFor(col)} ${isLastCol ? '' : 'border-r border-border'} ${
                       col.sortable ? 'cursor-pointer select-none hover:text-text' : ''
                     }`}
                   >
@@ -139,7 +159,7 @@ export default function DataTable<T>({
                   {columns.map((col, i) => (
                     <td
                       key={col.key}
-                      className={`px-3 py-2.5 text-text ${alignClassFor(col)} ${i === columns.length - 1 ? '' : 'border-r border-border'} ${
+                      className={`px-3 ${cellPaddingY} text-text ${alignClassFor(col)} ${i === columns.length - 1 ? '' : 'border-r border-border'} ${
                         col.numeric ? 'tabular-nums font-mono' : ''
                       }`}
                     >

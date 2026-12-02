@@ -153,17 +153,18 @@ const TIER_RANK: Record<ScaleTier, number> = { 'Scale now': 0, Scale: 1, Hold: 2
 // render the identical shape, just with different row sets/sort order.
 function buildNewPubColumns(channelByPublisher: Map<string, string>): DataTableColumn<NewPublisherPerformance>[] {
   return [
-    { key: 'publisher', header: 'Publisher', render: p => p.publisher },
-    { key: 'channel', header: 'Channel', render: p => channelByPublisher.get(p.publisher.toLowerCase()) ?? '—' },
-    { key: 'spend', header: 'Spend', numeric: true, render: p => fmtC(p.spend) },
-    { key: 'fundedDollars', header: 'Funded $', numeric: true, render: p => fmtC(p.fundedDollars) },
+    { key: 'publisher', header: 'Publisher', truncate: true, width: '220px', render: p => p.publisher },
+    { key: 'channel', header: 'Channel', truncate: true, width: '130px', render: p => channelByPublisher.get(p.publisher.toLowerCase()) ?? '—' },
+    { key: 'spend', header: 'Spend', numeric: true, width: '110px', render: p => fmtC(p.spend) },
+    { key: 'fundedDollars', header: 'Funded $', numeric: true, width: '110px', render: p => fmtC(p.fundedDollars) },
     {
       key: 'roasPct',
       header: 'ROAS',
       numeric: true,
+      width: '90px',
       render: p => <span className={`font-semibold ${roasColor(p.roasPct)}`}>{Math.round(p.roasPct)}%</span>,
     },
-    { key: 'tier', header: 'Scale decision', render: p => <ScaleTierPill tier={p.tier} /> },
+    { key: 'tier', header: 'Scale decision', align: 'center', width: '140px', render: p => <ScaleTierPill tier={p.tier} /> },
   ];
 }
 
@@ -182,27 +183,32 @@ function buildFieldByPublisher(tracker: TrackerRow[], field: 'channel' | 'owner'
 // Shared "pipeline by X" table (B7: pipeline by manager, pipeline by channel) — same shape,
 // grouped by a different TrackerRow field (see lib/newbiz.ts's pipelineByManager/pipelineByChannel).
 function buildPipelineColumns(keyHeader: string): DataTableColumn<PipelineGroup>[] {
+  // Fixed, narrow width for every stage count column — these are all 1-2 digit counts, the
+  // "main offender" the padding/width audit called out (values floating at variable widths).
   const stageColumns: DataTableColumn<PipelineGroup>[] = STAGE_DISPLAY_ORDER.map(stage => ({
     key: `stage-${stage}`,
     header: stage,
     numeric: true,
+    width: '110px',
     render: (g: PipelineGroup) => fmtN(g.countsByStage[stage] ?? 0),
   }));
   return [
-    { key: 'key', header: keyHeader, render: g => g.key },
+    { key: 'key', header: keyHeader, truncate: true, width: '140px', render: g => g.key },
     ...stageColumns,
-    { key: 'estValueSum', header: 'Est. Value (late stage)', numeric: true, render: g => fmtC(g.estValueSum) },
-    { key: 'wonValue', header: 'Won $', numeric: true, render: g => fmtC(g.wonValue) },
+    { key: 'estValueSum', header: 'Est. Value (late stage)', numeric: true, width: '150px', render: g => fmtC(g.estValueSum) },
+    { key: 'wonValue', header: 'Won $', numeric: true, width: '110px', render: g => fmtC(g.wonValue) },
     {
       key: 'noEstimateCount',
       header: 'No estimate',
       numeric: true,
+      width: '110px',
       render: g => g.noEstimateCount > 0 ? <span className="text-warning">{g.noEstimateCount}</span> : '—',
     },
     {
       key: 'stuckCount',
       header: 'Stuck 14+ days',
       numeric: true,
+      width: '110px',
       render: g => g.stuckCount > 0 ? <span className="text-warning">{g.stuckCount}</span> : '—',
     },
   ];
@@ -221,7 +227,7 @@ function SkeletonKPITile() {
 
 function LoadingState() {
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <Skeleton className="h-6 w-48" />
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         {[0, 1, 2, 3].map(i => <SkeletonKPITile key={i} />)}
@@ -268,19 +274,22 @@ function buildCohortRows(cohortList: Cohort[]): CohortRow[] {
 }
 
 const cohortColumns: DataTableColumn<CohortRow>[] = [
-  { key: 'quarterLabel', header: 'Cohort', render: c => c.quarterLabel },
-  { key: 'publishers', header: 'Publishers', numeric: true, render: c => fmtN(c.publishers.length) },
-  { key: 'lifetimeSpend', header: 'Lifetime Spend', numeric: true, render: c => fmtC(c.lifetimeSpend) },
-  { key: 'lifetimeFundedDollars', header: 'Lifetime Funded $', numeric: true, render: c => fmtC(c.lifetimeFundedDollars) },
+  { key: 'quarterLabel', header: 'Cohort', width: '110px', render: c => c.quarterLabel },
+  { key: 'publishers', header: 'Publishers', numeric: true, width: '100px', render: c => fmtN(c.publishers.length) },
+  { key: 'lifetimeSpend', header: 'Lifetime Spend', numeric: true, width: '130px', render: c => fmtC(c.lifetimeSpend) },
+  { key: 'lifetimeFundedDollars', header: 'Lifetime Funded $', numeric: true, width: '150px', render: c => fmtC(c.lifetimeFundedDollars) },
   {
     key: 'roasPct',
     header: 'ROAS',
     numeric: true,
+    width: '90px',
     render: c => <span className={`font-semibold ${roasColor(c.roasPct)}`}>{Math.round(c.roasPct)}%</span>,
   },
   {
     key: 'launch',
     header: 'Launch quarter (spend / funded)',
+    align: 'right',
+    width: '200px',
     render: c => c.showLaunchSubtotal
       ? `${fmtC(c.launchQuarterSpend)} / ${fmtC(c.launchQuarterFundedDollars)}`
       : <span className="text-text-tertiary">—</span>,
@@ -289,6 +298,7 @@ const cohortColumns: DataTableColumn<CohortRow>[] = [
     key: 'note',
     header: 'Note',
     truncate: true,
+    width: '260px',
     render: c => c.dominantPublisherNote ?? <span className="text-text-tertiary">—</span>,
   },
 ];
@@ -394,13 +404,14 @@ function ExecutiveLens({ data }: { data: NewBizData }) {
   const markerPct = goal > 0 ? Math.min(100, (dealTargets / goal) * 100) : 0;
 
   const wowColumns: DataTableColumn<WeekOverWeekRow>[] = [
-    { key: 'stage', header: 'Stage', render: r => r.stage },
-    { key: 'thisWeek', header: 'This week', numeric: true, render: r => fmtN(r.thisWeek) },
-    { key: 'lastWeek', header: 'Last week', numeric: true, render: r => fmtN(r.lastWeek) },
+    { key: 'stage', header: 'Stage', width: '180px', render: r => r.stage },
+    { key: 'thisWeek', header: 'This week', numeric: true, width: '120px', render: r => fmtN(r.thisWeek) },
+    { key: 'lastWeek', header: 'Last week', numeric: true, width: '120px', render: r => fmtN(r.lastWeek) },
     {
       key: 'change',
       header: 'Change',
       numeric: true,
+      width: '120px',
       render: r => (
         <span className={r.change > 0 ? 'text-positive' : r.change < 0 ? 'text-negative' : 'text-text-tertiary'}>
           {r.change > 0 ? '+' : ''}{fmtN(r.change)}
@@ -439,7 +450,7 @@ function ExecutiveLens({ data }: { data: NewBizData }) {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* 2. KPITiles */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <KPITile label="Booked" value={fmtC(bookedCount)} />
@@ -480,7 +491,7 @@ function ExecutiveLens({ data }: { data: NewBizData }) {
 
       {/* 4. C-suite post card */}
       <Card>
-        <div className="flex items-center justify-between mb-2">
+        <div className="flex items-center justify-between mb-1.5">
           <h4 className="text-section-heading text-text">C-suite post</h4>
           <Button
             variant="secondary"
@@ -498,14 +509,14 @@ function ExecutiveLens({ data }: { data: NewBizData }) {
 
       {/* 5. Week over week */}
       <div>
-        <h4 className="text-section-heading text-text mb-2">Week over week</h4>
-        <DataTable columns={wowColumns} rows={wowRows} rowKey={r => r.stage} emptyMessage="No stage movement this week" />
+        <h4 className="text-section-heading text-text mb-1.5">Week over week</h4>
+        <DataTable compact columns={wowColumns} rows={wowRows} rowKey={r => r.stage} emptyMessage="No stage movement this week" />
       </div>
 
       {/* 6. New publisher returns */}
       <div>
-        <h4 className="text-section-heading text-text mb-2">New publisher returns, this quarter</h4>
-        <DataTable columns={newPubColumns} rows={newPubs} rowKey={p => p.publisher} emptyMessage="No new publishers this quarter" />
+        <h4 className="text-section-heading text-text mb-1.5">New publisher returns, this quarter</h4>
+        <DataTable compact columns={newPubColumns} rows={newPubs} rowKey={p => p.publisher} emptyMessage="No new publishers this quarter" />
       </div>
 
       {/* 7. Net new revenue by month */}
@@ -520,7 +531,7 @@ function ExecutiveLens({ data }: { data: NewBizData }) {
 
       {/* Cohorts, with a Copy button for the Slack thread (B7/B8) */}
       <Card>
-        <div className="flex items-center justify-between mb-2">
+        <div className="flex items-center justify-between mb-1.5">
           <h4 className="text-section-heading text-text">Cohorts by first-run quarter</h4>
           <Button
             variant="secondary"
@@ -533,7 +544,7 @@ function ExecutiveLens({ data }: { data: NewBizData }) {
             {copiedThread ? 'Copied' : 'Copy for Slack'}
           </Button>
         </div>
-        <DataTable columns={cohortColumns} rows={cohortRows} rowKey={c => c.quarterLabel} emptyMessage="No cohort data yet" />
+        <DataTable compact columns={cohortColumns} rows={cohortRows} rowKey={c => c.quarterLabel} emptyMessage="No cohort data yet" />
         <p className="text-micro text-text-tertiary mt-2">
           Funded $ excludes externally-booked placements (is_external_spend = Yes) — always enforced upstream in the Looker query (B6).
         </p>
@@ -546,7 +557,7 @@ function ExecutiveLens({ data }: { data: NewBizData }) {
         </Card>
       ) : (
         <Card>
-          <h4 className="text-section-heading text-text mb-2">Sponsored Content</h4>
+          <h4 className="text-section-heading text-text mb-1.5">Sponsored Content</h4>
           <p className="text-body text-text-secondary">{sponsored.length} rows loaded.</p>
         </Card>
       )}
@@ -623,19 +634,21 @@ function TeamLens({ data }: { data: NewBizData }) {
   const channelColumns = buildPipelineColumns('Channel');
 
   const contractReviewColumns: DataTableColumn<TrackerRow>[] = [
-    { key: 'publisher', header: 'Publisher', render: r => r.publisher },
-    { key: 'owner', header: 'Owner', render: r => r.owner },
-    { key: 'channel', header: 'Channel', render: r => r.channel },
+    { key: 'publisher', header: 'Publisher', truncate: true, width: '220px', render: r => r.publisher },
+    { key: 'owner', header: 'Owner', width: '110px', render: r => r.owner },
+    { key: 'channel', header: 'Channel', truncate: true, width: '130px', render: r => r.channel },
     {
       key: 'estValue',
       header: 'Est. Value',
       numeric: true,
+      width: '130px',
       render: r => r.estValue > 0 ? fmtC(r.estValue) : <span className="text-text-tertiary">No estimate</span>,
     },
     {
       key: 'daysInContractReview',
       header: 'Days in Contract Review',
       numeric: true,
+      width: '170px',
       render: r => r.daysInContractReview === null
         ? <span className="text-text-tertiary">Not logged</span>
         : <span className={r.daysInContractReview >= 14 ? 'text-warning font-semibold' : 'text-text'}>{r.daysInContractReview}</span>,
@@ -643,49 +656,49 @@ function TeamLens({ data }: { data: NewBizData }) {
   ];
 
   const goLiveMonthColumns: DataTableColumn<GoLiveMonthRow>[] = [
-    { key: 'month', header: 'Go-live month', render: r => r.month === 'No go-live' ? <span className="text-text-tertiary">No go-live</span> : r.month },
-    { key: 'count', header: 'Deals', numeric: true, render: r => fmtN(r.count) },
-    { key: 'estValueSum', header: 'Est. Value', numeric: true, render: r => fmtC(r.estValueSum) },
+    { key: 'month', header: 'Go-live month', width: '180px', render: r => r.month === 'No go-live' ? <span className="text-text-tertiary">No go-live</span> : r.month },
+    { key: 'count', header: 'Deals', numeric: true, width: '120px', render: r => fmtN(r.count) },
+    { key: 'estValueSum', header: 'Est. Value', numeric: true, width: '150px', render: r => fmtC(r.estValueSum) },
   ];
 
   const recentChangeColumns: DataTableColumn<StageLogRow>[] = [
-    { key: 'date', header: 'Date', render: r => fmtDate(r.date!) },
-    { key: 'publisher', header: 'Publisher', render: r => r.publisher },
-    { key: 'owner', header: 'Owner', render: r => r.owner },
-    { key: 'change', header: 'Change', render: r => r.change },
-    { key: 'details', header: 'Details', truncate: true, render: r => r.details || '—' },
+    { key: 'date', header: 'Date', width: '120px', render: r => fmtDate(r.date!) },
+    { key: 'publisher', header: 'Publisher', truncate: true, width: '180px', render: r => r.publisher },
+    { key: 'owner', header: 'Owner', width: '100px', render: r => r.owner },
+    { key: 'change', header: 'Change', truncate: true, width: '150px', render: r => r.change },
+    { key: 'details', header: 'Details', truncate: true, width: '340px', render: r => r.details || '—' },
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div>
-        <h4 className="text-section-heading text-text mb-2">Where to scale spend: new publishers</h4>
-        <DataTable columns={newPubColumns} rows={whereToScale} rowKey={p => p.publisher} emptyMessage="No new publishers this quarter" />
+        <h4 className="text-section-heading text-text mb-1.5">Where to scale spend: new publishers</h4>
+        <DataTable compact columns={newPubColumns} rows={whereToScale} rowKey={p => p.publisher} emptyMessage="No new publishers this quarter" />
       </div>
 
       <div>
-        <h4 className="text-section-heading text-text mb-2">Pipeline by manager</h4>
-        <DataTable columns={managerColumns} rows={byManager} rowKey={g => g.key} emptyMessage="No pipeline this quarter" />
+        <h4 className="text-section-heading text-text mb-1.5">Pipeline by manager</h4>
+        <DataTable compact columns={managerColumns} rows={byManager} rowKey={g => g.key} emptyMessage="No pipeline this quarter" />
       </div>
 
       <div>
-        <h4 className="text-section-heading text-text mb-2">Pipeline by channel</h4>
-        <DataTable columns={channelColumns} rows={byChannel} rowKey={g => g.key} emptyMessage="No pipeline this quarter" />
+        <h4 className="text-section-heading text-text mb-1.5">Pipeline by channel</h4>
+        <DataTable compact columns={channelColumns} rows={byChannel} rowKey={g => g.key} emptyMessage="No pipeline this quarter" />
       </div>
 
       <div>
-        <h4 className="text-section-heading text-text mb-2">Contract Review delays</h4>
-        <DataTable columns={contractReviewColumns} rows={contractReviewRows} rowKey={r => r.publisher} emptyMessage="Nothing in Contract Review this quarter" />
+        <h4 className="text-section-heading text-text mb-1.5">Contract Review delays</h4>
+        <DataTable compact columns={contractReviewColumns} rows={contractReviewRows} rowKey={r => r.publisher} emptyMessage="Nothing in Contract Review this quarter" />
       </div>
 
       <div>
-        <h4 className="text-section-heading text-text mb-2">Late-stage pipeline by go-live month</h4>
-        <DataTable columns={goLiveMonthColumns} rows={lateStageByMonth} rowKey={r => r.month} emptyMessage="No late-stage pipeline this quarter" />
+        <h4 className="text-section-heading text-text mb-1.5">Late-stage pipeline by go-live month</h4>
+        <DataTable compact columns={goLiveMonthColumns} rows={lateStageByMonth} rowKey={r => r.month} emptyMessage="No late-stage pipeline this quarter" />
       </div>
 
       <div>
-        <h4 className="text-section-heading text-text mb-2">Recent tracker changes</h4>
-        <DataTable columns={recentChangeColumns} rows={recentChanges} rowKey={r => `${r.publisher}-${r.date!.getTime()}-${r.change}-${r.details}`} emptyMessage="No recent changes" />
+        <h4 className="text-section-heading text-text mb-1.5">Recent tracker changes</h4>
+        <DataTable compact columns={recentChangeColumns} rows={recentChanges} rowKey={r => `${r.publisher}-${r.date!.getTime()}-${r.change}-${r.details}`} emptyMessage="No recent changes" />
       </div>
     </div>
   );
@@ -733,29 +746,35 @@ function ByManagerLens({ data }: { data: NewBizData }) {
   });
 
   const dealColumns: DataTableColumn<DealListItem>[] = [
-    { key: 'publisher', header: 'Publisher', render: d => d.row.publisher },
-    { key: 'stage', header: 'Stage', render: d => d.bucket === 'Dead' ? 'Dead' : d.row.stage },
-    { key: 'channel', header: 'Channel', render: d => d.row.channel },
+    { key: 'publisher', header: 'Publisher', truncate: true, width: '180px', render: d => d.row.publisher },
+    { key: 'stage', header: 'Stage', width: '130px', render: d => d.bucket === 'Dead' ? 'Dead' : d.row.stage },
+    { key: 'channel', header: 'Channel', truncate: true, width: '110px', render: d => d.row.channel },
     {
       key: 'estValue',
       header: 'Est. Value',
       numeric: true,
+      width: '120px',
       render: d => d.row.estValue > 0 ? fmtC(d.row.estValue) : <span className="text-text-tertiary">No estimate</span>,
     },
     {
       key: 'goLive',
       header: 'Target Go-Live',
+      width: '130px',
       render: d => d.row.targetGoLive || <span className="text-text-tertiary">No go-live</span>,
     },
     {
       key: 'daysSince',
       header: 'Days since update',
       numeric: true,
+      width: '130px',
       render: d => d.daysSince === null ? '—' : fmtN(d.daysSince),
     },
     {
+      // No `truncate` — flag text wraps within this fixed width rather than being cut off, since
+      // it's the whole point of the column (what needs to happen on this deal).
       key: 'flags',
       header: 'To update',
+      width: '280px',
       render: d => d.flags.length === 0
         ? <span className="text-text-tertiary">—</span>
         : <span className="text-warning text-micro">{d.flags.join('; ')}</span>,
@@ -765,7 +784,7 @@ function ByManagerLens({ data }: { data: NewBizData }) {
   const newPubColumns = buildNewPubColumns(channelByPublisher);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <ControlStrip
         actions={
           <span className="text-micro font-semibold px-2.5 py-1 rounded-full bg-accent-subtle text-accent">
@@ -804,12 +823,12 @@ function ByManagerLens({ data }: { data: NewBizData }) {
             </label>
           </div>
         </div>
-        <DataTable columns={dealColumns} rows={filteredDeals} rowKey={d => d.row.publisher} emptyMessage="No deals match these filters" />
+        <DataTable compact columns={dealColumns} rows={filteredDeals} rowKey={d => d.row.publisher} emptyMessage="No deals match these filters" />
       </div>
 
       <div>
-        <h4 className="text-section-heading text-text mb-2">{selectedManager || 'Manager'}'s new-publisher performance</h4>
-        <DataTable columns={newPubColumns} rows={managerNewPubs} rowKey={p => p.publisher} emptyMessage="No new publishers for this manager this quarter" />
+        <h4 className="text-section-heading text-text mb-1.5">{selectedManager || 'Manager'}'s new-publisher performance</h4>
+        <DataTable compact columns={newPubColumns} rows={managerNewPubs} rowKey={p => p.publisher} emptyMessage="No new publishers for this manager this quarter" />
       </div>
     </div>
   );
@@ -838,7 +857,7 @@ export default function NewBizTab() {
         setData(reviveData(json));
         setLoading(false);
       })
-      .catch(() => { setError('Failed to load New Biz data'); setLoading(false); });
+      .catch(() => { setError('Failed to load Pipeline data'); setLoading(false); });
   }, []);
 
   function changeLens(next: Lens) {
@@ -853,8 +872,8 @@ export default function NewBizTab() {
   if (!data) return null;
 
   return (
-    <div className="space-y-6">
-      <PageHeader title="New Business" subtitle={data.quarter.label} />
+    <div className="space-y-4">
+      <PageHeader title="Pipeline" subtitle={data.quarter.label} />
       <ControlStrip>
         <TabGroup options={LENS_OPTIONS} value={lens} onChange={changeLens} />
       </ControlStrip>

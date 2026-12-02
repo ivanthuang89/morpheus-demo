@@ -46,7 +46,7 @@ const DIS_TABS: { id: PubHubView; label: string }[] = [
   { id: 'content-repo',   label: 'Content Repository' },
   { id: 'agents',         label: 'Planning Agent' },
   { id: 'matchmaker',     label: 'DIS' },
-  { id: 'new-biz',        label: 'New Biz' },
+  { id: 'new-biz',        label: 'Pipeline' },
 ];
 
 const DATE_OPTIONS = [

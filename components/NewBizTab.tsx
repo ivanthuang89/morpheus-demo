@@ -236,26 +236,50 @@ function PipelineFunnel({ thisWeekByStage, lastWeekByStage }: { thisWeekByStage:
   );
 }
 
-// Goal card's arc meter — plain inline SVG, no external lib. Uses var(--color-accent)/
-// var(--color-surface-raised) directly as SVG stroke colors (inline SVG fully supports CSS
-// custom properties, unlike <canvas>), so this needs no hex at all.
-function ArcMeter({ pct, label }: { pct: number; label: string }) {
-  const size = 160;
-  const strokeWidth = 14;
+// Compact "$2.38M" dollar formatting — used only within the Goal card's small arc labels, where
+// full comma-separated numbers (fmtC, used everywhere else on this page) don't fit legibly in a
+// ~100px circle. Same compact-notation technique already used for the Chart.js axis/tooltip
+// labels elsewhere in this file.
+function fmtCompactC(n: number): string {
+  return '$' + n.toLocaleString('en-US', { notation: 'compact', maximumFractionDigits: 2 });
+}
+
+// Goal card's arc meter — plain inline SVG, no external lib. `trackColor`/`fillColor` are
+// resolved color strings (via cssVar() at the call site, or a literal hex) — SVG itself fully
+// supports CSS custom properties directly (unlike <canvas>), but these arcs intentionally share
+// the same literal chart palette (PIPELINE_BLUE / TIER_HEX) as the rest of this redesign's
+// Chart.js bars, for one consistent color language across both.
+function MiniArc({
+  size,
+  strokeWidth,
+  pct,
+  fillColor,
+  trackColor,
+  centerValue,
+  centerSub,
+}: {
+  size: number;
+  strokeWidth: number;
+  pct: number;
+  fillColor: string;
+  trackColor: string;
+  centerValue: string;
+  centerSub: string;
+}) {
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
   const clamped = Math.max(0, Math.min(100, pct));
   const offset = circumference * (1 - clamped / 100);
   return (
-    <div className="relative" style={{ width: size, height: size }}>
+    <div className="relative shrink-0" style={{ width: size, height: size }}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90">
-        <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="var(--color-surface-raised)" strokeWidth={strokeWidth} />
+        <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke={trackColor} strokeWidth={strokeWidth} />
         <circle
           cx={size / 2}
           cy={size / 2}
           r={radius}
           fill="none"
-          stroke="var(--color-accent)"
+          stroke={fillColor}
           strokeWidth={strokeWidth}
           strokeDasharray={circumference}
           strokeDashoffset={offset}
@@ -263,20 +287,10 @@ function ArcMeter({ pct, label }: { pct: number; label: string }) {
           style={{ transition: 'stroke-dashoffset var(--motion-medium) var(--motion-ease)' }}
         />
       </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center px-4 text-center">
-        <span className="text-display tabular-nums text-text">{Math.round(pct)}%</span>
-        <span className="text-micro text-text-tertiary">{label}</span>
+      <div className="absolute inset-0 flex flex-col items-center justify-center px-1 text-center">
+        <span className="text-body font-semibold tabular-nums text-text leading-tight">{centerValue}</span>
+        <span className="text-micro text-text-tertiary leading-tight">{centerSub}</span>
       </div>
-    </div>
-  );
-}
-
-function StatItem({ label, value, sub }: { label: string; value: string; sub: string }) {
-  return (
-    <div className="text-center">
-      <p className="text-label text-text-secondary uppercase">{label}</p>
-      <p className="text-section-heading text-text">{value}</p>
-      <p className="text-micro text-text-tertiary">{sub}</p>
     </div>
   );
 }
@@ -727,10 +741,25 @@ function ExecutiveLens({ data }: { data: NewBizData }) {
   const newPubCount = useCountUp(newPubs.length);
 
   const barFillPct = goal > 0 ? Math.min(100, (booked / goal) * 100) : 0;
+  const gap1Pct = Math.min(100, gg.gap1Pct * 100);
+  const dealTargetsOpen = Math.max(0, dealTargets - booked);
+  // Gap 2 has no natural denominator to show as a percentage (it's "booked beyond deal
+  // targets," open-ended) — the arc reads as a binary achieved/not-achieved indicator instead:
+  // fully lit once any incremental has been booked, fully empty otherwise.
+  const gap2Pct = gg.gap2Booked > 0 ? 100 : 0;
+  const affiliateTotal = gg.affiliateBooked + gg.affiliatePipeline;
+  const affiliatePct = affiliateTotal > 0 ? (gg.affiliateBooked / affiliateTotal) * 100 : 0;
+  const quarterSpanMs = quarter.end.getTime() - quarter.start.getTime();
+  const quarterElapsedPct = quarterSpanMs > 0
+    ? Math.min(100, Math.max(0, ((reportDate.getTime() - quarter.start.getTime()) / quarterSpanMs) * 100))
+    : 0;
+  const affiliateOnTrack = affiliatePct >= quarterElapsedPct;
 
   const accentColor = cssVar('--color-accent', '#3B82F6');
   const axisColor = cssVar('--color-text-tertiary', '#5E666D');
   const gridColor = cssVar('--color-border', '#262B30');
+  const arcTrackColor = cssVar('--color-surface-raised', '#1C2024');
+  const borderColor = cssVar('--color-border', '#262B30');
 
   const chartData = {
     labels: revenueMonths.map(m => m.month),
@@ -765,16 +794,87 @@ function ExecutiveLens({ data }: { data: NewBizData }) {
         <KPITile label="New publishers this quarter" value={fmtN(newPubCount)} />
       </div>
 
-      {/* Goal card — arc meter, Gap 1/Gap 2/Affiliate as three stat items below */}
-      <Card>
-        <h4 className="text-section-heading text-text mb-3">Goal</h4>
-        <div className="flex flex-col items-center">
-          <ArcMeter pct={barFillPct} label={`${fmtC(booked)} of ${fmtC(goal)}`} />
-        </div>
-        <div className="grid grid-cols-3 gap-3 mt-4 pt-4 border-t border-border">
-          <StatItem label="Gap 1" value={`${Math.round(gg.gap1Pct * 100)}%`} sub={`of ${fmtC(dealTargets)} deal targets`} />
-          <StatItem label="Gap 2" value={fmtC(gg.gap2Booked)} sub="beyond deal targets" />
-          <StatItem label="Affiliate" value={fmtC(gg.affiliateBooked)} sub={`pipeline ${fmtC(gg.affiliatePipeline)}`} />
+      {/* Goal card — 4-section arc/bar row: Revenue goal, Gap 1, Gap 2, Affiliate pacing */}
+      <Card padding="none">
+        <div className="flex items-stretch">
+          {/* Section 1 — Revenue goal */}
+          <div className="flex-1 flex flex-col items-center justify-center text-center gap-3 p-5">
+            <MiniArc
+              size={116}
+              strokeWidth={10}
+              pct={barFillPct}
+              fillColor={PIPELINE_BLUE}
+              trackColor={arcTrackColor}
+              centerValue={`${Math.round(barFillPct)}%`}
+              centerSub={`${fmtCompactC(booked)} of ${fmtCompactC(goal)}`}
+            />
+            <div>
+              <p className="text-body font-medium text-text">Revenue goal</p>
+              <p className="text-micro text-text-secondary">{fmtCompactC(gg.toGo)} remaining</p>
+            </div>
+          </div>
+
+          <div className="self-stretch" style={{ width: '0.5px', backgroundColor: borderColor }} />
+
+          {/* Section 2 — Gap 1 · deals */}
+          <div className="flex-1 flex flex-col items-center justify-center text-center gap-3 p-5">
+            <MiniArc
+              size={96}
+              strokeWidth={9}
+              pct={gap1Pct}
+              fillColor={PIPELINE_BLUE}
+              trackColor={arcTrackColor}
+              centerValue={`${Math.round(gap1Pct)}%`}
+              centerSub="of deal targets"
+            />
+            <div>
+              <p className="text-body font-medium text-text">Gap 1 · deals</p>
+              <p className="text-micro text-text-secondary">{fmtCompactC(dealTargetsOpen)} still open</p>
+            </div>
+          </div>
+
+          <div className="self-stretch" style={{ width: '0.5px', backgroundColor: borderColor }} />
+
+          {/* Section 3 — Gap 2 · incremental */}
+          <div className="flex-1 flex flex-col items-center justify-center text-center gap-3 p-5">
+            <MiniArc
+              size={96}
+              strokeWidth={9}
+              pct={gap2Pct}
+              fillColor={TIER_HEX.Hold}
+              trackColor={arcTrackColor}
+              centerValue={fmtCompactC(gg.gap2Booked)}
+              centerSub="incremental sourced"
+            />
+            <div>
+              <p className="text-body font-medium text-text">Gap 2 · incremental</p>
+              <p className={`text-micro ${gg.gap2Booked === 0 ? 'text-warning' : 'text-text-secondary'}`}>
+                {fmtCompactC(gg.gap2Booked)} incremental
+              </p>
+            </div>
+          </div>
+
+          <div className="self-stretch" style={{ width: '0.5px', backgroundColor: borderColor }} />
+
+          {/* Section 4 — Affiliate pacing */}
+          <div className="flex-1 flex flex-col items-center justify-center text-center gap-3 p-5">
+            <div className="w-full max-w-[180px]">
+              <p className="text-display tabular-nums text-text">{fmtCompactC(gg.affiliateBooked)}</p>
+              <div className="relative h-2 rounded-full overflow-hidden mt-2" style={{ backgroundColor: arcTrackColor }}>
+                <div className="h-full rounded-full" style={{ width: `${Math.max(0, Math.min(100, affiliatePct))}%`, backgroundColor: TIER_HEX['Scale now'] }} />
+              </div>
+              <div className="flex items-center justify-between mt-1.5 text-micro">
+                <span className="text-positive">{fmtCompactC(gg.affiliateBooked)}</span>
+                <span className="text-text-secondary">{fmtCompactC(gg.affiliatePipeline)}</span>
+              </div>
+            </div>
+            <div>
+              <p className="text-body font-medium text-text">Affiliate pacing</p>
+              <p className={`text-micro ${affiliateOnTrack ? 'text-positive' : 'text-warning'}`}>
+                {affiliateOnTrack ? 'on track' : 'behind'}
+              </p>
+            </div>
+          </div>
         </div>
       </Card>
 

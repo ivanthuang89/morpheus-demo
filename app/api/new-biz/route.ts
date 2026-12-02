@@ -3,16 +3,13 @@ import { google } from 'googleapis';
 import { getGoogleAuth } from '@/lib/google-auth';
 import {
   parseReport,
-  parseTracker,
-  parseStageLog,
-  parseFirstRun,
-  parseRevenueMonths,
   CURRENT_QUARTER,
   computeBooked,
   computeBookedByManager,
   assertSumsMatch,
   newPublishers,
 } from '@/lib/newbiz';
+import { parseTracker, parseStageLog, parseFirstRun, parseRevenueMonths } from '@/lib/newbizParsers';
 import { fetchNewBizPerformance, fetchSponsoredPerformance } from '@/lib/looker';
 
 export const runtime = 'nodejs';

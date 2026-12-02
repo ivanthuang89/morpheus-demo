@@ -1,10 +1,8 @@
-// New Biz Command Center — typed Sheets parsers and pure calc functions.
+// New Biz Command Center — types and pure calc functions, safe to import from client code (no
+// Node-only dependencies — see lib/newbizParsers.ts for why the four Sheets-dependent row
+// parsers live there instead of here).
 // Source of truth: the AdNetwork New Biz Command Center port spec (Parts A/B), pasted into chat
-// when this was built — not checked into the repo. Every function below is pure/unit-testable;
-// the Looker/Sheets IO itself lives in lib/looker.ts (fetchNewBizPerformance,
-// fetchSponsoredPerformance) and lib/sheets.ts (parseNewBizHeaderRows).
-
-import { parseNewBizHeaderRows } from './sheets';
+// when this was built — not checked into the repo. Every function below is pure/unit-testable.
 
 // ── Shared parse helpers (B2: "$1,234 and 12% text become numbers") ──────────
 
@@ -166,33 +164,7 @@ export interface TrackerRow {
   planningStatus: string;           // Waiting on Client | Confirmed | Not Pitched | Not in planning
 }
 
-export function parseTracker(rawRows: string[][]): TrackerRow[] {
-  const { rows } = parseNewBizHeaderRows(rawRows, 0);
-  return rows
-    .map((r): TrackerRow => {
-      const daysRaw = (r[12] ?? '').trim();
-      return {
-        owner: (r[0] ?? '').trim(),
-        publisher: (r[1] ?? '').trim(),
-        channel: (r[2] ?? '').trim(),
-        stage: (r[3] ?? '').trim(),
-        estValue: parseMoneyPercent(r[4]),
-        targetGoLive: (r[5] ?? '').trim(),
-        targetGoLiveDate: parseMonthLabel(r[5]),
-        notes: (r[6] ?? '').trim(),
-        lastUpdated: parseSheetDateTime(r[7]),
-        updatedBy: (r[8] ?? '').trim(),
-        wonFirstLiveMonth: (r[9] ?? '').trim(),
-        wonFirstMonthValue: parseMoneyPercent(r[10]),
-        closedWonMonth: (r[11] ?? '').trim(),
-        closedWonMonthDate: parseMonthLabel(r[11]),
-        daysInContractReview: /^\d+$/.test(daysRaw) ? parseInt(daysRaw, 10) : null,
-        deadReason: (r[13] ?? '').trim(),
-        planningStatus: (r[14] ?? '').trim(),
-      };
-    })
-    .filter(r => r.publisher);
-}
+// Parser lives in lib/newbizParsers.ts (server-only — see that file's header comment for why).
 
 // ── B2: stage log — fixed columns A-J, row 1 header ───────────────────────────
 
@@ -209,35 +181,18 @@ export interface StageLogRow {
   changedBy: string;
 }
 
-export function parseStageLog(rawRows: string[][]): StageLogRow[] {
-  const { rows } = parseNewBizHeaderRows(rawRows, 0);
-  return rows
-    .map((r): StageLogRow => ({
-      date: parseSheetDateTime(r[0]),
-      publisher: (r[1] ?? '').trim(),
-      owner: (r[2] ?? '').trim(),
-      from: (r[3] ?? '').trim(),
-      to: (r[4] ?? '').trim(),
-      channel: (r[5] ?? '').trim(),
-      estValue: parseMoneyPercent(r[6]),
-      change: (r[7] ?? '').trim(),
-      details: (r[8] ?? '').trim(),
-      changedBy: (r[9] ?? '').trim(),
-    }))
-    .filter(r => r.publisher);
-}
+// Parser lives in lib/newbizParsers.ts (server-only — see that file's header comment for why).
 
 // ── B2: first run — column layout not spelled out in the spec (unlike tracker/stage log), so
-// this reads by EXACT header-label match (case-insensitive) rather than a hardcoded position or
-// a substring/regex match — the sheet carries a long instructional cell in one header slot
-// ("How this works: first run = earliest paid run in Looker or first Confirmed booking...")
-// that itself contains words like "looker" and "confirm", so a substring match resolves to that
-// prose column instead of the real data columns it's describing. Exact match sidesteps that.
-// The sheet already computes "First-run quarter" itself — including the late-month-activation
-// carry-over exception spelled out in that same instructional cell — so this reads that label
-// directly rather than re-deriving a quarter from the raw date (which would not know about the
-// exception and could disagree with the sheet). Warns (never throws) when an expected column
-// can't be found, so a header rename surfaces as a visible log line, not a silently empty field.
+// the parser reads by EXACT header-label match (case-insensitive) rather than a hardcoded
+// position or a substring/regex match — the sheet carries a long instructional cell in one
+// header slot ("How this works: first run = earliest paid run in Looker or first Confirmed
+// booking...") that itself contains words like "looker" and "confirm", so a substring match
+// would resolve to that prose column instead of the real data columns it's describing. The
+// sheet already computes "First-run quarter" itself — including the late-month-activation
+// carry-over exception spelled out in that same instructional cell — so the parser reads that
+// label directly rather than re-deriving a quarter from the raw date (which would not know
+// about the exception and could disagree with the sheet).
 
 export interface FirstRunRow {
   publisher: string;
@@ -247,50 +202,10 @@ export interface FirstRunRow {
   firstRunQuarterLabel: string;    // "First-run quarter" column, e.g. "FY23 Q1" — sheet-computed, exception-aware
   lateMonthActivation: boolean;    // "Late-month activation" column is non-empty
   statusThisQuarter: string;       // "Status (this quarter)" column, e.g. "Active"
-  raw: Record<string, string>;     // full row keyed by its actual header label, for anything not modeled above
+  raw: Record<string, string>;     // full row keyed by its actual header label, for anything not modeled above — stripped before the API route returns this to the client
 }
 
-function findHeaderIndexExact(headers: string[], label: string): number {
-  const needle = label.trim().toLowerCase();
-  return headers.findIndex(h => h.trim().toLowerCase() === needle);
-}
-
-export function parseFirstRun(rawRows: string[][]): FirstRunRow[] {
-  const { headers, rows } = parseNewBizHeaderRows(rawRows, 0);
-  if (headers.length === 0) {
-    console.warn('[newbiz] parseFirstRun: no header row found');
-    return [];
-  }
-
-  const pubIdx = findHeaderIndexExact(headers, 'Publisher');
-  const firstRunIdx = findHeaderIndexExact(headers, 'First run');
-  const newFromIdx = findHeaderIndexExact(headers, 'New from');
-  const newThroughIdx = findHeaderIndexExact(headers, 'New through');
-  const quarterLabelIdx = findHeaderIndexExact(headers, 'First-run quarter');
-  const lateMonthIdx = findHeaderIndexExact(headers, 'Late-month activation');
-  const statusIdx = findHeaderIndexExact(headers, 'Status (this quarter)');
-  if (pubIdx < 0) console.warn('[newbiz] parseFirstRun: no "Publisher" column found in headers', headers);
-  if (firstRunIdx < 0) console.warn('[newbiz] parseFirstRun: no "First run" column found in headers', headers);
-  if (quarterLabelIdx < 0) console.warn('[newbiz] parseFirstRun: no "First-run quarter" column found in headers', headers);
-
-  return rows
-    .map((r): FirstRunRow => {
-      const raw: Record<string, string> = {};
-      headers.forEach((h, i) => { if (h) raw[h] = (r[i] ?? '').trim(); });
-
-      return {
-        publisher: pubIdx >= 0 ? (r[pubIdx] ?? '').trim() : '',
-        firstRunDate: firstRunIdx >= 0 ? parseSheetDateTime(r[firstRunIdx]) : null,
-        newFrom: newFromIdx >= 0 ? parseSheetDateTime(r[newFromIdx]) : null,
-        newThrough: newThroughIdx >= 0 ? parseSheetDateTime(r[newThroughIdx]) : null,
-        firstRunQuarterLabel: quarterLabelIdx >= 0 ? (r[quarterLabelIdx] ?? '').trim() : '',
-        lateMonthActivation: lateMonthIdx >= 0 ? !!(r[lateMonthIdx] ?? '').trim() : false,
-        statusThisQuarter: statusIdx >= 0 ? (r[statusIdx] ?? '').trim() : '',
-        raw,
-      };
-    })
-    .filter(r => r.publisher);
-}
+// Parser lives in lib/newbizParsers.ts (server-only — see that file's header comment for why).
 
 // ── B2: revenue months — '2026 MoM Revenue'!A4:M16, row 4 (first fetched row) is header:
 // col A = month name, cols B-M = one revenue category per column (Committed, Remnant NL,
@@ -303,22 +218,7 @@ export interface RevenueMonthRow {
   categories: Record<string, number>; // header label (e.g. "Net new", "Total") -> value
 }
 
-export function parseRevenueMonths(rawRows: string[][]): RevenueMonthRow[] {
-  const { headers, rows } = parseNewBizHeaderRows(rawRows, 0);
-  if (headers.length === 0) {
-    console.warn('[newbiz] parseRevenueMonths: no header row found');
-    return [];
-  }
-  const categoryHeaders = headers.slice(1);
-  return rows
-    .map((r): RevenueMonthRow => {
-      const month = (r[0] ?? '').trim();
-      const categories: Record<string, number> = {};
-      categoryHeaders.forEach((h, i) => { if (h) categories[h] = parseMoneyPercent(r[i + 1]); });
-      return { month, categories };
-    })
-    .filter(r => r.month);
-}
+// Parser lives in lib/newbizParsers.ts (server-only — see that file's header comment for why).
 
 // ── B4 derived aggregates ──────────────────────────────────────────────────────
 // "Cost to Issuer" (Booked / committed inventory / net new revenue) is read here as Tracker's

@@ -21,6 +21,7 @@ import PacingTab from '@/components/PacingTab';
 import SnapshotTab, { type SnapshotSavedState } from '@/components/SnapshotTab';
 import PartnershipsTab from '@/components/PartnershipsTab';
 import DISTab, { type DISView } from '@/components/DISTab';
+import NewBizTab from '@/components/NewBizTab';
 import OverviewTab from '@/components/OverviewTab';
 import { Button, SearchableSelect, TabGroup } from '@/components/ds';
 import { UrlStateProvider, useDeepLink } from '@/lib/urlState';
@@ -28,9 +29,10 @@ import { UrlStateProvider, useDeepLink } from '@/lib/urlState';
 type NavMode = 'morpheus' | 'dis';
 type Tab = 'overview' | 'pacing' | 'ivanbot';
 type PacingSubView = 'cross-channel' | 'meta-ads-tracker' | 'snapshot';
-// Publisher Hub view — DISView plus the Placement Performance tab, which moved here from
-// Paid Media and no longer inherits its issuer from the Portfolio Overview context.
-type PubHubView = DISView | 'ad-network';
+// Publisher Hub view — DISView plus the Placement Performance tab (moved here from Paid Media,
+// no longer inherits its issuer from the Portfolio Overview context) and New Biz (its own
+// sibling tab per the New Biz Command Center port spec Part A1 — not nested inside DISTab).
+type PubHubView = DISView | 'ad-network' | 'new-biz';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'overview',     label: 'Overview' },
@@ -44,6 +46,7 @@ const DIS_TABS: { id: PubHubView; label: string }[] = [
   { id: 'content-repo',   label: 'Content Repository' },
   { id: 'agents',         label: 'Planning Agent' },
   { id: 'matchmaker',     label: 'DIS' },
+  { id: 'new-biz',        label: 'New Biz' },
 ];
 
 const DATE_OPTIONS = [
@@ -386,6 +389,7 @@ export default function Home() {
       : disView === 'library' ? 'newsletter'
       : disView === 'content-repo' ? 'content-repo'
       : disView === 'matchmaker' ? 'dis'
+      : disView === 'new-biz' ? 'new-biz'
       : null)
     : activeTab === 'pacing' ? 'pacing'
     : null;
@@ -429,8 +433,10 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
   // needs SOME valid view while disView is 'ad-network' — this tracks whichever of its own
   // sub-tabs was last active, so coming back lands where you left off instead of snapping
   // to a hardcoded default.
-  const lastDisSubViewRef = useRef<DISView>(disView === 'ad-network' ? 'library' : disView);
-  if (disView !== 'ad-network') lastDisSubViewRef.current = disView;
+  // 'new-biz' is the same kind of sibling-of-DISTab case as 'ad-network' — it also isn't one of
+  // DISTab's own 4 internal sub-tabs, so it's excluded from this ref the same way.
+  const lastDisSubViewRef = useRef<DISView>(disView === 'ad-network' || disView === 'new-biz' ? 'library' : disView);
+  if (disView !== 'ad-network' && disView !== 'new-biz') lastDisSubViewRef.current = disView;
   const [disLibraryResetKey, setDisLibraryResetKey] = useState(0);
   const [disInitialPublisher, setDisInitialPublisher] = useState<string | null>(null);
   // activeTab/setActiveTab are now owned by the outer Home wrapper and passed down as props
@@ -568,6 +574,7 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
     else if (tab === 'dis') { setNavMode('dis'); setDisView('matchmaker'); }
     else if (tab === 'content-repo') { setNavMode('dis'); setDisView('content-repo'); }
     else if (tab === 'dis-agents') { setNavMode('dis'); setDisView('agents'); }
+    else if (tab === 'new-biz') { setNavMode('dis'); setDisView('new-biz'); }
     else if (tab === 'ad-network' || tab === 'placement-performance') {
       setNavMode('dis'); setDisView('ad-network');
       // pp_issuer (or its legacy alias ?issuer=<name>) takes priority when present — resolved
@@ -623,7 +630,7 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
       // 'placement-performance' is the canonical URL value written from here on; 'ad-network'
       // is still accepted on READ (both mount-time resolvers above) so existing shared links
       // and Slack digest URLs keep working.
-      const disTabMap: Record<PubHubView, string> = { library: 'newsletter', matchmaker: 'dis', 'content-repo': 'content-repo', agents: 'dis-agents', 'ad-network': 'placement-performance' };
+      const disTabMap: Record<PubHubView, string> = { library: 'newsletter', matchmaker: 'dis', 'content-repo': 'content-repo', agents: 'dis-agents', 'ad-network': 'placement-performance', 'new-biz': 'new-biz' };
       params.set('tab', disTabMap[disView]);
     } else if (activeTab !== 'overview') {
       const tabUrlMap: Record<Tab, string> = { overview: 'overview', pacing: 'pacing', ivanbot: 'agents' };
@@ -927,7 +934,7 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
             fetches from scratch on every return visit — see the matching fix inside
             DISTab.tsx for Library/Matchmaker/Content Repository specifically. */}
         {navMode === 'dis' && (
-          <div className={disView === 'ad-network' ? 'hidden' : ''}>
+          <div className={(disView === 'ad-network' || disView === 'new-biz') ? 'hidden' : ''}>
             <DISTab
               view={lastDisSubViewRef.current}
               onViewChange={setDisView}
@@ -1027,6 +1034,15 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
                 );
               })()
             )}
+          </div>
+        )}
+
+        {/* New Biz — sibling of DISTab (not one of its internal sub-tabs, per the New Biz
+            Command Center port spec Part A1). Kept mounted (CSS-hidden) once visited, same
+            mount-persistence reasoning as Placement Performance above. */}
+        {navMode === 'dis' && (
+          <div className={disView !== 'new-biz' ? 'hidden' : ''}>
+            <NewBizTab />
           </div>
         )}
 

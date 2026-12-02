@@ -104,6 +104,11 @@ export const URL_PARAM_SCHEMA: UrlParamDef[] = [
   { key: 'pc_channel', scope: 'pacing', legacyKeys: ['channel'] },
   { key: 'pc_sort', scope: 'pacing' },
   { key: 'pc_view', scope: 'pacing' },
+
+  // New Biz — scope 'new-biz' matches the canonical `tab` value (disTabMap's new-biz ->
+  // 'new-biz'). nb_lens is the Executive | Team | By manager segmented toggle (?lens= per the
+  // New Biz Command Center port spec Part A1/A2).
+  { key: 'nb_lens', scope: 'new-biz' },
 ];
 
 function parseInitialParams(): Record<string, string> {

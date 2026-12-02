@@ -295,6 +295,23 @@ function MiniArc({
   );
 }
 
+// Quarter summary card's labeled callout row — label/value pair, thin bottom divider (omitted on
+// the last row).
+function SummaryRow({ label, value, valueClassName, isLast, borderColor }: {
+  label: string;
+  value: string;
+  valueClassName: string;
+  isLast: boolean;
+  borderColor: string;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3 py-[11px]" style={isLast ? undefined : { borderBottom: `0.5px solid ${borderColor}` }}>
+      <span className="text-label text-text-secondary">{label}</span>
+      <span className={`text-[14px] font-medium ${valueClassName}`}>{value}</span>
+    </div>
+  );
+}
+
 // Compact card row for a new publisher's return — replaces the DataTable row shape in Executive
 // and By-manager lenses (Team's "Where to scale spend" keeps the full DataTable).
 function NewPubCardRow({ p, channelByPublisher }: { p: NewPublisherPerformance; channelByPublisher: Map<string, string> }) {
@@ -755,6 +772,37 @@ function ExecutiveLens({ data }: { data: NewBizData }) {
     : 0;
   const affiliateOnTrack = affiliatePct >= quarterElapsedPct;
 
+  // Quarter summary card's structured rows — same inputs as generateQuarterSummary() above
+  // (which still backs the Copy button's Slack-formatted text), rendered as label/value rows
+  // instead of a paragraph.
+  const goalPct = goal > 0 ? Math.round((booked / goal) * 100) : 0;
+  const weeksElapsed = Math.max(1, Math.ceil((reportDate.getTime() - quarter.start.getTime()) / (7 * 86_400_000)));
+  const bookedPerWeekSoFar = booked / weeksElapsed;
+  // Row 5 uses the same >10-day threshold as Team lens's ContractReviewAlertStrip — a more
+  // sensitive, earlier warning than B5's formal 14-day "stuck" definition (stuckCount above,
+  // which still backs the Copy button's paragraph text).
+  const stuckOver10Count = tracker.filter(r => r.stage === 'Contract Review' && r.daysInContractReview !== null && r.daysInContractReview > 10).length;
+
+  const summaryRows: { label: string; value: string; className: string }[] = [
+    { label: 'Booked to date', value: `${fmtC(booked)} · ${goalPct}% of ${fmtC(goal)} goal`, className: 'text-text' },
+    {
+      label: 'Weekly run rate needed',
+      value: `${fmtC(gg.perWeek)}/week · ${gg.weeksLeft} week${gg.weeksLeft === 1 ? '' : 's'} left`,
+      className: gg.perWeek > bookedPerWeekSoFar ? 'text-warning' : 'text-positive',
+    },
+    {
+      label: 'Leading channel',
+      value: topChannel ? `${topChannel.name} · ${Math.round(topChannel.roasPct)}% ROAS` : 'No channel yet',
+      className: topChannel ? 'text-positive' : 'text-text-tertiary',
+    },
+    { label: 'New publishers live', value: `${newPubs.length} this quarter`, className: 'text-text' },
+    {
+      label: 'Contract review',
+      value: stuckOver10Count > 0 ? `${stuckOver10Count} deal${stuckOver10Count === 1 ? '' : 's'} stuck` : 'clear',
+      className: stuckOver10Count > 0 ? 'text-negative' : 'text-positive',
+    },
+  ];
+
   const accentColor = cssVar('--color-accent', '#3B82F6');
   const axisColor = cssVar('--color-text-tertiary', '#5E666D');
   const gridColor = cssVar('--color-border', '#262B30');
@@ -900,7 +948,18 @@ function ExecutiveLens({ data }: { data: NewBizData }) {
               {copiedSummary ? 'Copied' : 'Copy'}
             </Button>
           </div>
-          <p className="text-body text-text-secondary">{quarterSummary}</p>
+          <div>
+            {summaryRows.map((row, i) => (
+              <SummaryRow
+                key={row.label}
+                label={row.label}
+                value={row.value}
+                valueClassName={row.className}
+                isLast={i === summaryRows.length - 1}
+                borderColor={borderColor}
+              />
+            ))}
+          </div>
         </Card>
 
         <div>

@@ -11,13 +11,17 @@ import {
   Legend,
   type TooltipItem,
 } from 'chart.js';
-import { Card, ControlStrip, PageHeader, DataTable, KPITile, Button, TabGroup, Skeleton, roasColor, useCountUp } from '@/components/ds';
+import { Card, ControlStrip, PageHeader, DataTable, KPITile, Button, Tab, TabGroup, SearchableSelect, Skeleton, roasColor, useCountUp } from '@/components/ds';
 import type { DataTableColumn, TabGroupOption } from '@/components/ds';
 import { useDeepLink } from '@/lib/urlState';
 import {
   goalGaps,
   weekOverWeek,
   newPublishers,
+  pipelineByManager,
+  pipelineByChannel,
+  dealsList,
+  LATE_STAGES,
   reportNumber,
   reportDate as reportDateOf,
   reportString,
@@ -28,6 +32,9 @@ import {
   type RevenueMonthRow,
   type QuarterBounds,
   type ScaleTier,
+  type NewPublisherPerformance,
+  type PipelineGroup,
+  type DealListItem,
 } from '@/lib/newbiz';
 import type { NewBizPerformanceRow, SponsoredPerformanceRow } from '@/lib/looker';
 
@@ -111,6 +118,9 @@ function fmtC(n: number): string {
 function fmtN(n: number): string {
   return Math.round(n).toLocaleString('en-US');
 }
+function fmtDate(d: Date): string {
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
 
 function cssVar(name: string, fallback: string): string {
   if (typeof window === 'undefined') return fallback;
@@ -125,6 +135,75 @@ function scaleTierClass(tier: ScaleTier): string {
   if (tier === 'Hold') return 'text-warning';
   if (tier === 'Fix or cut') return 'text-negative';
   return 'text-text-tertiary'; // 'Too early' — an honesty label (A5), not a quality judgment
+}
+
+function ScaleTierPill({ tier }: { tier: ScaleTier }) {
+  return (
+    <span className={`text-micro font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full bg-surface-raised ${scaleTierClass(tier)}`}>
+      {tier}
+    </span>
+  );
+}
+
+const TIER_RANK: Record<ScaleTier, number> = { 'Scale now': 0, Scale: 1, Hold: 2, 'Fix or cut': 3, 'Too early': 4 };
+
+// Shared "new publisher returns" columns — Executive's table and Team's "Where to scale spend"
+// render the identical shape, just with different row sets/sort order.
+function buildNewPubColumns(channelByPublisher: Map<string, string>): DataTableColumn<NewPublisherPerformance>[] {
+  return [
+    { key: 'publisher', header: 'Publisher', render: p => p.publisher },
+    { key: 'channel', header: 'Channel', render: p => channelByPublisher.get(p.publisher.toLowerCase()) ?? '—' },
+    { key: 'spend', header: 'Spend', numeric: true, render: p => fmtC(p.spend) },
+    { key: 'fundedDollars', header: 'Funded $', numeric: true, render: p => fmtC(p.fundedDollars) },
+    {
+      key: 'roasPct',
+      header: 'ROAS',
+      numeric: true,
+      render: p => <span className={`font-semibold ${roasColor(p.roasPct)}`}>{Math.round(p.roasPct)}%</span>,
+    },
+    { key: 'tier', header: 'Scale decision', render: p => <ScaleTierPill tier={p.tier} /> },
+  ];
+}
+
+// First value (lowercased publisher) wins — these are best-effort display lookups against
+// Tracker, not an authoritative per-publisher registry.
+function buildFieldByPublisher(tracker: TrackerRow[], field: 'channel' | 'owner'): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const t of tracker) {
+    const key = t.publisher.toLowerCase();
+    const value = field === 'channel' ? t.channel : t.owner;
+    if (value && !map.has(key)) map.set(key, value);
+  }
+  return map;
+}
+
+// Shared "pipeline by X" table (B7: pipeline by manager, pipeline by channel) — same shape,
+// grouped by a different TrackerRow field (see lib/newbiz.ts's pipelineByManager/pipelineByChannel).
+function buildPipelineColumns(keyHeader: string): DataTableColumn<PipelineGroup>[] {
+  const stageColumns: DataTableColumn<PipelineGroup>[] = STAGE_DISPLAY_ORDER.map(stage => ({
+    key: `stage-${stage}`,
+    header: stage,
+    numeric: true,
+    render: (g: PipelineGroup) => fmtN(g.countsByStage[stage] ?? 0),
+  }));
+  return [
+    { key: 'key', header: keyHeader, render: g => g.key },
+    ...stageColumns,
+    { key: 'estValueSum', header: 'Est. Value (late stage)', numeric: true, render: g => fmtC(g.estValueSum) },
+    { key: 'wonValue', header: 'Won $', numeric: true, render: g => fmtC(g.wonValue) },
+    {
+      key: 'noEstimateCount',
+      header: 'No estimate',
+      numeric: true,
+      render: g => g.noEstimateCount > 0 ? <span className="text-warning">{g.noEstimateCount}</span> : '—',
+    },
+    {
+      key: 'stuckCount',
+      header: 'Stuck 14+ days',
+      numeric: true,
+      render: g => g.stuckCount > 0 ? <span className="text-warning">{g.stuckCount}</span> : '—',
+    },
+  ];
 }
 
 // ── Loading / error placeholders ─────────────────────────────────────────────────
@@ -164,15 +243,6 @@ const LENS_OPTIONS: TabGroupOption<Lens>[] = [
   { value: 'team', label: 'Team' },
   { value: 'by-manager', label: 'By manager' },
 ];
-
-function ComingSoonLens({ label }: { label: string }) {
-  return (
-    <Card className="flex flex-col items-center justify-center gap-1 py-16 text-center">
-      <p className="text-body font-medium text-text-secondary">{label} lens — coming soon</p>
-      <p className="text-micro text-text-tertiary">Executive is the only lens built so far.</p>
-    </Card>
-  );
-}
 
 // ── Executive lens ───────────────────────────────────────────────────────────────
 
@@ -226,11 +296,7 @@ function ExecutiveLens({ data }: { data: NewBizData }) {
 
   // Channel isn't on NewPublisherPerformance (Publisher First Run has no Channel column) —
   // best-effort lookup against Tracker by publisher name for display only.
-  const channelByPublisher = new Map<string, string>();
-  for (const t of tracker) {
-    const key = t.publisher.toLowerCase();
-    if (t.channel && !channelByPublisher.has(key)) channelByPublisher.set(key, t.channel);
-  }
+  const channelByPublisher = buildFieldByPublisher(tracker, 'channel');
 
   const wow = weekOverWeek(stageLog, tracker, reportDate);
   const thisWeekByStage = new Map<string, number>();
@@ -266,27 +332,7 @@ function ExecutiveLens({ data }: { data: NewBizData }) {
     },
   ];
 
-  const newPubColumns: DataTableColumn<(typeof newPubs)[number]>[] = [
-    { key: 'publisher', header: 'Publisher', render: p => p.publisher },
-    { key: 'channel', header: 'Channel', render: p => channelByPublisher.get(p.publisher.toLowerCase()) ?? '—' },
-    { key: 'spend', header: 'Spend', numeric: true, render: p => fmtC(p.spend) },
-    { key: 'fundedDollars', header: 'Funded $', numeric: true, render: p => fmtC(p.fundedDollars) },
-    {
-      key: 'roasPct',
-      header: 'ROAS',
-      numeric: true,
-      render: p => <span className={`font-semibold ${roasColor(p.roasPct)}`}>{Math.round(p.roasPct)}%</span>,
-    },
-    {
-      key: 'tier',
-      header: 'Scale decision',
-      render: p => (
-        <span className={`text-micro font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full bg-surface-raised ${scaleTierClass(p.tier)}`}>
-          {p.tier}
-        </span>
-      ),
-    },
-  ];
+  const newPubColumns = buildNewPubColumns(channelByPublisher);
 
   const accentColor = cssVar('--color-accent', '#3B82F6');
   const axisColor = cssVar('--color-text-tertiary', '#5E666D');
@@ -410,6 +456,267 @@ function ExecutiveLens({ data }: { data: NewBizData }) {
   );
 }
 
+// ── Team lens ────────────────────────────────────────────────────────────────────
+
+interface GoLiveMonthRow {
+  month: string;
+  monthDate: Date | null;
+  count: number;
+  estValueSum: number;
+}
+
+// Not quarter-scoped — unlike Pipeline by manager/channel (B5 explicitly scopes those to "Tracker
+// rows in this quarter"), this is a forward-looking operational view grouped BY go-live month, so
+// it's expected to span quarters (e.g. a Contract Review deal with a Jan go-live, one quarter
+// out). Live-data check: Yahoo Finance (Contract Review, 20 days, go-live Jan 2027 / FY27 Q4) is
+// named in this report's own C-suite post as currently stuck — quarter-scoping this view would
+// have silently dropped it.
+function buildLateStageByGoLiveMonth(tracker: TrackerRow[]): GoLiveMonthRow[] {
+  const rows = tracker.filter(r => LATE_STAGES.includes(r.stage));
+  const byMonth = new Map<string, GoLiveMonthRow>();
+  for (const r of rows) {
+    const key = r.targetGoLive || 'No go-live';
+    const cur = byMonth.get(key) ?? { month: key, monthDate: r.targetGoLiveDate, count: 0, estValueSum: 0 };
+    cur.count += 1;
+    cur.estValueSum += r.estValue;
+    byMonth.set(key, cur);
+  }
+  return [...byMonth.values()].sort((a, b) => {
+    if (!a.monthDate && !b.monthDate) return 0;
+    if (!a.monthDate) return 1; // "No go-live" sorts last
+    if (!b.monthDate) return -1;
+    return a.monthDate.getTime() - b.monthDate.getTime();
+  });
+}
+
+function TeamLens({ data }: { data: NewBizData }) {
+  const { tracker, stageLog, firstRun, perf, quarter } = data;
+
+  const channelByPublisher = buildFieldByPublisher(tracker, 'channel');
+
+  const newPubs = newPublishers(
+    firstRun,
+    perf.map(p => ({ publisher: p.publisher, cost: p.cost, fundedDollars: p.fundedDollars })),
+    quarter,
+  );
+  // "Where to scale spend" — ranked by scale tier, then ROAS, so the strongest scale candidates
+  // lead rather than following newPublishers()'s own (first-run-order) row order.
+  const whereToScale = [...newPubs].sort((a, b) => (TIER_RANK[a.tier] - TIER_RANK[b.tier]) || (b.roasPct - a.roasPct));
+
+  const byManager = pipelineByManager(tracker, quarter);
+  const byChannel = pipelineByChannel(tracker, quarter);
+
+  // Not quarter-scoped — "who's stuck right now" is a current-status view, independent of which
+  // quarter the deal's eventual go-live lands in (see buildLateStageByGoLiveMonth's comment for
+  // the live-data case — Yahoo Finance — that this guards against).
+  const contractReviewRows = tracker
+    .filter(r => r.stage === 'Contract Review')
+    .sort((a, b) => (b.daysInContractReview ?? -1) - (a.daysInContractReview ?? -1));
+
+  const lateStageByMonth = buildLateStageByGoLiveMonth(tracker);
+
+  const recentChanges = [...stageLog]
+    .filter(s => s.date)
+    .sort((a, b) => b.date!.getTime() - a.date!.getTime())
+    .slice(0, 30);
+
+  const newPubColumns = buildNewPubColumns(channelByPublisher);
+  const managerColumns = buildPipelineColumns('Manager');
+  const channelColumns = buildPipelineColumns('Channel');
+
+  const contractReviewColumns: DataTableColumn<TrackerRow>[] = [
+    { key: 'publisher', header: 'Publisher', render: r => r.publisher },
+    { key: 'owner', header: 'Owner', render: r => r.owner },
+    { key: 'channel', header: 'Channel', render: r => r.channel },
+    {
+      key: 'estValue',
+      header: 'Est. Value',
+      numeric: true,
+      render: r => r.estValue > 0 ? fmtC(r.estValue) : <span className="text-text-tertiary">No estimate</span>,
+    },
+    {
+      key: 'daysInContractReview',
+      header: 'Days in Contract Review',
+      numeric: true,
+      render: r => r.daysInContractReview === null
+        ? <span className="text-text-tertiary">Not logged</span>
+        : <span className={r.daysInContractReview >= 14 ? 'text-warning font-semibold' : 'text-text'}>{r.daysInContractReview}</span>,
+    },
+  ];
+
+  const goLiveMonthColumns: DataTableColumn<GoLiveMonthRow>[] = [
+    { key: 'month', header: 'Go-live month', render: r => r.month === 'No go-live' ? <span className="text-text-tertiary">No go-live</span> : r.month },
+    { key: 'count', header: 'Deals', numeric: true, render: r => fmtN(r.count) },
+    { key: 'estValueSum', header: 'Est. Value', numeric: true, render: r => fmtC(r.estValueSum) },
+  ];
+
+  const recentChangeColumns: DataTableColumn<StageLogRow>[] = [
+    { key: 'date', header: 'Date', render: r => fmtDate(r.date!) },
+    { key: 'publisher', header: 'Publisher', render: r => r.publisher },
+    { key: 'owner', header: 'Owner', render: r => r.owner },
+    { key: 'change', header: 'Change', render: r => r.change },
+    { key: 'details', header: 'Details', truncate: true, render: r => r.details || '—' },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h4 className="text-section-heading text-text mb-2">Where to scale spend: new publishers</h4>
+        <DataTable columns={newPubColumns} rows={whereToScale} rowKey={p => p.publisher} emptyMessage="No new publishers this quarter" />
+      </div>
+
+      <div>
+        <h4 className="text-section-heading text-text mb-2">Pipeline by manager</h4>
+        <DataTable columns={managerColumns} rows={byManager} rowKey={g => g.key} emptyMessage="No pipeline this quarter" />
+      </div>
+
+      <div>
+        <h4 className="text-section-heading text-text mb-2">Pipeline by channel</h4>
+        <DataTable columns={channelColumns} rows={byChannel} rowKey={g => g.key} emptyMessage="No pipeline this quarter" />
+      </div>
+
+      <div>
+        <h4 className="text-section-heading text-text mb-2">Contract Review delays</h4>
+        <DataTable columns={contractReviewColumns} rows={contractReviewRows} rowKey={r => r.publisher} emptyMessage="Nothing in Contract Review this quarter" />
+      </div>
+
+      <div>
+        <h4 className="text-section-heading text-text mb-2">Late-stage pipeline by go-live month</h4>
+        <DataTable columns={goLiveMonthColumns} rows={lateStageByMonth} rowKey={r => r.month} emptyMessage="No late-stage pipeline this quarter" />
+      </div>
+
+      <div>
+        <h4 className="text-section-heading text-text mb-2">Recent tracker changes</h4>
+        <DataTable columns={recentChangeColumns} rows={recentChanges} rowKey={r => `${r.publisher}-${r.date!.getTime()}-${r.change}-${r.details}`} emptyMessage="No recent changes" />
+      </div>
+    </div>
+  );
+}
+
+// ── By manager lens ──────────────────────────────────────────────────────────────
+
+const DEAL_FILTER_OPTIONS: { id: 'all' | 'open' | 'won' | 'dead'; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'open', label: 'Open' },
+  { id: 'won', label: 'Won' },
+  { id: 'dead', label: 'Dead' },
+];
+
+function ByManagerLens({ data }: { data: NewBizData }) {
+  const { tracker, stageLog, firstRun, perf, quarter } = data;
+
+  const managers = [...new Set(tracker.map(t => t.owner).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  // A5: "By manager defaults to the first manager alphabetically, with a SearchableSelect."
+  const [selectedManager, setSelectedManager] = useState<string>(() => managers[0] ?? '');
+  const [dealFilter, setDealFilter] = useState<'all' | 'open' | 'won' | 'dead'>('all');
+  const [onlyToUpdate, setOnlyToUpdate] = useState(false);
+
+  const channelByPublisher = buildFieldByPublisher(tracker, 'channel');
+  const ownerByPublisher = buildFieldByPublisher(tracker, 'owner');
+
+  const newPubs = newPublishers(
+    firstRun,
+    perf.map(p => ({ publisher: p.publisher, cost: p.cost, fundedDollars: p.fundedDollars })),
+    quarter,
+  );
+  const newPublisherNames = new Set(newPubs.map(p => p.publisher.toLowerCase()));
+  const managerNewPubs = newPubs.filter(p => ownerByPublisher.get(p.publisher.toLowerCase()) === selectedManager);
+
+  const managerPipeline = pipelineByManager(tracker, quarter).find(g => g.key === selectedManager);
+
+  const allDeals = dealsList(tracker, stageLog, newPublisherNames, new Date(), quarter);
+  const managerDeals = allDeals.filter(d => d.row.owner === selectedManager);
+  const toUpdateCount = managerDeals.filter(d => d.flags.length > 0).length;
+
+  const filteredDeals = managerDeals.filter(d => {
+    if (dealFilter !== 'all' && d.bucket.toLowerCase() !== dealFilter) return false;
+    if (onlyToUpdate && d.flags.length === 0) return false;
+    return true;
+  });
+
+  const dealColumns: DataTableColumn<DealListItem>[] = [
+    { key: 'publisher', header: 'Publisher', render: d => d.row.publisher },
+    { key: 'stage', header: 'Stage', render: d => d.bucket === 'Dead' ? 'Dead' : d.row.stage },
+    { key: 'channel', header: 'Channel', render: d => d.row.channel },
+    {
+      key: 'estValue',
+      header: 'Est. Value',
+      numeric: true,
+      render: d => d.row.estValue > 0 ? fmtC(d.row.estValue) : <span className="text-text-tertiary">No estimate</span>,
+    },
+    {
+      key: 'goLive',
+      header: 'Target Go-Live',
+      render: d => d.row.targetGoLive || <span className="text-text-tertiary">No go-live</span>,
+    },
+    {
+      key: 'daysSince',
+      header: 'Days since update',
+      numeric: true,
+      render: d => d.daysSince === null ? '—' : fmtN(d.daysSince),
+    },
+    {
+      key: 'flags',
+      header: 'To update',
+      render: d => d.flags.length === 0
+        ? <span className="text-text-tertiary">—</span>
+        : <span className="text-warning text-micro">{d.flags.join('; ')}</span>,
+    },
+  ];
+
+  const newPubColumns = buildNewPubColumns(channelByPublisher);
+
+  return (
+    <div className="space-y-6">
+      <ControlStrip
+        actions={
+          <span className="text-micro font-semibold px-2.5 py-1 rounded-full bg-accent-subtle text-accent">
+            {toUpdateCount} to update
+          </span>
+        }
+      >
+        <SearchableSelect
+          options={managers}
+          value={selectedManager}
+          onChange={setSelectedManager}
+          placeholder="Search managers…"
+          commitOnSelectOnly
+          className="min-w-[200px]"
+        />
+      </ControlStrip>
+
+      <div className="grid grid-cols-3 sm:grid-cols-6 gap-4">
+        {STAGE_DISPLAY_ORDER.map(stage => (
+          <KPITile key={stage} label={stage} value={fmtN(managerPipeline?.countsByStage[stage] ?? 0)} />
+        ))}
+      </div>
+
+      <div>
+        <div className="flex items-center justify-between mb-2 flex-wrap gap-2">
+          <h4 className="text-section-heading text-text">Deals</h4>
+          <div className="flex items-center gap-3 flex-wrap">
+            <div className="flex items-center gap-1">
+              {DEAL_FILTER_OPTIONS.map(opt => (
+                <Tab key={opt.id} active={dealFilter === opt.id} onClick={() => setDealFilter(opt.id)}>{opt.label}</Tab>
+              ))}
+            </div>
+            <label className="flex items-center gap-1.5 text-body text-text-secondary cursor-pointer">
+              <input type="checkbox" checked={onlyToUpdate} onChange={e => setOnlyToUpdate(e.target.checked)} className="accent-[var(--color-accent)]" />
+              Only deals to update
+            </label>
+          </div>
+        </div>
+        <DataTable columns={dealColumns} rows={filteredDeals} rowKey={d => d.row.publisher} emptyMessage="No deals match these filters" />
+      </div>
+
+      <div>
+        <h4 className="text-section-heading text-text mb-2">{selectedManager || 'Manager'}'s new-publisher performance</h4>
+        <DataTable columns={newPubColumns} rows={managerNewPubs} rowKey={p => p.publisher} emptyMessage="No new publishers for this manager this quarter" />
+      </div>
+    </div>
+  );
+}
+
 // ── Tab shell ────────────────────────────────────────────────────────────────────
 
 export default function NewBizTab() {
@@ -454,8 +761,8 @@ export default function NewBizTab() {
         <TabGroup options={LENS_OPTIONS} value={lens} onChange={changeLens} />
       </ControlStrip>
       {lens === 'executive' && <ExecutiveLens data={data} />}
-      {lens === 'team' && <ComingSoonLens label="Team" />}
-      {lens === 'by-manager' && <ComingSoonLens label="By manager" />}
+      {lens === 'team' && <TeamLens data={data} />}
+      {lens === 'by-manager' && <ByManagerLens data={data} />}
     </div>
   );
 }

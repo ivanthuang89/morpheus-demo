@@ -1,11 +1,16 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { computeBreakdown } from '@/lib/aggregates';
+import { isDemoMode } from '@/lib/demo';
 
 // Planning Agent Phase B — spend-weighted ROAS + spend share + send count grouped by
 // publisher/category/issuer, with optional exclusions ("ex-[outlier], what's the
 // picture") and an optional scope (issuer/publisher/category). See lib/aggregates.ts.
 
 export async function GET(req: NextRequest) {
+  if (isDemoMode) {
+    return NextResponse.json({ groups: [], totalSpend: 0, totalFundedDollars: 0, trueCorpusSize: null });
+  }
+
   try {
     const dimension = req.nextUrl.searchParams.get('dimension');
     if (dimension !== 'publisher' && dimension !== 'category' && dimension !== 'issuer') {

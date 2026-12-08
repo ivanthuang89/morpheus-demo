@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { queryLookerExplore } from '@/lib/looker';
+import { isDemoMode } from '@/lib/demo';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -24,6 +25,10 @@ const SEARCHES: { label: string; filter: string }[] = [
 ];
 
 export async function GET() {
+  if (isDemoMode) {
+    return NextResponse.json({ count: 0, results: [] });
+  }
+
   try {
 const results = await Promise.all(
       SEARCHES.map(async ({ label, filter }) => {

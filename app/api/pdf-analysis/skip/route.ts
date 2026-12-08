@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { google } from 'googleapis';
 import { fetchDISRows, getDisAuth } from '@/lib/dis';
+import { isDemoMode } from '@/lib/demo';
 
 export const runtime = 'nodejs';
 
@@ -53,6 +54,10 @@ async function markSkipped(rows: { date: string; publisher: string; issuer: stri
 // GET /api/pdf-analysis/skip?count=2
 // Finds the next N unprocessed rows and marks them as unavailable without fetching PDFs.
 export async function GET(req: NextRequest) {
+  if (isDemoMode) {
+    return NextResponse.json({ skipped: 0, isDone: true, remaining: 0 });
+  }
+
   if (!process.env.CONTENT_ANALYSIS_SHEET_ID) {
     return NextResponse.json({ error: 'CONTENT_ANALYSIS_SHEET_ID not set' }, { status: 400 });
   }

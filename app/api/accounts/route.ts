@@ -1,6 +1,8 @@
 import { NextRequest } from 'next/server';
 import { AD_ACCOUNTS, stripIssuerSuffix } from '@/lib/accounts';
 import { fetchRecentSpendByPortal, fetchActiveIssuerPortals, fetchIssuerPortalByName } from '@/lib/looker';
+import { isDemoMode } from '@/lib/demo';
+import { DEMO_ACCOUNT } from '@/lib/demoData';
 
 export const runtime = 'nodejs';
 
@@ -28,6 +30,12 @@ function syntheticAccount(portalId: string, portalName: string): Account {
 // gracefully rather than erroring — see slack/digest, which already skips accounts with no
 // slackChannelId).
 export async function GET(req: NextRequest) {
+  if (isDemoMode) {
+    return Response.json({ accounts: [DEMO_ACCOUNT], topSpendAccountIds: [DEMO_ACCOUNT.id] }, {
+      headers: { 'Cache-Control': 'no-store' },
+    });
+  }
+
   const registryByPortalId = new Map(AD_ACCOUNTS.filter(a => a.portalId).map(a => [a.portalId as string, a]));
 
   let accounts: Account[];

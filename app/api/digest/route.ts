@@ -4,6 +4,7 @@ import { google } from 'googleapis';
 import { fetchDISRows, getDisAuth } from '@/lib/dis';
 import type { DisRow } from '@/lib/dis';
 import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
+import { isDemoMode } from '@/lib/demo';
 
 export const runtime = 'nodejs';
 
@@ -789,6 +790,10 @@ ${issuerPages}
 // ── Route handler ─────────────────────────────────────────────────────────────
 
 export async function GET(req: NextRequest) {
+  if (isDemoMode) {
+    return NextResponse.json({ error: 'Digest generation is disabled in demo mode.' }, { status: 404 });
+  }
+
   try {
     const params = req.nextUrl.searchParams;
     const dateRange = params.get('dateRange') ?? '7d';

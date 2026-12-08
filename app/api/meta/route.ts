@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isDemoMode } from '@/lib/demo';
 
 const GRAPH_API = 'https://graph.facebook.com/v19.0';
 
@@ -146,6 +147,10 @@ function computePriorRange(incoming: URLSearchParams): { since: string; until: s
 }
 
 export async function GET(req: NextRequest) {
+  if (isDemoMode) {
+    return NextResponse.json({ data: [], prior: null, fetched_at: new Date().toISOString() });
+  }
+
   console.log('[meta] Handler called — token present:', !!process.env.META_ACCESS_TOKEN, 'token length:', process.env.META_ACCESS_TOKEN?.length);
   const accessToken = process.env.META_ACCESS_TOKEN;
 

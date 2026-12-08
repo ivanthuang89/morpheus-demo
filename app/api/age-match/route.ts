@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { google } from 'googleapis';
 import { getGoogleAuth } from '@/lib/google-auth';
+import { isDemoMode } from '@/lib/demo';
 
 const AGE_BUCKETS = ['18-24', '25-34', '35-44', '45-54', '55-64', '65+'] as const;
 const SHEET_ID = process.env.AGE_MATCH_SHEET_ID ?? '11SWzJU9_PqaZ2_r4XkrEBfWqNdAKqViQwtCLQU-uBfo';
@@ -16,6 +17,10 @@ function parsePercent(v: string | undefined): number | null {
 }
 
 export async function GET() {
+  if (isDemoMode) {
+    return NextResponse.json({ dealProfiles: [], publisherProfiles: [], rankings: [] });
+  }
+
   try {
     const sheets = google.sheets({ version: 'v4', auth: getAuth() });
 

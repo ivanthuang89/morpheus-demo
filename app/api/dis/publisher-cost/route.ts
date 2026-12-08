@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { fetchNewsletterVariantData } from '@/lib/looker';
+import { isDemoMode } from '@/lib/demo';
 
 // Budget-aware Plan a Campaign — per-publisher typical cost-to-book, computed from
 // int_partnership_metrics.booked_total_spend (verified real/well-populated; campaign_spend
@@ -38,6 +39,11 @@ export async function GET(req: NextRequest) {
 
     if (!issuer || publishers.length === 0) {
       return NextResponse.json({ results: [] as PublisherCostResult[] });
+    }
+
+    if (isDemoMode) {
+      const results: PublisherCostResult[] = publishers.map(publisher => ({ publisher, typicalCost: null, basis: 'no-data', sampleSize: 0 }));
+      return NextResponse.json({ results });
     }
 
     const variantRows = await fetchNewsletterVariantData();

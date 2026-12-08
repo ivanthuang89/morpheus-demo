@@ -2,6 +2,7 @@ import { NextRequest, after } from 'next/server';
 import { verifySlackSignature } from '@/lib/slack-verify';
 import { AD_ACCOUNTS } from '@/lib/accounts';
 import type { SheetRow } from '@/lib/sheets';
+import { isDemoMode } from '@/lib/demo';
 
 // Channels that are subtotals — exclude from top-channel calculation
 const SUBTOTAL_CHANNELS = new Set(['Totals', 'Prospecting', 'Retargeting']);
@@ -187,6 +188,10 @@ async function handleCommand(commandText: string, responseUrl: string): Promise<
 }
 
 export async function POST(req: NextRequest) {
+  if (isDemoMode) {
+    return new Response('Slack commands are disabled in demo mode.', { status: 200 });
+  }
+
   console.log('[slack/command] POST hit — headers:', JSON.stringify(Object.fromEntries(req.headers.entries())));
 
   try {

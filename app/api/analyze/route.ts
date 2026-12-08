@@ -11,6 +11,8 @@ import { fetchDailyPacingData, fetchGeoData, groupLookerDailyRows } from '@/lib/
 import { fetchDISRows, buildDISContext, buildDISIssuerContext, getDisAuth, type DisRow } from '@/lib/dis';
 import { computeRoasTrend, computeBreakdown, computeOutlierImpact } from '@/lib/aggregates';
 import { ANALYZE_ERROR_PREFIX } from '@/lib/types';
+import { isDemoMode } from '@/lib/demo';
+import { DEMO_ANALYZE_RESPONSE } from '@/lib/demoData';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300; // 5 minutes — DIS analyze can take 2+ min with large context
@@ -883,6 +885,24 @@ function describeAnthropicError(err: unknown): string {
 }
 
 export async function POST(req: NextRequest) {
+  if (isDemoMode) {
+    const { chipMode } = await req.json().catch(() => ({}) as Record<string, unknown>);
+    if (chipMode) {
+      return new Response(JSON.stringify([
+        'Which publisher should we scale next?',
+        'What is driving the ROAS gap between Prospecting and Retargeting?',
+        'Should we pause Bay Area Times?',
+      ]), { headers: { 'Content-Type': 'application/json' } });
+    }
+    const readable = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(DEMO_ANALYZE_RESPONSE));
+        controller.close();
+      },
+    });
+    return new Response(readable, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+  }
+
   const apiKey = process.env.ANTHROPIC_API_KEY;
   console.log('[analyze] API key present:', !!apiKey, 'length:', apiKey?.length);
   if (!apiKey) {

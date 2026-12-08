@@ -2,10 +2,15 @@ import { NextRequest } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
 import { KeyDates } from '@/lib/accounts';
 import { parseAdSetName, parseAdName } from '@/lib/parseData';
+import { isDemoMode } from '@/lib/demo';
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
 export async function POST(req: NextRequest) {
+  if (isDemoMode) {
+    return new Response(JSON.stringify({ actions: [] }), { headers: { 'Content-Type': 'application/json' } });
+  }
+
   if (!process.env.ANTHROPIC_API_KEY) {
     return new Response(JSON.stringify({ error: 'ANTHROPIC_API_KEY not configured' }), {
       status: 500,

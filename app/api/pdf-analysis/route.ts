@@ -3,6 +3,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import type { ContentBlockParam } from '@anthropic-ai/sdk/resources/messages';
 import { google } from 'googleapis';
 import { fetchDISRows, getDisAuth } from '@/lib/dis';
+import { isDemoMode } from '@/lib/demo';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -493,6 +494,10 @@ async function getCreditFailedCount(): Promise<number> {
 }
 
 export async function GET() {
+  if (isDemoMode) {
+    return NextResponse.json({ totalRows: 0, completedRows: 0, remaining: 0, hasSheet: false, creditFailed: 0 });
+  }
+
   try {
     const [allRows, creditFailed] = await Promise.all([
       fetchDISRows(),
@@ -699,6 +704,10 @@ async function fillMissingBatch(): Promise<{ processed: number; skipped: number;
 // ── POST: process next batch ──────────────────────────────────────────────────
 
 export async function POST(req: NextRequest) {
+  if (isDemoMode) {
+    return NextResponse.json({ processed: 0, skipped: 0, errors: [], isDone: true, remaining: 0 });
+  }
+
   if (!process.env.CONTENT_ANALYSIS_SHEET_ID) {
     return NextResponse.json({ error: 'CONTENT_ANALYSIS_SHEET_ID env var not set' }, { status: 400 });
   }

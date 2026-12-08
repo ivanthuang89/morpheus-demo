@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { AD_ACCOUNTS } from '@/lib/accounts';
 import { fetchDailyPacingData, fetchForecastData, fetchGeoData, fetchAgeData, groupLookerDailyRows } from '@/lib/looker';
 import type { SheetRow, SheetMetrics } from '@/lib/sheets';
+import { isDemoMode } from '@/lib/demo';
+import { DEMO_SHEETS_DATA } from '@/lib/demoData';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -18,6 +20,10 @@ function isoDate(d: Date): string {
 }
 
 export async function GET(req: NextRequest) {
+  if (isDemoMode) {
+    return NextResponse.json(DEMO_SHEETS_DATA, { headers: { 'Cache-Control': 'no-store' } });
+  }
+
   const accountId = req.nextUrl.searchParams.get('accountId') ?? '';
   const account = AD_ACCOUNTS.find(a => a.id === accountId);
 

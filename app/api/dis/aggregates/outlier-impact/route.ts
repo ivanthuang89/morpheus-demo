@@ -1,11 +1,16 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { computeOutlierImpact } from '@/lib/aggregates';
+import { isDemoMode } from '@/lib/demo';
 
 // Planning Agent Phase B — quantifies how much one issuer/publisher/category drives an
 // aggregate: overall vs. with-only-that-member vs. without-it, so the agent can answer
 // "how much of the difference is [big issuer]" with an exact number. See lib/aggregates.ts.
 
 export async function GET(req: NextRequest) {
+  if (isDemoMode) {
+    return NextResponse.json({ overall: 0, memberOnly: 0, withoutMember: 0, delta: 0, trueCorpusSize: null });
+  }
+
   try {
     const dimension = req.nextUrl.searchParams.get('dimension');
     if (dimension !== 'issuer' && dimension !== 'publisher' && dimension !== 'category') {

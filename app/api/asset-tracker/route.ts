@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { google } from 'googleapis';
 import { getGoogleAuth } from '@/lib/google-auth';
+import { isDemoMode } from '@/lib/demo';
 
 export const runtime = 'nodejs';
 
@@ -14,6 +15,10 @@ export interface AssetItem {
 }
 
 export async function GET(req: NextRequest) {
+  if (isDemoMode) {
+    return NextResponse.json({ items: [] });
+  }
+
   const sheetId = req.nextUrl.searchParams.get('sheetId') || FALLBACK_SHEET_ID;
   try {
     const auth = getGoogleAuth(SCOPES);

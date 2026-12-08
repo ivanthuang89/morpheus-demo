@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { fetchDISRows } from '@/lib/dis';
 import { fetchCriticalPeriods, getCampaignStage } from '@/lib/looker';
+import { isDemoMode } from '@/lib/demo';
+import { DEMO_DIS_ROWS, DEMO_DIS_PUBLISHERS, DEMO_DIS_CLIENTS } from '@/lib/demoData';
 
 // Strip all deal-type, year, round, and entity suffixes from the END of a
 // portal name so that multiple portals for the same issuer collapse to a
@@ -41,6 +43,10 @@ export function stripDealType(name: string): string {
 }
 
 export async function GET(request: NextRequest) {
+  if (isDemoMode) {
+    return NextResponse.json({ rows: DEMO_DIS_ROWS, publishers: DEMO_DIS_PUBLISHERS, clients: DEMO_DIS_CLIENTS });
+  }
+
   try {
     const portalId = request.nextUrl.searchParams.get('portalId');
     const rows = await fetchDISRows();

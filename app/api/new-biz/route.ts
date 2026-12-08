@@ -11,6 +11,11 @@ import {
 } from '@/lib/newbiz';
 import { parseTracker, parseStageLog, parseFirstRun, parseRevenueMonths } from '@/lib/newbizParsers';
 import { fetchNewBizPerformance, fetchSponsoredPerformance } from '@/lib/looker';
+import { isDemoMode } from '@/lib/demo';
+import {
+  DEMO_NEWBIZ_REPORT, DEMO_NEWBIZ_TRACKER, DEMO_NEWBIZ_STAGE_LOG,
+  DEMO_NEWBIZ_FIRST_RUN, DEMO_NEWBIZ_REVENUE_MONTHS, DEMO_NEWBIZ_PERF, DEMO_NEWBIZ_SPONSORED,
+} from '@/lib/demoData';
 
 export const runtime = 'nodejs';
 
@@ -73,6 +78,28 @@ async function resolveRanges(sheets: ReturnType<typeof google.sheets>): Promise<
 }
 
 export async function GET() {
+  if (isDemoMode) {
+    const firstRunForClient = DEMO_NEWBIZ_FIRST_RUN.map(f => ({
+      publisher: f.publisher,
+      firstRunDate: f.firstRunDate,
+      newFrom: f.newFrom,
+      newThrough: f.newThrough,
+      firstRunQuarterLabel: f.firstRunQuarterLabel,
+      lateMonthActivation: f.lateMonthActivation,
+      statusThisQuarter: f.statusThisQuarter,
+    }));
+    return NextResponse.json({
+      report: Object.fromEntries(DEMO_NEWBIZ_REPORT),
+      tracker: DEMO_NEWBIZ_TRACKER,
+      stageLog: DEMO_NEWBIZ_STAGE_LOG,
+      firstRun: firstRunForClient,
+      revenueMonths: DEMO_NEWBIZ_REVENUE_MONTHS,
+      perf: DEMO_NEWBIZ_PERF,
+      sponsored: DEMO_NEWBIZ_SPONSORED,
+      quarter: CURRENT_QUARTER,
+    });
+  }
+
   try {
     const auth = getGoogleAuth(['https://www.googleapis.com/auth/spreadsheets.readonly']);
     const sheets = google.sheets({ version: 'v4', auth });

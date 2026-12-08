@@ -3,6 +3,8 @@ import { buildPartnershipsData, buildAccountsList } from '@/lib/sheets';
 import { fetchPartnershipsData } from '@/lib/looker';
 import { AD_ACCOUNTS } from '@/lib/accounts';
 import type { PartnershipRow } from '@/lib/sheets';
+import { isDemoMode } from '@/lib/demo';
+import { DEMO_PARTNERSHIP_ROWS } from '@/lib/demoData';
 
 export const runtime = 'nodejs';
 
@@ -20,6 +22,11 @@ function filterByDate(rows: PartnershipRow[], startDate: string | null, endDate:
 }
 
 export async function GET(req: NextRequest) {
+  if (isDemoMode) {
+    const { searchParams } = req.nextUrl;
+    return NextResponse.json({ data: filterByDate(DEMO_PARTNERSHIP_ROWS, searchParams.get('startDate'), searchParams.get('endDate')) });
+  }
+
   try {
     const { searchParams } = req.nextUrl;
     const accountId = searchParams.get('accountId') ?? '';

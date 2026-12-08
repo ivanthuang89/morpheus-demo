@@ -8,6 +8,7 @@ import {
   summarizeFilters,
   type ContentReviewFilters,
 } from '@/lib/contentReviewDoc';
+import { isDemoMode } from '@/lib/demo';
 
 export const runtime = 'nodejs';
 export const maxDuration = 120;
@@ -25,6 +26,10 @@ function strArray(v: unknown): string[] {
 }
 
 export async function POST(req: NextRequest) {
+  if (isDemoMode) {
+    return NextResponse.json({ error: 'Content review export is disabled in demo mode.' }, { status: 400 });
+  }
+
   try {
     const body = await req.json();
 

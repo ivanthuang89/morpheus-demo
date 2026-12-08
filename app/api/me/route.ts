@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isDemoMode } from '@/lib/demo';
 
 function decodeCfJwt(token: string): { email?: string } | null {
   try {
@@ -14,6 +15,10 @@ function decodeCfJwt(token: string): { email?: string } | null {
 }
 
 export async function GET(req: NextRequest) {
+  if (isDemoMode) {
+    return NextResponse.json({ username: 'demo-visitor', email: null, created_at: null });
+  }
+
   // ── Cloudflare Access JWT (production) ────────────────────────────────────
   // Prefer the header; fall back to the CF_Authorization cookie.
   const cfJwt =

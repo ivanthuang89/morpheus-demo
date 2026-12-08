@@ -12,6 +12,7 @@ import {
   ensureTabExists,
   MAX_PLACEMENT_TEXT,
 } from '@/app/api/pdf-analysis/route';
+import { isDemoMode } from '@/lib/demo';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -19,6 +20,10 @@ export const maxDuration = 300;
 const MAX_ROWS_PER_RUN = 50;
 
 export async function GET(req: NextRequest) {
+  if (isDemoMode) {
+    return NextResponse.json({ processed: 0, skipped: 0, errors: [], message: 'Disabled in demo mode' });
+  }
+
   // Verify CRON_SECRET to prevent unauthorized calls
   const authHeader = req.headers.get('authorization');
   const cronSecret = process.env.CRON_SECRET;

@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { AD_ACCOUNTS } from '@/lib/accounts';
 import type { SheetRow } from '@/lib/sheets';
+import { isDemoMode } from '@/lib/demo';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -207,6 +208,13 @@ async function buildAndSendDigest(
 }
 
 export async function POST(req: NextRequest) {
+  if (isDemoMode) {
+    return new Response(JSON.stringify({ message: 'Slack digest is disabled in demo mode.' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
   const digestSecret = process.env.DIGEST_SECRET;
   if (!digestSecret) {
     console.error('[slack/digest] DIGEST_SECRET not configured');

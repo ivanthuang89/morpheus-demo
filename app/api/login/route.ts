@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isDemoMode } from '@/lib/demo';
 
 export async function POST(request: NextRequest) {
+  if (isDemoMode) {
+    return NextResponse.json({ error: 'Login is disabled in demo mode.' }, { status: 403 });
+  }
+
   const { username, password } = await request.json();
 
   if (

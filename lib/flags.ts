@@ -4,4 +4,4 @@
 // flag everywhere Paid Media would otherwise render, mount, or fetch. No Paid Media code,
 // components, routes, crons, or Slack commands are removed; they keep running server-side
 // regardless of this flag.
-export const PAID_MEDIA_ENABLED = false;
+export const PAID_MEDIA_ENABLED = true;

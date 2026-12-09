@@ -38,27 +38,103 @@ function sumMetrics(parts: SheetMetrics[]): SheetMetrics {
   }), emptyMetrics());
 }
 
-// ── Paid media sheet mock ─────────────────────────────────────────────────────
-const DEMO_CHANNELS: Record<string, SheetMetrics> = {
-  Prospecting: { spend: 142800, traffic: 48200, starts: 3840, tofu: 1920, tofuDollars: 384000, funded: 192, fundedDollars: 768000, pixelFundedDollars: 0, pixelFunded: 0 },
-  Retargeting: { spend: 38400, traffic: 18600, starts: 2790, tofu: 1116, tofuDollars: 223200, funded: 148, fundedDollars: 592000, pixelFundedDollars: 0, pixelFunded: 0 },
-  Email:       { spend: 12000, traffic: 22400, starts: 1792, tofu: 896,  tofuDollars: 89600,  funded: 72,  fundedDollars: 144000, pixelFundedDollars: 0, pixelFunded: 0 },
-};
+// ── Paid media sheet mock — full year of daily + forecast rows ───────────────
+// Generates Jan 1 – Dec 8, 2026 daily rows + Dec 9–31 forecast rows so the
+// Pacing tab's KPI tiles, channel breakdown, and spend curve all render richly.
 
-const DEMO_DAILY_ROW: SheetRow = {
-  date: '12/1/26',
-  actuals: sumMetrics(Object.values(DEMO_CHANNELS)),
-  forecast: emptyMetrics(),
-  snapshot: emptyMetrics(),
-  channels: DEMO_CHANNELS,
-};
+// Base channel spend rates (per day), varying by month via a growth curve
+const CHANNEL_CONFIGS: { name: string; baseSpend: number; roasBps: number; trafficRatio: number }[] = [
+  { name: 'Prospecting', baseSpend: 4800, roasBps: 720,  trafficRatio: 1.0 },
+  { name: 'Retargeting', baseSpend: 1300, roasBps: 680,  trafficRatio: 0.6 },
+  { name: 'Email',       baseSpend:  400, roasBps: 850,  trafficRatio: 2.2 },
+  { name: 'Display',     baseSpend:  600, roasBps: 420,  trafficRatio: 0.9 },
+  { name: 'Referral',    baseSpend:  200, roasBps: 920,  trafficRatio: 0.4 },
+];
 
-export const DEMO_SHEETS_DATA: { daily: SheetRow[]; forecast: SheetRow[]; geo: GeoRow[]; age: AgeRow[] } = {
-  daily: [DEMO_DAILY_ROW],
-  forecast: [],
-  geo: [],
-  age: [],
-};
+// Monthly growth multiplier: starts low, dips mid-summer, recovers into year-end key period
+const MONTHLY_GROWTH = [0.70, 0.74, 0.82, 0.86, 0.90, 0.88, 0.84, 0.92, 0.95, 0.97, 0.88, 1.10];
+
+function buildDayChannels(date: Date, isForecast: boolean): Record<string, SheetMetrics> {
+  const mo = date.getMonth(); // 0-indexed
+  const mult = MONTHLY_GROWTH[mo] ?? 1.0;
+  // Add intra-week variability: Mon–Thu higher, Fri lower, weekends lowest
+  const dow = date.getDay();
+  const dowMult = [0.60, 1.00, 1.05, 1.08, 1.03, 0.75, 0.55][dow] ?? 1.0;
+  // Slight noise so each day isn't identical
+  const noise = 0.90 + (Math.sin(date.getTime() / 86400000 * 2.3) * 0.10);
+  const channels: Record<string, SheetMetrics> = {};
+  for (const ch of CHANNEL_CONFIGS) {
+    const spend = ch.baseSpend * mult * dowMult * noise * (isForecast ? 1.0 : 0.97);
+    const fundedDollars = spend * (ch.roasBps / 100);
+    const traffic = Math.round(spend * ch.trafficRatio * 10);
+    const starts = Math.round(traffic * 0.08);
+    const tofu = Math.round(starts * 0.5);
+    const funded = Math.round(fundedDollars / 4000);
+    channels[ch.name] = {
+      spend,
+      traffic,
+      starts,
+      tofu,
+      tofuDollars: fundedDollars * 0.4,
+      funded,
+      fundedDollars,
+      pixelFundedDollars: fundedDollars * 0.3,
+      pixelFunded: Math.round(funded * 0.3),
+    };
+  }
+  return channels;
+}
+
+function buildSheetRow(date: Date, isForecast: boolean): SheetRow {
+  const channels = buildDayChannels(date, isForecast);
+  const actuals = isForecast ? emptyMetrics() : sumMetrics(Object.values(channels));
+  const snapshot = sumMetrics(Object.values(buildDayChannels(date, false)));
+  const mm = date.getMonth() + 1;
+  const dd = date.getDate();
+  const yy = String(date.getFullYear()).slice(2);
+  return {
+    date: `${mm}/${dd}/${yy}`,
+    actuals: isForecast ? emptyMetrics() : actuals,
+    forecast: snapshot,
+    snapshot,
+    channels: isForecast ? {} : channels,
+  };
+}
+
+function buildSheetsData() {
+  const daily: SheetRow[] = [];
+  const forecast: SheetRow[] = [];
+  const start = new Date(2026, 0, 1);  // Jan 1 2026
+  const today = new Date(2026, 11, 8); // Dec 8 2026 — demo "today"
+  const end   = new Date(2026, 11, 31);// Dec 31 2026
+
+  // Daily rows: Jan 1 – Dec 8 (actuals)
+  for (let d = new Date(start); d <= today; d.setDate(d.getDate() + 1)) {
+    daily.push(buildSheetRow(new Date(d), false));
+  }
+
+  // Forecast rows: entire year (actual rows up to today + projection forward)
+  // PacingTab reads data.forecast for KPI totals, filtering by date range
+  for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+    const isPast = d <= today;
+    const channels = buildDayChannels(new Date(d), !isPast);
+    const snap = sumMetrics(Object.values(channels));
+    const mm = d.getMonth() + 1;
+    const dd2 = d.getDate();
+    const yy = String(d.getFullYear()).slice(2);
+    forecast.push({
+      date: `${mm}/${dd2}/${yy}`,
+      actuals: isPast ? sumMetrics(Object.values(buildDayChannels(new Date(d), false))) : emptyMetrics(),
+      forecast: snap,
+      snapshot: snap,
+      channels: isPast ? buildDayChannels(new Date(d), false) : {},
+    });
+  }
+
+  return { daily, forecast, geo: [] as GeoRow[], age: [] as AgeRow[] };
+}
+
+export const DEMO_SHEETS_DATA: { daily: SheetRow[]; forecast: SheetRow[]; geo: GeoRow[]; age: AgeRow[] } = buildSheetsData();
 
 // ── Ad network sends (Partnerships / Send Log) ────────────────────────────────
 interface AdNetworkSendSpec {
@@ -97,13 +173,18 @@ function buildPartnershipRow(s: AdNetworkSendSpec): PartnershipRow {
   return {
     publisher: s.publisher,
     date: s.date,
-    category: s.category,
+    placement: 'Dedicated Send',
+    sendCategory: s.category,
+    previewUrl: '',
+    headline: `${s.publisher} — ${s.category} placement`,
+    roas: s.roas,
     spend: s.spend,
     traffic: s.traffic,
     starts,
     tofuCount,
     tofuAmount,
     funded: s.funded,
+    fundedDollars: s.fundedDollars,
     costPerFunded: s.funded > 0 ? s.spend / s.funded : 0,
     tofuToFundedPct: tofuCount > 0 ? (s.funded / tofuCount) * 100 : 0,
     fundedDollarPct: tofuAmount > 0 ? (s.fundedDollars / tofuAmount) * 100 : 0,

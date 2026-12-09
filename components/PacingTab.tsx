@@ -113,7 +113,7 @@ interface ChannelEntry {
 }
 
 const CHANNEL_TYPE_MAP: Record<string, 'paid' | 'comms' | 'referral' | 'organic'> = {
-  // Paid
+  // Paid — real channel names
   'Facebook Prospecting':           'paid',
   'Facebook Retargeting':           'paid',
   'Google Branded':                 'paid',
@@ -133,6 +133,16 @@ const CHANNEL_TYPE_MAP: Record<string, 'paid' | 'comms' | 'referral' | 'organic'
   'Twitter Prospecting':            'paid',
   'Twitter Retargeting':            'paid',
   'Partnerships':                   'paid',
+  // Paid — demo channel names
+  'Meta — Prospecting':             'paid',
+  'Meta — Retargeting':             'paid',
+  'Google Search':                  'paid',
+  'Google Display':                 'paid',
+  'Taboola':                        'paid',
+  'AppLovin':                       'paid',
+  'OLV / CTV':                      'paid',
+  'Affiliate':                      'paid',
+  'X (Twitter)':                    'paid',
   // Comms
   'Email':                          'comms',
   // Referral

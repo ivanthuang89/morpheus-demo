@@ -404,8 +404,8 @@ const PLATFORM_AD_SETS: PlatformAdSet[] = [
 
 function PlatformIntelligencePanel({ accountId, accounts }: { accountId: string; accounts: { id: string; name: string }[] }) {
   const accountName = accounts.find(a => a.id === accountId)?.name ?? 'Demo Issuer';
-  const [platform, setPlatform] = React.useState<string>('All');
-  const [status, setStatus] = React.useState<string>('All');
+  const [platform, setPlatform] = useState<string>('All');
+  const [status, setStatus] = useState<string>('All');
   const platforms = ['All', 'Meta', 'Google', 'AppLovin'];
   const statuses = ['All', 'Scale', 'Monitor', 'Cut'];
   const statusColor = (s: string) => s === 'Scale' ? 'text-emerald-400' : s === 'Cut' ? 'text-red-400' : 'text-amber-400';

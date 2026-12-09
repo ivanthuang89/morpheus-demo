@@ -377,135 +377,6 @@ interface HomeInnerProps {
   setActiveTab: (t: Tab) => void;
 }
 
-// ── Platform Intelligence Panel (demo-only replacement for Meta Ads Tracker) ──
-// Shows a realistic ad set breakdown across Meta, Google, and AppLovin using
-// static fixture data so the Pacing tab's third sub-view isn't empty in demo mode.
-
-interface PlatformAdSet {
-  platform: string; campaign: string; adSet: string;
-  spend: number; roas: number; cpa: number; starts: number; funded: number;
-  status: 'Scale' | 'Monitor' | 'Cut';
-}
-
-const PLATFORM_AD_SETS: PlatformAdSet[] = [
-  { platform: 'Meta', campaign: 'Prospecting — Broad', adSet: 'Investors 35-54 | Lookalike 1%', spend: 18420, roas: 812, cpa: 184, starts: 1240, funded: 100, status: 'Scale' },
-  { platform: 'Meta', campaign: 'Prospecting — Broad', adSet: 'Finance Interest | 45-65', spend: 14880, roas: 748, cpa: 212, starts: 980, funded: 70, status: 'Scale' },
-  { platform: 'Meta', campaign: 'Retargeting — Warm', adSet: 'Page Visitors 30d | All', spend: 9640, roas: 1120, cpa: 128, starts: 820, funded: 75, status: 'Scale' },
-  { platform: 'Meta', campaign: 'Retargeting — Warm', adSet: 'Video Viewers 50% | 30d', spend: 7210, roas: 940, cpa: 156, starts: 610, funded: 46, status: 'Monitor' },
-  { platform: 'Meta', campaign: 'Prospecting — Broad', adSet: 'Small Biz Owners | 40-60', spend: 6480, roas: 580, cpa: 268, starts: 440, funded: 24, status: 'Monitor' },
-  { platform: 'Meta', campaign: 'Prospecting — Interest', adSet: 'Crypto / Stocks | 30-55', spend: 4820, roas: 390, cpa: 388, starts: 310, funded: 12, status: 'Cut' },
-  { platform: 'Google', campaign: 'Brand Search', adSet: '[Brand] Exact Match', spend: 3240, roas: 1480, cpa: 94, starts: 480, funded: 34, status: 'Scale' },
-  { platform: 'Google', campaign: 'Non-Brand Search', adSet: 'Reg A+ Invest Keywords', spend: 5820, roas: 720, cpa: 198, starts: 560, funded: 29, status: 'Scale' },
-  { platform: 'Google', campaign: 'Non-Brand Search', adSet: 'Crowdfunding General', spend: 4410, roas: 510, cpa: 282, starts: 390, funded: 16, status: 'Monitor' },
-  { platform: 'Google', campaign: 'Display — Prospecting', adSet: 'Finance Sites Contextual', spend: 2980, roas: 340, cpa: 448, starts: 210, funded: 7, status: 'Cut' },
-  { platform: 'AppLovin', campaign: 'Evergreen — All Devices', adSet: 'Finance Apps | iOS', spend: 4120, roas: 680, cpa: 224, starts: 390, funded: 18, status: 'Monitor' },
-  { platform: 'AppLovin', campaign: 'Evergreen — All Devices', adSet: 'Investment Apps | Android', spend: 2860, roas: 590, cpa: 258, starts: 280, funded: 11, status: 'Monitor' },
-];
-
-function PlatformIntelligencePanel({ accountId, accounts }: { accountId: string; accounts: { id: string; name: string }[] }) {
-  const accountName = accounts.find(a => a.id === accountId)?.name ?? 'Demo Issuer';
-  const [platform, setPlatform] = useState<string>('All');
-  const [status, setStatus] = useState<string>('All');
-  const platforms = ['All', 'Meta', 'Google', 'AppLovin'];
-  const statuses = ['All', 'Scale', 'Monitor', 'Cut'];
-  const statusColor = (s: string) => s === 'Scale' ? 'text-emerald-400' : s === 'Cut' ? 'text-red-400' : 'text-amber-400';
-  const statusBg = (s: string) => s === 'Scale' ? 'bg-emerald-900/40 border-emerald-700/40' : s === 'Cut' ? 'bg-red-900/40 border-red-700/40' : 'bg-amber-900/40 border-amber-700/40';
-
-  const rows = PLATFORM_AD_SETS.filter(r =>
-    (platform === 'All' || r.platform === platform) &&
-    (status === 'All' || r.status === status)
-  );
-
-  const totSpend = rows.reduce((s, r) => s + r.spend, 0);
-  const totFunded = rows.reduce((s, r) => s + r.funded, 0);
-  const blendedRoas = totSpend > 0 ? rows.reduce((s, r) => s + r.spend * r.roas, 0) / totSpend : 0;
-
-  const fmtC = (n: number) => '$' + Math.round(n).toLocaleString();
-  const fmtR = (n: number) => n.toFixed(0) + '%';
-
-  return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold text-white">Platform Intelligence</h2>
-          <p className="text-xs text-zinc-500 mt-0.5">{accountName} · Ad set performance by platform and audience</p>
-        </div>
-        <div className="flex gap-2">
-          <div className="flex gap-1 bg-zinc-900 border border-zinc-800 rounded-lg p-1">
-            {platforms.map(p => (
-              <button key={p} onClick={() => setPlatform(p)}
-                className={`px-2.5 py-1 text-xs font-medium rounded transition-colors ${platform === p ? 'bg-zinc-700 text-white' : 'text-zinc-500 hover:text-zinc-300'}`}>{p}</button>
-            ))}
-          </div>
-          <div className="flex gap-1 bg-zinc-900 border border-zinc-800 rounded-lg p-1">
-            {statuses.map(s => (
-              <button key={s} onClick={() => setStatus(s)}
-                className={`px-2.5 py-1 text-xs font-medium rounded transition-colors ${status === s ? 'bg-zinc-700 text-white' : 'text-zinc-500 hover:text-zinc-300'}`}>{s}</button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* KPI rail */}
-      <div className="grid grid-cols-3 gap-3">
-        {[
-          { label: 'Total Spend', value: fmtC(totSpend) },
-          { label: 'Blended ROAS', value: fmtR(blendedRoas) },
-          { label: 'Funded Investors', value: totFunded.toLocaleString() },
-        ].map(k => (
-          <div key={k.label} className="bg-zinc-900 border border-zinc-800 rounded-xl p-4">
-            <p className="text-xs text-zinc-500 mb-1">{k.label}</p>
-            <p className="text-2xl font-bold text-white">{k.value}</p>
-          </div>
-        ))}
-      </div>
-
-      {/* Ad set table */}
-      <div className="bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-zinc-800">
-              <th className="text-left px-4 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wide">Platform / Ad Set</th>
-              <th className="text-right px-4 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wide">Spend</th>
-              <th className="text-right px-4 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wide">ROAS</th>
-              <th className="text-right px-4 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wide">CPA</th>
-              <th className="text-right px-4 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wide">Funded</th>
-              <th className="text-center px-4 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wide">Rec</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-zinc-800">
-            {rows.map((r, i) => (
-              <tr key={i} className="hover:bg-zinc-800/50 transition-colors">
-                <td className="px-4 py-3">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 shrink-0">{r.platform}</span>
-                    <div>
-                      <p className="text-white font-medium text-xs leading-tight">{r.adSet}</p>
-                      <p className="text-zinc-500 text-[11px]">{r.campaign}</p>
-                    </div>
-                  </div>
-                </td>
-                <td className="px-4 py-3 text-right text-zinc-300 tabular-nums">{fmtC(r.spend)}</td>
-                <td className="px-4 py-3 text-right tabular-nums">
-                  <span className={r.roas >= 700 ? 'text-emerald-400' : r.roas >= 500 ? 'text-amber-400' : 'text-red-400'}>{fmtR(r.roas)}</span>
-                </td>
-                <td className="px-4 py-3 text-right text-zinc-300 tabular-nums">{fmtC(r.cpa)}</td>
-                <td className="px-4 py-3 text-right text-zinc-300 tabular-nums">{r.funded}</td>
-                <td className="px-4 py-3 text-center">
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${statusBg(r.status)} ${statusColor(r.status)}`}>{r.status}</span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {rows.length === 0 && (
-          <div className="text-center py-10 text-zinc-600 text-sm">No ad sets match the current filters.</div>
-        )}
-      </div>
-    </div>
-  );
-}
-
 // Outer wrapper — owns just enough state (navMode/disView/activeTab) to compute which
 // URL-state "scope" is active, so it can mount UrlStateProvider as a genuine ancestor of
 // HomeInner (which needs to consume it via useUrlState/useDeepLink). Everything else stays in
@@ -954,6 +825,7 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
                 {PAID_MEDIA_ENABLED && navMode === 'morpheus' ? (
                   TABS.map(tab => {
                     const disabled = tab.id !== 'overview' && !accountContextActive;
+                    const isActive = activeTab === tab.id && !disabled;
                     return (
                     <button
                       key={tab.id}
@@ -964,12 +836,12 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
                       }}
                       onMouseDown={e => e.preventDefault()}
                       title={disabled ? 'Select an account to continue' : undefined}
-                      className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
-                        disabled ? 'opacity-40 cursor-not-allowed' : ''
+                      className={`px-5 py-2 text-sm font-medium rounded-lg transition-all whitespace-nowrap ${
+                        disabled ? 'opacity-30 cursor-not-allowed text-zinc-500' : ''
                       } ${
-                        activeTab === tab.id && !disabled
-                          ? 'text-white bg-zinc-800'
-                          : disabled ? 'text-zinc-500' : 'text-zinc-500 hover:text-zinc-300'
+                        isActive
+                          ? 'text-white bg-zinc-800 shadow-sm'
+                          : disabled ? '' : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/50'
                       }`}
                     >
                       {tab.label}
@@ -1190,7 +1062,7 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
         {/* morpheus mode */}
         {PAID_MEDIA_ENABLED && navMode === 'morpheus' && activeTab === 'pacing' && (
           <>
-            {/* Pacing sub-nav — Meta Ads Tracker replaced with Platform Intelligence in demo */}
+            {/* Pacing sub-nav */}
             <div className="flex items-center gap-1 mb-5 bg-zinc-900 border border-zinc-800 rounded-xl p-1 w-fit">
               <button
                 onClick={() => setPacingSubView('cross-channel')}
@@ -1202,27 +1074,29 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
               >
                 Cross-Channel
               </button>
-              <button
-                onClick={() => setPacingSubView('meta-ads-tracker')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors flex items-center gap-1.5 ${
-                  pacingSubView === 'meta-ads-tracker'
-                    ? 'bg-zinc-700 text-white border-l-2 border-[#0d9488]'
-                    : 'text-zinc-500 hover:text-zinc-300'
-                }`}
-              >
-                {isDemoMode ? 'Platform Intelligence' : 'Meta Ads Tracker'}
-                {!isDemoMode && metaLoading && selectedAccountId.startsWith('act_') && (
-                  <svg className="animate-spin w-2.5 h-2.5 shrink-0 text-zinc-400" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                  </svg>
-                )}
-                {!isDemoMode && !metaLoading && appData.current.length > 0 && selectedAccountId.startsWith('act_') && (
-                  <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-bold rounded-full bg-emerald-900/60 text-emerald-400 border border-emerald-700/50">
-                    {appData.current.length}
-                  </span>
-                )}
-              </button>
+              {!isDemoMode && (
+                <button
+                  onClick={() => setPacingSubView('meta-ads-tracker')}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors flex items-center gap-1.5 ${
+                    pacingSubView === 'meta-ads-tracker'
+                      ? 'bg-zinc-700 text-white border-l-2 border-[#0d9488]'
+                      : 'text-zinc-500 hover:text-zinc-300'
+                  }`}
+                >
+                  Meta Ads Tracker
+                  {metaLoading && selectedAccountId.startsWith('act_') && (
+                    <svg className="animate-spin w-2.5 h-2.5 shrink-0 text-zinc-400" fill="none" viewBox="0 0 24 24">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                    </svg>
+                  )}
+                  {!metaLoading && appData.current.length > 0 && selectedAccountId.startsWith('act_') && (
+                    <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-bold rounded-full bg-emerald-900/60 text-emerald-400 border border-emerald-700/50">
+                      {appData.current.length}
+                    </span>
+                  )}
+                </button>
+              )}
               <button
                 onClick={() => setPacingSubView('snapshot')}
                 className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
@@ -1236,7 +1110,7 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
             </div>
             <p className="text-xs text-zinc-500 -mt-3 mb-5 px-1">
               {pacingSubView === 'cross-channel' && 'Cross-channel performance vs target'}
-              {pacingSubView === 'meta-ads-tracker' && (isDemoMode ? 'Ad set performance by platform and audience — Meta, Google, AppLovin' : 'Ad set performance across all Meta campaigns')}
+              {pacingSubView === 'meta-ads-tracker' && 'Ad set performance across all Meta campaigns'}
               {pacingSubView === 'snapshot' && 'Compare performance across two time periods'}
             </p>
             {pacingSubView === 'cross-channel' && (
@@ -1249,20 +1123,18 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
                 onNavigateToPartnerships={() => { setNavMode('dis'); setDisView('ad-network'); }}
               />
             )}
-            {pacingSubView === 'meta-ads-tracker' && (
-              isDemoMode ? <PlatformIntelligencePanel accountId={selectedAccountId} accounts={accounts} /> : (
-                <TestTracker
-                  data={appData}
-                  thresholds={thresholds}
-                  onThresholdsChange={setThresholds}
-                  onDataLoaded={setAppData}
-                  accountId={selectedAccountId}
-                  dateRange={dateRange}
-                  customStart={customStart}
-                  customEnd={customEnd}
-                  fetchKey={fetchKey}
-                />
-              )
+            {pacingSubView === 'meta-ads-tracker' && !isDemoMode && (
+              <TestTracker
+                data={appData}
+                thresholds={thresholds}
+                onThresholdsChange={setThresholds}
+                onDataLoaded={setAppData}
+                accountId={selectedAccountId}
+                dateRange={dateRange}
+                customStart={customStart}
+                customEnd={customEnd}
+                fetchKey={fetchKey}
+              />
             )}
             {/* Snapshot always mounted so state is preserved across sub-view switches */}
             <div className={pacingSubView === 'snapshot' ? '' : 'hidden'}>

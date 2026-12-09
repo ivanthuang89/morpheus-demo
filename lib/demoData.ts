@@ -170,7 +170,7 @@ interface AdNetworkSendSpec {
 // Send log: realistic variance from 83% (dog) to 847% (star)
 const AD_NETWORK_SENDS: AdNetworkSendSpec[] = [
   { publisher: 'Morning Brew',       date: '12/1/26',  category: 'Prospecting', spend: 28400, traffic: 12400, funded: 48,  fundedDollars: 192000, roas: 676 },
-  { publisher: 'The Flyover',        date: '12/1/26',  category: 'Prospecting', spend: 14200, traffic: 8200,  funded: 32,  fundedDollars: 120400, roas: 847 },
+  { publisher: 'The Flyover',        date: '12/1/26',  category: 'Prospecting', spend: 14200, traffic: 8200,  funded: 32,  fundedDollars: 120274, roas: 847 },
   { publisher: '1440 Daily Digest',  date: '12/2/26',  category: 'Prospecting', spend: 18600, traffic: 9800,  funded: 22,  fundedDollars:  87420, roas: 470 },
   { publisher: 'Kiplinger',          date: '12/2/26',  category: 'Remnant',     spend: 8400,  traffic: 4200,  funded: 15,  fundedDollars:  59808, roas: 712 },
   { publisher: 'Trading Tips',       date: '12/3/26',  category: 'Committed',   spend: 22000, traffic: 11000, funded:  5,  fundedDollars:  18260, roas:  83 },

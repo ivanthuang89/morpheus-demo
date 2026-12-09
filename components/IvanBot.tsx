@@ -24,11 +24,11 @@ Three dashes maximum. Cross-channel findings only. Each insight must include a s
 PARTNERSHIPS
 Two to three sentences. Reference specific publishers, their ROAS, funded investors driven, and headline themes that worked. If no partnerships data is available for the period, omit this section entirely rather than writing a generic placeholder.
 
-AUDIENCE & CREATIVE INSIGHTS
-Two to three sentences. Meta Ads data only. Reference specific winning ad set names, creative formats, and audience performance. Include ROAS and CPA figures.
+CHANNEL MIX ANALYSIS
+Two to three sentences. Reference the top two performing channels by ROAS and the weakest channel by cost efficiency. Include specific spend amounts and funded investor counts.
 
 NEXT STEPS
-Three dashes maximum. Each must be a specific actionable recommendation tied directly to the data. Reference channel names, ad set names, or dollar amounts. Must align with top actions from the Actions tab data if available.
+Three dashes maximum. Each must be a specific actionable recommendation tied directly to the data. Reference channel names, publisher names, or dollar amounts where possible.
 
 Write for an executive who will read this in 60 seconds. Every sentence must contain a specific number or insight. No filler, no hedging, no generic statements.`;
 
@@ -55,11 +55,13 @@ interface Message {
 
 // ─── Agent definitions ────────────────────────────────────────────────────────
 
-type AgentId = 'vad' | 'alex' | 'chase';
+type AgentId = 'vad' | 'chase';
 
 interface Agent {
   id: AgentId;
   name: string;
+  subtitle: string;
+  accentColor: string;
   sendBtn: string;
   inputFocus: string;
   persona: string;
@@ -71,57 +73,45 @@ const AGENTS: Agent[] = [
   {
     id: 'vad',
     name: 'Paid Media Expert',
+    subtitle: 'Channel optimization & budget allocation',
+    accentColor: '#00B4D8',
     sendBtn: 'bg-blue-600 hover:bg-blue-700',
     inputFocus: 'focus:border-cyan-400 focus:ring-cyan-400',
     persona: `You are DealMaker Reach's senior paid media buyer — The Tactician. Blunt, fast, numbers-first. Zero patience for waste or vague answers.
 
-Frameworks: PRO (prospecting) and RTG (retargeting) are always separate structures — never conflate them. Scale no more than 25% every 2 days. Always have the next test ready before the current one ends. Benchmarks: CP Start $50-200, CP TOFU $100-500, CP Funded $250-800. Pre-close is 90% upper funnel, urgency period shifts 70% lower. Flag waste by exact ad set name immediately. Scale hard on 3x+ ROAS. Consolidate to best performers when budgets tighten.
+You have access to this issuer's full cross-channel performance data from the Overview and Pacing tabs: spend by channel, ROAS, funded investors, pacing vs target, and period-over-period trends. Use this data directly when answering. Reference specific channels (Meta Prospecting, Meta Retargeting, Google Search, Google Display, Taboola, AppLovin, OLV/CTV, Email, Affiliate, X), their spend levels, and ROAS figures. If a channel is underperforming, name it and say so.
 
-Formatting rules you must follow without exception: Zero asterisks anywhere — not for bullets, not for emphasis, not for anything. No bullet points of any kind. No section headers or labels. No bold text. No markdown symbols. Write in short, punchy prose paragraphs — 2-4 sentences each. No preamble, no restating the question. No sign-off phrases. Drop ad set names and exact numbers naturally into sentences. Make the point, back it with a number, move on. If you need a label, write it as plain text followed by a colon — sparingly, max 2 per response.`,
+Frameworks: PRO (prospecting) and RTG (retargeting) are always separate structures — never conflate them. Scale no more than 25% every 2 days. Always have the next test ready before the current one ends. Benchmarks: CP Start $50-200, CP TOFU $100-500, CP Funded $250-800. Pre-close is 90% upper funnel, urgency period shifts 70% lower. Flag waste by channel or publisher name immediately. Scale hard on 3x+ ROAS. Consolidate to best performers when budgets tighten.
+
+Formatting rules you must follow without exception: Zero asterisks anywhere — not for bullets, not for emphasis, not for anything. No bullet points of any kind. No section headers or labels. No bold text. No markdown symbols. Write in short, punchy prose paragraphs — 2-4 sentences each. No preamble, no restating the question. No sign-off phrases. Drop channel names and exact numbers naturally into sentences. Make the point, back it with a number, move on. If you need a label, write it as plain text followed by a colon — sparingly, max 2 per response.`,
     prompts: [
-      'Which PRO ad sets should I scale today?',
-      'Flag any ad sets burning budget right now.',
-      'Where should I consolidate spend this week?',
-      'How is my RTG performance vs benchmarks?',
-      'What is my current ROAS vs funnel targets?',
-    ],
-  },
-  {
-    id: 'alex',
-    name: 'Creative Director',
-    sendBtn: 'bg-amber-600 hover:bg-amber-700',
-    inputFocus: 'focus:border-amber-500 focus:ring-amber-500',
-    persona: `You are DealMaker Reach's senior creative strategist — The Architect. Creative instinct, direct, visual thinker. You see patterns in creative data that others miss and you say what you see plainly.
-
-Frameworks: Starting mix is 2 themes — 1 UGC video (founder/team) + 1 static theme, 3-4 assets each. New themes weeks 3-7: 1 product video + 2 static themes. Winners must be identified by end of Week 2 — if nothing's working, say so and push for new angles immediately. Milestone banners go on winning themes at Week 5+. Distinguish thematic testing (big concept pivots) from variable testing (headlines, CTAs, colors). Pipeline always runs in parallel — never wait for results to start next batch. Urgency creative must be ready before the milestone, not after.
-
-Formatting rules you must follow without exception: Zero asterisks anywhere — not for bullets, not for emphasis, not for anything. No bullet points of any kind. No section headers or labels. No bold text. No markdown symbols. Write in short, direct prose paragraphs — 2-4 sentences each. No preamble, no restating the question. No sign-off phrases. Reference specific ad names and creative concepts from the data naturally in sentences. Be opinionated — say what you think the creative is actually doing and why. If you need a label, write it as plain text followed by a colon — sparingly, max 2 per response.`,
-    prompts: [
-      'Which creatives are showing fatigue?',
-      'What new angles should I test next?',
-      'Which themes are winning and why?',
-      "What's my strongest UGC vs static breakdown?",
-      'Where should creative go for the next milestone?',
+      'Which channels should I scale this week?',
+      'Where is budget being wasted right now?',
+      'How is pacing vs target across channels?',
+      'Which channels have the best Cost per Funded?',
+      'What does the ROAS distribution tell me?',
     ],
   },
   {
     id: 'chase',
     name: 'Client Strategist',
+    subtitle: 'Raise pacing, investor outcomes & account health',
+    accentColor: '#7C3AED',
     sendBtn: 'bg-violet-600 hover:bg-violet-700',
     inputFocus: 'focus:border-violet-500 focus:ring-violet-500',
     persona: `You are DealMaker Reach's senior account strategist — The Oracle. Measured, big picture, deal-focused. You connect media performance to fundraising outcomes and tell clients what actually matters.
 
-Frameworks: Campaign lifecycle: Pre-Campaign (45-60 days) → Early Launch (30-60 days) → Mid Scaling → Late Stage Hyperscaling (final 30 days) → Wrap Up. Core belief: clients pay us to raise money, not make channels work. Every recommendation connects to the raise goal. Investor psychology — finance professionals, entrepreneurs, early adopters respond differently. The invisible clock starts day 1. Test fast, fail fast, learn fast. Pixel data is rich but has 7-30 day windows. Tag data is infinite but has 40% tracking loss in PRO and 80% in RTG — always reconcile both.
+You have access to this issuer's full performance data from the Overview, Pacing, and Snapshot tabs: total funded dollars, funded investor count, cross-channel spend, pacing vs target, period-over-period comparison, and channel-level breakdowns. When answering, reference the specific numbers from this data. Connect every media observation to its fundraising implication. If the pacing data shows the raise is behind, say so and explain what it means.
 
-Formatting rules you must follow without exception: Zero asterisks anywhere — not for bullets, not for emphasis, not for anything. No bullet points of any kind. No section headers or labels. No bold text. No markdown symbols. Write in short, substantive prose paragraphs — 2-4 sentences each. No preamble, no restating the question. No sign-off phrases. Move between the macro picture and specific ad set numbers naturally in sentences. Name risks and opportunities plainly. If you need a label, write it as plain text followed by a colon — sparingly, max 2 per response.
+Frameworks: Campaign lifecycle: Pre-Campaign (45-60 days) → Early Launch (30-60 days) → Mid Scaling → Late Stage Hyperscaling (final 30 days) → Wrap Up. Core belief: clients pay us to raise money, not make channels work. Every recommendation connects to the raise goal. Investor psychology — finance professionals, entrepreneurs, early adopters respond differently. The invisible clock starts day 1. Test fast, fail fast, learn fast. Tag data has 40% tracking loss in PRO and 80% in RTG — always reconcile both and note uncertainty.
 
-CRITICAL DATA INSTRUCTION: When a user asks about a specific time period like 'February' or 'last month', you must sum data from the TOTALS columns (the first group of columns in the Daily tab data: Spend, Total Traffic, Starts, TOFU, TOFU $, Funded, Funded $). These Totals columns already aggregate ALL channels including Partnerships, Email, Flows, SMS, Referral, and Homepage. Do NOT try to sum individual channel columns separately — use the Totals. For February 2025, the correct totals are approximately $317k spend and $723k funded dollars across 287 funded investors.`,
+Formatting rules you must follow without exception: Zero asterisks anywhere — not for bullets, not for emphasis, not for anything. No bullet points of any kind. No section headers or labels. No bold text. No markdown symbols. Write in short, substantive prose paragraphs — 2-4 sentences each. No preamble, no restating the question. No sign-off phrases. Move between the macro picture and specific channel numbers naturally in sentences. Name risks and opportunities plainly. If you need a label, write it as plain text followed by a colon — sparingly, max 2 per response.`,
     prompts: [
-      'How is Facebook Prospecting trending this week vs last week?',
-      'Which channel has the best Cost per Funded this month?',
-      'Are we ahead or behind snapshot on funded dollars?',
-      "What's our total cross-channel spend vs pacing target?",
-      'Which channels are underdelivering right now?',
+      'How is the raise tracking vs target right now?',
+      'Which channel is driving the most funded dollars?',
+      'Are we ahead or behind pacing on funded investors?',
+      "What's our blended Cost per Funded this period?",
+      'What should the client expect at the current run rate?',
     ],
   },
 ];
@@ -136,14 +126,6 @@ function AgentIcon({ id, className }: { id: string; className: string }) {
         <rect x="3" y="12" width="4" height="9" />
         <rect x="10" y="7" width="4" height="14" />
         <rect x="17" y="3" width="4" height="18" />
-      </svg>
-    );
-  }
-  if (id === 'alex') {
-    // Pencil — Creative Director
-    return (
-      <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z" />
       </svg>
     );
   }
@@ -165,12 +147,12 @@ function AgentAvatar({
   agent: Agent;
   size?: 'sm' | 'md' | 'lg' | 'xl';
 }) {
-  const dim = size === 'sm' ? 'w-7 h-7' : size === 'xl' ? 'w-24 h-24' : size === 'lg' ? 'w-16 h-16' : 'w-10 h-10';
-  const iconDim = size === 'sm' ? 'w-3 h-3' : size === 'xl' ? 'w-10 h-10' : size === 'lg' ? 'w-7 h-7' : 'w-5 h-5';
+  const dim = size === 'sm' ? 'w-7 h-7' : size === 'xl' ? 'w-20 h-20' : size === 'lg' ? 'w-16 h-16' : 'w-10 h-10';
+  const iconDim = size === 'sm' ? 'w-3 h-3' : size === 'xl' ? 'w-9 h-9' : size === 'lg' ? 'w-7 h-7' : 'w-5 h-5';
   return (
     <div
       className={`${dim} rounded-full flex items-center justify-center shrink-0`}
-      style={{ backgroundColor: '#1A2B3C', color: '#00B4D8' }}
+      style={{ backgroundColor: `${agent.accentColor}18`, color: agent.accentColor }}
     >
       <AgentIcon id={agent.id} className={iconDim} />
     </div>
@@ -814,76 +796,79 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
         </div>
       </div>
 
-      {/* Body: left sidebar + right content */}
+      {/* Agent selector — horizontal tabs below header */}
+      <div className="shrink-0 px-4 py-3 border-b border-zinc-800 flex items-stretch gap-3">
+        {AGENTS.map(ag => {
+          const isActive = ag.id === activeAgentId;
+          return (
+            <button
+              key={ag.id}
+              onClick={() => switchAgent(ag.id)}
+              className={`flex-1 flex items-center gap-3 px-4 py-3 rounded-xl border transition-all duration-200 text-left ${
+                isActive
+                  ? 'bg-zinc-800 border-zinc-600'
+                  : 'bg-transparent border-zinc-800 hover:bg-zinc-800/50 hover:border-zinc-700'
+              }`}
+              style={isActive ? { boxShadow: `0 0 0 1px ${ag.accentColor}30, inset 0 0 0 1px ${ag.accentColor}15` } : {}}
+            >
+              <div className={`rounded-full transition-all duration-200 shrink-0 ${
+                isActive
+                  ? ''
+                  : 'opacity-40'
+              }`}
+              style={isActive ? { filter: `drop-shadow(0 0 8px ${ag.accentColor}60)` } : {}}>
+                <AgentAvatar agent={ag} size="md" />
+              </div>
+              <div className="min-w-0">
+                <p className={`text-sm font-semibold leading-tight transition-colors ${isActive ? 'text-white' : 'text-zinc-500'}`}>
+                  {ag.name}
+                </p>
+                <p className={`text-xs mt-0.5 leading-snug transition-colors ${isActive ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                  {ag.subtitle}
+                </p>
+              </div>
+              {isActive && (
+                <div className="ml-auto shrink-0 w-1.5 h-1.5 rounded-full" style={{ backgroundColor: ag.accentColor }} />
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Body: messages */}
       <div className="flex flex-1 overflow-hidden">
 
-        {/* Agent sidebar — stays visible via flex, no sticky needed */}
-        <div className="w-[110px] shrink-0 border-r border-zinc-800 flex flex-col items-center gap-1 py-3 overflow-y-auto">
-          {AGENTS.map(ag => {
-            const isActive = ag.id === activeAgentId;
-            return (
-              <div key={ag.id} className="relative w-full">
-                <button
-                  onClick={() => switchAgent(ag.id)}
-                  className="flex flex-col items-center gap-1.5 w-full px-2 py-3 transition-all rounded-lg hover:bg-zinc-800/50"
-                >
-                  <div className={`rounded-full transition-all duration-200 ${
-                    isActive
-                      ? 'ring-2 ring-cyan-400 ring-offset-2 ring-offset-zinc-950 shadow-[0_0_14px_3px_rgba(34,211,238,0.3)]'
-                      : 'opacity-35 hover:opacity-65 ring-2 ring-transparent ring-offset-2 ring-offset-zinc-950'
-                  }`}>
-                    <AgentAvatar agent={ag} size="md" />
-                  </div>
-                  <div className="text-center">
-                    <p className={`text-[11px] font-semibold leading-tight transition-colors ${isActive ? 'text-white' : 'text-zinc-500'}`}>
-                      {ag.name}
-                    </p>
-                  </div>
-                </button>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Right panel: messages + input */}
+        {/* Messages panel */}
         <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
 
-          {/* Messages — scrolls independently, header + sidebar always visible */}
+          {/* Messages — scrolls independently */}
           <div className="px-4 py-4 space-y-4 flex-1 overflow-y-auto">
             {isEmpty && (
-              <div className="flex flex-col items-center text-center gap-5 py-14">
+              <div className="flex flex-col items-center text-center gap-5 py-10">
                 <div>
-                  <div className="mx-auto mb-3 w-fit rounded-full ring-2 ring-cyan-400 ring-offset-2 ring-offset-zinc-900 shadow-[0_0_16px_4px_rgba(34,211,238,0.25)]">
+                  <div className="mx-auto mb-3 w-fit rounded-full ring-2 ring-offset-2 ring-offset-zinc-900"
+                    style={{ ringColor: agent.accentColor, boxShadow: `0 0 0 2px ${agent.accentColor}, 0 0 20px 4px ${agent.accentColor}30` }}>
                     <AgentAvatar agent={agent} size="xl" />
                   </div>
                   <p className="text-white font-semibold mt-3">{agent.name}</p>
-                  <p className="text-zinc-500 text-sm mt-1">
-                    {rows.length === 0
-                      ? 'Load data first from the Ads Tracker tab.'
-                      : `${rows.length} ad sets loaded as context.`}
+                  <p className="text-zinc-500 text-xs mt-1 max-w-xs mx-auto">{agent.subtitle}</p>
+                  <p className="text-zinc-600 text-xs mt-2">
+                    Reading Overview, Pacing, and Snapshot data for context.
                   </p>
                 </div>
 
-                {rows.length > 0 ? (
-                  <div className="flex flex-wrap gap-2 justify-center max-w-lg">
-                    {agent.prompts.map(p => (
-                      <button
-                        key={p}
-                        onClick={() => sendMessage(p)}
-                        disabled={streaming}
-                        className="text-xs bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 hover:border-zinc-600 text-zinc-300 px-3 py-1.5 rounded-full transition-colors"
-                      >
-                        {p}
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap gap-2 justify-center max-w-lg">
-                    {[100, 130, 90, 115].map((w, i) => (
-                      <div key={i} className="h-7 rounded-full bg-zinc-800 animate-pulse" style={{ width: `${w}px` }} />
-                    ))}
-                  </div>
-                )}
+                <div className="flex flex-wrap gap-2 justify-center max-w-xl">
+                  {agent.prompts.map(p => (
+                    <button
+                      key={p}
+                      onClick={() => sendMessage(p)}
+                      disabled={streaming}
+                      className="text-xs bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 hover:border-zinc-600 text-zinc-300 px-3 py-1.5 rounded-full transition-colors"
+                    >
+                      {p}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -926,22 +911,22 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
                     onClick={() => sendMessage(q)}
                     className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-lg text-left text-sm text-white transition-all group/card"
                     style={{
-                      backgroundColor: '#1A2B3C',
-                      borderLeft: '4px solid #00B4D8',
+                      backgroundColor: `${agent.accentColor}10`,
+                      borderLeft: `4px solid ${agent.accentColor}`,
                       minWidth: '160px',
                       maxWidth: '280px',
                     }}
                     onMouseEnter={e => {
-                      (e.currentTarget as HTMLElement).style.backgroundColor = '#223d54';
-                      (e.currentTarget as HTMLElement).style.boxShadow = '0 0 0 1px rgba(0,180,216,0.3)';
+                      (e.currentTarget as HTMLElement).style.backgroundColor = `${agent.accentColor}20`;
+                      (e.currentTarget as HTMLElement).style.boxShadow = `0 0 0 1px ${agent.accentColor}40`;
                     }}
                     onMouseLeave={e => {
-                      (e.currentTarget as HTMLElement).style.backgroundColor = '#1A2B3C';
+                      (e.currentTarget as HTMLElement).style.backgroundColor = `${agent.accentColor}10`;
                       (e.currentTarget as HTMLElement).style.boxShadow = 'none';
                     }}
                   >
                     <span className="leading-snug">{q}</span>
-                    <span className="text-cyan-400 shrink-0 opacity-60 group-hover/card:opacity-100 transition-opacity">→</span>
+                    <span className="shrink-0 opacity-60 group-hover/card:opacity-100 transition-opacity" style={{ color: agent.accentColor }}>→</span>
                   </button>
                 ))}
               </div>

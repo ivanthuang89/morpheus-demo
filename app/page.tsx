@@ -1107,18 +1107,16 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
                   )}
                 </button>
               )}
-              {!isDemoMode && (
-                <button
-                  onClick={() => setPacingSubView('snapshot')}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
-                    pacingSubView === 'snapshot'
-                      ? 'bg-zinc-700 text-white border-l-2 border-[#0d9488]'
-                      : 'text-zinc-500 hover:text-zinc-300'
-                  }`}
-                >
-                  Snapshot
-                </button>
-              )}
+              <button
+                onClick={() => setPacingSubView('snapshot')}
+                className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+                  pacingSubView === 'snapshot'
+                    ? 'bg-zinc-700 text-white border-l-2 border-[#0d9488]'
+                    : 'text-zinc-500 hover:text-zinc-300'
+                }`}
+              >
+                Snapshot
+              </button>
             </div>
             <p className="text-xs text-zinc-500 -mt-3 mb-5 px-1">
               {pacingSubView === 'cross-channel' && 'Cross-channel performance vs target'}

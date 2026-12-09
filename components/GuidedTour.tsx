@@ -689,7 +689,7 @@ export default function GuidedTour({ onNavigate }: GuidedTourProps) {
       {phase === 'idle' && (
         <button
           onClick={() => setPhase('picker')}
-          className="fixed bottom-6 right-6 z-[9000] flex items-center gap-2 px-4 py-2.5 rounded-full text-sm font-semibold shadow-lg transition-all hover:scale-105 active:scale-95"
+          className="fixed bottom-20 right-6 z-[9000] flex items-center gap-2 px-4 py-2.5 rounded-full text-sm font-semibold shadow-lg transition-all hover:scale-105 active:scale-95"
           style={{
             background: 'linear-gradient(135deg, #1a1a2e 0%, #16213e 100%)',
             border: '1px solid rgba(255,255,255,0.15)',

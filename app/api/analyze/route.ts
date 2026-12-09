@@ -12,7 +12,7 @@ import { fetchDISRows, buildDISContext, buildDISIssuerContext, getDisAuth, type 
 import { computeRoasTrend, computeBreakdown, computeOutlierImpact } from '@/lib/aggregates';
 import { ANALYZE_ERROR_PREFIX } from '@/lib/types';
 import { isDemoMode } from '@/lib/demo';
-import { DEMO_ANALYZE_RESPONSE, DEMO_ISSUER_MATCH_RESULTS, DEMO_PUBLISHER_MATCH_RESULTS } from '@/lib/demoData';
+import { getDemoAnalyzeResponse, DEMO_ISSUER_MATCH_RESULTS, DEMO_PUBLISHER_MATCH_RESULTS } from '@/lib/demoData';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300; // 5 minutes — DIS analyze can take 2+ min with large context
@@ -895,18 +895,23 @@ export async function POST(req: NextRequest) {
       ]), { headers: { 'Content-Type': 'application/json' } });
     }
 
+    const lastUserMessage = Array.isArray(demoMessages) && demoMessages.length > 0
+      ? String((demoMessages[demoMessages.length - 1] as { content?: unknown })?.content ?? '')
+      : '';
+
     // DIS Matchmaker (components/DISTab.tsx's IssuerMatchView/PublisherMatchView) calls this
     // same route with a systemPrompt instructing the model to return ONLY a JSON array, then
     // parses the accumulated stream text as JSON (parseJSONArray) — a plain-prose response
     // fails that parse. Detect the matchmaker's prompt contract and reply in kind.
     const isMatchmakerJsonCall = typeof systemPrompt === 'string' && systemPrompt.includes('Return ONLY a valid JSON array');
-    let responseText: string = DEMO_ANALYZE_RESPONSE;
+    let responseText: string;
     if (isMatchmakerJsonCall) {
-      const lastUserMessage = Array.isArray(demoMessages) && demoMessages.length > 0
-        ? String((demoMessages[demoMessages.length - 1] as { content?: unknown })?.content ?? '')
-        : '';
       const isIssuerMode = lastUserMessage.includes('recommend the top 10 publishers');
       responseText = JSON.stringify(isIssuerMode ? DEMO_ISSUER_MATCH_RESULTS : DEMO_PUBLISHER_MATCH_RESULTS);
+    } else {
+      // Keyword-matched canned response (lib/demoData.ts) so the AI Analysis / Planning Agent
+      // tab doesn't return the identical line regardless of what's asked.
+      responseText = getDemoAnalyzeResponse(lastUserMessage);
     }
 
     const readable = new ReadableStream({

@@ -479,6 +479,35 @@ export const DEMO_NEWBIZ_REVENUE_MONTHS: RevenueMonthRow[] = NET_NEW_BY_MONTH.ma
   categories: { 'Net new': netNewK * 1000, Total: netNewK * 1000 },
 }));
 
-// ── AI Analysis canned response ─────────────────────────────────────────────────────────────
+// ── AI Analysis canned responses ────────────────────────────────────────────────────────────
+// Keyword-matched so the Planning Agent / AI Analysis tab doesn't return the identical canned
+// line regardless of what's asked. First matching entry wins; DEMO_ANALYZE_RESPONSE is the
+// fallback when nothing matches.
+interface DemoAnalyzeResponseSpec {
+  keywords: string[]; // lowercase substrings; any match selects this response
+  response: string;
+}
+
+const DEMO_ANALYZE_RESPONSES: DemoAnalyzeResponseSpec[] = [
+  {
+    keywords: ['best publisher', 'scale next'],
+    response: "The Flyover and MarketBeat are your top performers at 901% and 878% ROAS. Both are underweight relative to Morning Brew's spend share. Recommend shifting 20-30% of Morning Brew budget to these two in the next send cycle.",
+  },
+  {
+    keywords: ['roas gap', 'prospecting', 'retargeting'],
+    response: 'Prospecting ROAS is running at 676-901% across top publishers — strong acquisition signal. Retargeting at 688% is solid but the smaller audience means diminishing returns at scale. The gap is healthy; focus incremental spend on Prospecting with The Flyover and MarketBeat.',
+  },
+  {
+    keywords: ['bay area times', 'pause'],
+    response: "Yes, pause Bay Area Times. At 381% ROAS on $4,200 spend it's your weakest performer by a wide margin — the next worst is Morning Brew at 676%. Reallocate to Kiplinger (857%) or Stock Gumshoe (706%), both underweighted.",
+  },
+];
+
 export const DEMO_ANALYZE_RESPONSE =
   `${DEMO_ISSUER_NAME} is performing well above network benchmarks. The Flyover and MarketBeat are your strongest performers at 901% and 878% ROAS respectively. Consider scaling spend on both — currently underweight relative to Morning Brew. Bay Area Times is underperforming at 381%; recommend pausing or reducing to remnant only.`;
+
+export function getDemoAnalyzeResponse(question: string): string {
+  const q = question.toLowerCase();
+  const match = DEMO_ANALYZE_RESPONSES.find(spec => spec.keywords.some(k => q.includes(k)));
+  return match ? match.response : DEMO_ANALYZE_RESPONSE;
+}

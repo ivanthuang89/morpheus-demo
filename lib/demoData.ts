@@ -311,7 +311,7 @@ function buildDisRows(spec: NewsletterLibrarySpec): DisRow[] {
       campaignStage: stages[i % stages.length],
       costPerFunded: funded > 0 ? sendSpend / funded : 0,
       tofuToFundedPct: tofuCount > 0 ? (funded / tofuCount) * 100 : 0,
-      fundedDollarPct: tofuDollars > 0 ? (sendFunded / tofuDollars) * 100 : 0,
+      fundedDollarPct: tofuDollars > 0 ? (sendFundedDollars / tofuDollars) * 100 : 0,
     });
   }
   return rows;

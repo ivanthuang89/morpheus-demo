@@ -846,8 +846,8 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
             {isEmpty && (
               <div className="flex flex-col items-center text-center gap-5 py-10">
                 <div>
-                  <div className="mx-auto mb-3 w-fit rounded-full ring-2 ring-offset-2 ring-offset-zinc-900"
-                    style={{ ringColor: agent.accentColor, boxShadow: `0 0 0 2px ${agent.accentColor}, 0 0 20px 4px ${agent.accentColor}30` }}>
+                  <div className="mx-auto mb-3 w-fit rounded-full"
+                    style={{ boxShadow: `0 0 0 2px ${agent.accentColor}, 0 0 20px 4px ${agent.accentColor}30` }}>
                     <AgentAvatar agent={agent} size="xl" />
                   </div>
                   <p className="text-white font-semibold mt-3">{agent.name}</p>

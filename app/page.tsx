@@ -944,7 +944,7 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
             fetches from scratch on every return visit — see the matching fix inside
             DISTab.tsx for Library/Matchmaker/Content Repository specifically. */}
         {navMode === 'dis' && (
-          <div className={(disView === 'ad-network' || disView === 'new-biz') ? 'hidden' : ''}>
+          <div data-tour="dis-content" className={(disView === 'ad-network' || disView === 'new-biz') ? 'hidden' : ''}>
             <DISTab
               view={lastDisSubViewRef.current}
               onViewChange={setDisView}
@@ -960,7 +960,7 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
             Kept mounted (CSS-hidden) once visited so its own filters/sort survive switching
             to another Publisher Hub tab and back, same reasoning as above. */}
         {navMode === 'dis' && (
-          <div className={`space-y-4 ${disView !== 'ad-network' ? 'hidden' : ''}`}>
+          <div data-tour="dis-placement" className={`space-y-4 ${disView !== 'ad-network' ? 'hidden' : ''}`}>
             <h2 className="text-lg font-semibold text-white">Publisher Hub - Placement Performance</h2>
 
             {/* Control strip — issuer + date range, styled like the app's other left-aligned
@@ -1051,7 +1051,7 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
             Command Center port spec Part A1). Kept mounted (CSS-hidden) once visited, same
             mount-persistence reasoning as Placement Performance above. */}
         {navMode === 'dis' && (
-          <div className={disView !== 'new-biz' ? 'hidden' : ''}>
+          <div data-tour="dis-newbiz" className={disView !== 'new-biz' ? 'hidden' : ''}>
             <NewBizTab />
           </div>
         )}
@@ -1149,7 +1149,7 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
               />
             )}
             {/* Snapshot always mounted so state is preserved across sub-view switches */}
-            <div className={pacingSubView === 'snapshot' ? '' : 'hidden'}>
+            <div data-tour="snapshot-content" className={pacingSubView === 'snapshot' ? '' : 'hidden'}>
               <SnapshotTab sheetsData={sheetsData} stateRef={snapshotStateRef} />
             </div>
           </>

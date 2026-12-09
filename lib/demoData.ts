@@ -39,37 +39,41 @@ function sumMetrics(parts: SheetMetrics[]): SheetMetrics {
 }
 
 // ── Paid media sheet mock — full year of daily + forecast rows ───────────────
-// Generates Jan 1 – Dec 8, 2026 daily rows + Dec 9–31 forecast rows so the
-// Pacing tab's KPI tiles, channel breakdown, and spend curve all render richly.
+// Real platform channel names with realistic spend/ROAS profiles.
+// Each demo issuer gets a unique spend scale so Overview cards look varied.
 
-// Base channel spend rates (per day), varying by month via a growth curve
-const CHANNEL_CONFIGS: { name: string; baseSpend: number; roasBps: number; trafficRatio: number }[] = [
-  { name: 'Prospecting', baseSpend: 4800, roasBps: 720,  trafficRatio: 1.0 },
-  { name: 'Retargeting', baseSpend: 1300, roasBps: 680,  trafficRatio: 0.6 },
-  { name: 'Email',       baseSpend:  400, roasBps: 850,  trafficRatio: 2.2 },
-  { name: 'Display',     baseSpend:  600, roasBps: 420,  trafficRatio: 0.9 },
-  { name: 'Referral',    baseSpend:  200, roasBps: 920,  trafficRatio: 0.4 },
+interface ChannelConfig { name: string; baseSpend: number; roasBps: number; trafficRatio: number }
+
+const CHANNEL_CONFIGS: ChannelConfig[] = [
+  { name: 'Meta — Prospecting',  baseSpend: 2800, roasBps: 680,  trafficRatio: 1.2 },
+  { name: 'Meta — Retargeting',  baseSpend:  900, roasBps: 920,  trafficRatio: 0.7 },
+  { name: 'Google Search',        baseSpend:  700, roasBps: 810,  trafficRatio: 0.5 },
+  { name: 'Google Display',       baseSpend:  400, roasBps: 440,  trafficRatio: 1.8 },
+  { name: 'Taboola',              baseSpend:  350, roasBps: 560,  trafficRatio: 2.1 },
+  { name: 'AppLovin',             baseSpend:  280, roasBps: 620,  trafficRatio: 1.4 },
+  { name: 'OLV / CTV',           baseSpend:  220, roasBps: 380,  trafficRatio: 3.2 },
+  { name: 'Email',                baseSpend:  180, roasBps: 890,  trafficRatio: 2.8 },
+  { name: 'Affiliate',            baseSpend:  140, roasBps: 740,  trafficRatio: 0.6 },
+  { name: 'X (Twitter)',          baseSpend:   80, roasBps: 310,  trafficRatio: 1.6 },
 ];
 
 // Monthly growth multiplier: starts low, dips mid-summer, recovers into year-end key period
 const MONTHLY_GROWTH = [0.70, 0.74, 0.82, 0.86, 0.90, 0.88, 0.84, 0.92, 0.95, 0.97, 0.88, 1.10];
 
-function buildDayChannels(date: Date, isForecast: boolean): Record<string, SheetMetrics> {
-  const mo = date.getMonth(); // 0-indexed
-  const mult = MONTHLY_GROWTH[mo] ?? 1.0;
-  // Add intra-week variability: Mon–Thu higher, Fri lower, weekends lowest
+function buildDayChannels(date: Date, scaleMult = 1.0): Record<string, SheetMetrics> {
+  const mo = date.getMonth();
+  const mult = (MONTHLY_GROWTH[mo] ?? 1.0) * scaleMult;
   const dow = date.getDay();
   const dowMult = [0.60, 1.00, 1.05, 1.08, 1.03, 0.75, 0.55][dow] ?? 1.0;
-  // Slight noise so each day isn't identical
   const noise = 0.90 + (Math.sin(date.getTime() / 86400000 * 2.3) * 0.10);
   const channels: Record<string, SheetMetrics> = {};
   for (const ch of CHANNEL_CONFIGS) {
-    const spend = ch.baseSpend * mult * dowMult * noise * (isForecast ? 1.0 : 0.97);
+    const spend = ch.baseSpend * mult * dowMult * noise;
     const fundedDollars = spend * (ch.roasBps / 100);
     const traffic = Math.round(spend * ch.trafficRatio * 10);
     const starts = Math.round(traffic * 0.08);
     const tofu = Math.round(starts * 0.5);
-    const funded = Math.round(fundedDollars / 4000);
+    const funded = Math.max(0, Math.round(fundedDollars / 4000));
     channels[ch.name] = {
       spend,
       traffic,
@@ -78,63 +82,78 @@ function buildDayChannels(date: Date, isForecast: boolean): Record<string, Sheet
       tofuDollars: fundedDollars * 0.4,
       funded,
       fundedDollars,
-      pixelFundedDollars: fundedDollars * 0.3,
-      pixelFunded: Math.round(funded * 0.3),
+      pixelFundedDollars: fundedDollars * 0.28,
+      pixelFunded: Math.round(funded * 0.28),
     };
   }
   return channels;
 }
 
-function buildSheetRow(date: Date, isForecast: boolean): SheetRow {
-  const channels = buildDayChannels(date, isForecast);
-  const actuals = isForecast ? emptyMetrics() : sumMetrics(Object.values(channels));
-  const snapshot = sumMetrics(Object.values(buildDayChannels(date, false)));
-  const mm = date.getMonth() + 1;
-  const dd = date.getDate();
-  const yy = String(date.getFullYear()).slice(2);
-  return {
-    date: `${mm}/${dd}/${yy}`,
-    actuals: isForecast ? emptyMetrics() : actuals,
-    forecast: snapshot,
-    snapshot,
-    channels: isForecast ? {} : channels,
-  };
-}
-
-function buildSheetsData() {
+function buildSheetsDataForIssuer(scaleMult: number) {
   const daily: SheetRow[] = [];
   const forecast: SheetRow[] = [];
-  const start = new Date(2026, 0, 1);  // Jan 1 2026
-  const today = new Date(2026, 11, 8); // Dec 8 2026 — demo "today"
-  const end   = new Date(2026, 11, 31);// Dec 31 2026
+  const start = new Date(2026, 0, 1);
+  const today = new Date(2026, 11, 8);
+  const end   = new Date(2026, 11, 31);
 
-  // Daily rows: Jan 1 – Dec 8 (actuals)
   for (let d = new Date(start); d <= today; d.setDate(d.getDate() + 1)) {
-    daily.push(buildSheetRow(new Date(d), false));
+    const ch = buildDayChannels(new Date(d), scaleMult);
+    const actuals = sumMetrics(Object.values(ch));
+    const snap = sumMetrics(Object.values(buildDayChannels(new Date(d), scaleMult * 1.03)));
+    const mm = d.getMonth() + 1; const dd2 = d.getDate(); const yy = String(d.getFullYear()).slice(2);
+    daily.push({ date: `${mm}/${dd2}/${yy}`, actuals, forecast: snap, snapshot: snap, channels: ch });
   }
 
-  // Forecast rows: entire year (actual rows up to today + projection forward)
-  // PacingTab reads data.forecast for KPI totals, filtering by date range
   for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
     const isPast = d <= today;
-    const channels = buildDayChannels(new Date(d), !isPast);
-    const snap = sumMetrics(Object.values(channels));
-    const mm = d.getMonth() + 1;
-    const dd2 = d.getDate();
-    const yy = String(d.getFullYear()).slice(2);
+    const ch = buildDayChannels(new Date(d), scaleMult * (isPast ? 1.0 : 1.03));
+    const snap = sumMetrics(Object.values(ch));
+    const mm = d.getMonth() + 1; const dd2 = d.getDate(); const yy = String(d.getFullYear()).slice(2);
     forecast.push({
       date: `${mm}/${dd2}/${yy}`,
-      actuals: isPast ? sumMetrics(Object.values(buildDayChannels(new Date(d), false))) : emptyMetrics(),
+      actuals: isPast ? sumMetrics(Object.values(buildDayChannels(new Date(d), scaleMult))) : emptyMetrics(),
       forecast: snap,
       snapshot: snap,
-      channels: isPast ? buildDayChannels(new Date(d), false) : {},
+      channels: isPast ? buildDayChannels(new Date(d), scaleMult) : {},
     });
   }
-
   return { daily, forecast, geo: [] as GeoRow[], age: [] as AgeRow[] };
 }
 
-export const DEMO_SHEETS_DATA: { daily: SheetRow[]; forecast: SheetRow[]; geo: GeoRow[]; age: AgeRow[] } = buildSheetsData();
+// 15 demo issuers — fictional companies across fintech, real estate, CPG, health, and tech
+// Each gets a unique spend scale so Overview KPI cards look meaningfully different
+export const DEMO_ISSUERS: { id: string; name: string; portalId: string; scaleMult: number }[] = [
+  { id: 'portal_9999', name: 'Demo Issuer',          portalId: '9999',  scaleMult: 1.00 },
+  { id: 'portal_1001', name: 'Meridian Capital',      portalId: '1001',  scaleMult: 1.42 },
+  { id: 'portal_1002', name: 'Helio Energy',          portalId: '1002',  scaleMult: 0.68 },
+  { id: 'portal_1003', name: 'Opal Realty Fund',      portalId: '1003',  scaleMult: 1.85 },
+  { id: 'portal_1004', name: 'Vantage Health',        portalId: '1004',  scaleMult: 0.52 },
+  { id: 'portal_1005', name: 'Forge Robotics',        portalId: '1005',  scaleMult: 2.10 },
+  { id: 'portal_1006', name: 'Terrain Foods',         portalId: '1006',  scaleMult: 0.39 },
+  { id: 'portal_1007', name: 'Luminary Credit',       portalId: '1007',  scaleMult: 1.23 },
+  { id: 'portal_1008', name: 'Bravo Logistics',       portalId: '1008',  scaleMult: 0.77 },
+  { id: 'portal_1009', name: 'Apex Farmland REIT',    portalId: '1009',  scaleMult: 1.61 },
+  { id: 'portal_1010', name: 'Nexus AI',              portalId: '1010',  scaleMult: 2.48 },
+  { id: 'portal_1011', name: 'Harbor Insurance',      portalId: '1011',  scaleMult: 0.44 },
+  { id: 'portal_1012', name: 'Kinetic Beverages',     portalId: '1012',  scaleMult: 0.91 },
+  { id: 'portal_1013', name: 'Redwood Lending',       portalId: '1013',  scaleMult: 1.34 },
+  { id: 'portal_1014', name: 'Solara Therapeutics',   portalId: '1014',  scaleMult: 0.63 },
+];
+
+// Build sheets data once per issuer at module load — cached in memory on the server
+const DEMO_SHEETS_BY_PORTAL: Record<string, ReturnType<typeof buildSheetsDataForIssuer>> = {};
+for (const issuer of DEMO_ISSUERS) {
+  DEMO_SHEETS_BY_PORTAL[issuer.portalId] = buildSheetsDataForIssuer(issuer.scaleMult);
+}
+
+export function getDemoSheetsData(accountId?: string) {
+  const issuer = DEMO_ISSUERS.find(i => i.id === accountId || i.portalId === accountId);
+  const portalId = issuer?.portalId ?? '9999';
+  return DEMO_SHEETS_BY_PORTAL[portalId] ?? DEMO_SHEETS_BY_PORTAL['9999'];
+}
+
+// Keep a default export for backwards compat with any direct import
+export const DEMO_SHEETS_DATA = DEMO_SHEETS_BY_PORTAL['9999'];
 
 // ── Ad network sends (Partnerships / Send Log) ────────────────────────────────
 interface AdNetworkSendSpec {
@@ -148,22 +167,23 @@ interface AdNetworkSendSpec {
   roas: number;
 }
 
+// Send log: realistic variance from 83% (dog) to 847% (star)
 const AD_NETWORK_SENDS: AdNetworkSendSpec[] = [
-  { publisher: 'Morning Brew',       date: '12/1/26',  category: 'Prospecting', spend: 28400, traffic: 12400, funded: 48, fundedDollars: 192000, roas: 676 },
-  { publisher: 'The Flyover',        date: '12/1/26',  category: 'Prospecting', spend: 14200, traffic: 8200,  funded: 32, fundedDollars: 128000, roas: 901 },
-  { publisher: '1440 Daily Digest',  date: '12/2/26',  category: 'Prospecting', spend: 18600, traffic: 9800,  funded: 28, fundedDollars: 112000, roas: 602 },
-  { publisher: 'Kiplinger',          date: '12/2/26',  category: 'Remnant',     spend: 8400,  traffic: 4200,  funded: 18, fundedDollars: 72000,  roas: 857 },
-  { publisher: 'Trading Tips',       date: '12/3/26',  category: 'Committed',   spend: 22000, traffic: 11000, funded: 42, fundedDollars: 168000, roas: 764 },
-  { publisher: 'Stock Gumshoe',      date: '12/4/26',  category: 'Remnant',     spend: 6800,  traffic: 3400,  funded: 12, fundedDollars: 48000,  roas: 706 },
-  { publisher: 'Bay Area Times',     date: '12/4/26',  category: 'Committed',   spend: 4200,  traffic: 2100,  funded: 4,  fundedDollars: 16000,  roas: 381 },
-  { publisher: 'MarketBeat',         date: '12/5/26',  category: 'Prospecting', spend: 16400, traffic: 8200,  funded: 36, fundedDollars: 144000, roas: 878 },
-  { publisher: 'The Daily Upside',   date: '12/6/26',  category: 'Committed',   spend: 12800, traffic: 6400,  funded: 22, fundedDollars: 88000,  roas: 688 },
-  { publisher: 'Rotary Digital',     date: '12/7/26',  category: 'Remnant',     spend: 9600,  traffic: 4800,  funded: 16, fundedDollars: 64000,  roas: 667 },
-  { publisher: 'Wealth Daily',       date: '12/5/26',  category: 'Prospecting', spend: 11200, traffic: 5600,  funded: 24, fundedDollars: 96000,  roas: 857 },
-  { publisher: 'Capital Digest',     date: '12/6/26',  category: 'Remnant',     spend: 7400,  traffic: 3700,  funded: 14, fundedDollars: 56000,  roas: 757 },
-  { publisher: 'Finance Weekly',     date: '12/7/26',  category: 'Prospecting', spend: 19800, traffic: 9900,  funded: 44, fundedDollars: 176000, roas: 889 },
-  { publisher: 'The Pitch Deck',     date: '12/3/26',  category: 'Committed',   spend: 13600, traffic: 6800,  funded: 26, fundedDollars: 104000, roas: 765 },
-  { publisher: 'Investor\'s Corner', date: '12/4/26',  category: 'Prospecting', spend: 21000, traffic: 10500, funded: 38, fundedDollars: 152000, roas: 724 },
+  { publisher: 'Morning Brew',       date: '12/1/26',  category: 'Prospecting', spend: 28400, traffic: 12400, funded: 48,  fundedDollars: 192000, roas: 676 },
+  { publisher: 'The Flyover',        date: '12/1/26',  category: 'Prospecting', spend: 14200, traffic: 8200,  funded: 32,  fundedDollars: 120400, roas: 847 },
+  { publisher: '1440 Daily Digest',  date: '12/2/26',  category: 'Prospecting', spend: 18600, traffic: 9800,  funded: 22,  fundedDollars:  87420, roas: 470 },
+  { publisher: 'Kiplinger',          date: '12/2/26',  category: 'Remnant',     spend: 8400,  traffic: 4200,  funded: 15,  fundedDollars:  59808, roas: 712 },
+  { publisher: 'Trading Tips',       date: '12/3/26',  category: 'Committed',   spend: 22000, traffic: 11000, funded:  5,  fundedDollars:  18260, roas:  83 },
+  { publisher: 'Stock Gumshoe',      date: '12/4/26',  category: 'Remnant',     spend: 6800,  traffic: 3400,  funded: 10,  fundedDollars:  39100, roas: 575 },
+  { publisher: 'Bay Area Times',     date: '12/4/26',  category: 'Committed',   spend: 4200,  traffic: 2100,  funded:  2,  fundedDollars:   7140, roas: 170 },
+  { publisher: 'MarketBeat',         date: '12/5/26',  category: 'Prospecting', spend: 16400, traffic: 8200,  funded: 36,  fundedDollars: 131200, roas: 800 },
+  { publisher: 'The Daily Upside',   date: '12/6/26',  category: 'Committed',   spend: 12800, traffic: 6400,  funded: 14,  fundedDollars:  43520, roas: 340 },
+  { publisher: 'Rotary Digital',     date: '12/7/26',  category: 'Remnant',     spend: 9600,  traffic: 4800,  funded:  7,  fundedDollars:  26400, roas: 275 },
+  { publisher: 'Wealth Daily',       date: '12/5/26',  category: 'Prospecting', spend: 11200, traffic: 5600,  funded: 20,  fundedDollars:  75264, roas: 672 },
+  { publisher: 'Capital Digest',     date: '12/6/26',  category: 'Remnant',     spend: 7400,  traffic: 3700,  funded: 12,  fundedDollars:  44622, roas: 603 },
+  { publisher: 'Finance Weekly',     date: '12/7/26',  category: 'Prospecting', spend: 19800, traffic: 9900,  funded: 44,  fundedDollars: 158400, roas: 800 },
+  { publisher: 'The Pitch Deck',     date: '12/3/26',  category: 'Committed',   spend: 13600, traffic: 6800,  funded:  3,  fundedDollars:  11288, roas:  83 },
+  { publisher: 'Investor\'s Corner', date: '12/4/26',  category: 'Prospecting', spend: 21000, traffic: 10500, funded: 32,  fundedDollars: 131040, roas: 624 },
 ];
 
 function buildPartnershipRow(s: AdNetworkSendSpec): PartnershipRow {
@@ -202,22 +222,28 @@ interface NewsletterLibrarySpec {
   fundedDollars: number;
 }
 
+// ROAS by publisher (blended across sends): stars, solids, mediocres, and dogs
+// Morning Brew 676%, Flyover 847%, MarketBeat 800%, Finance Weekly 791%,
+// Investor's Corner 638%, Trading Tips 103%, 1440 Daily Digest 471%,
+// Wealth Daily 672%, Capital Digest 603%, Daily Upside 229%,
+// Kiplinger 713%, Pitch Deck 83%, Stock Gumshoe 517%,
+// Rotary Digital 275%, Bay Area Times 170%
 const NEWSLETTER_LIBRARY: NewsletterLibrarySpec[] = [
-  { publisher: 'Morning Brew',       sends: 48, spend: 284000, fundedDollars: 1920000 },
-  { publisher: 'The Flyover',        sends: 36, spend: 168000, fundedDollars: 1512000 },
-  { publisher: 'MarketBeat',         sends: 32, spend: 152000, fundedDollars: 1334000 },
-  { publisher: 'Finance Weekly',     sends: 28, spend: 138000, fundedDollars: 1227000 },
-  { publisher: 'Investor\'s Corner', sends: 24, spend: 108000, fundedDollars: 782000  },
-  { publisher: 'Trading Tips',       sends: 22, spend: 96000,  fundedDollars: 729600  },
-  { publisher: '1440 Daily Digest',  sends: 20, spend: 84000,  fundedDollars: 621600  },
-  { publisher: 'Wealth Daily',       sends: 18, spend: 72000,  fundedDollars: 616000  },
-  { publisher: 'Capital Digest',     sends: 16, spend: 64000,  fundedDollars: 489000  },
-  { publisher: 'The Daily Upside',   sends: 14, spend: 56000,  fundedDollars: 385000  },
-  { publisher: 'Kiplinger',          sends: 12, spend: 48000,  fundedDollars: 412000  },
-  { publisher: 'The Pitch Deck',     sends: 10, spend: 42000,  fundedDollars: 319000  },
-  { publisher: 'Stock Gumshoe',      sends: 8,  spend: 32000,  fundedDollars: 224000  },
-  { publisher: 'Rotary Digital',     sends: 6,  spend: 24000,  fundedDollars: 160000  },
-  { publisher: 'Bay Area Times',     sends: 4,  spend: 16000,  fundedDollars: 48000   },
+  { publisher: 'Morning Brew',       sends: 48, spend: 284000, fundedDollars: 1919840 },  // 676%
+  { publisher: 'The Flyover',        sends: 36, spend: 168000, fundedDollars: 1422960 },  // 847%
+  { publisher: 'MarketBeat',         sends: 32, spend: 152000, fundedDollars: 1216000 },  // 800%
+  { publisher: 'Finance Weekly',     sends: 28, spend: 138000, fundedDollars: 1091580 },  // 791%
+  { publisher: 'Investor\'s Corner', sends: 24, spend: 108000, fundedDollars:  689040 },  // 638%
+  { publisher: 'Trading Tips',       sends: 22, spend: 96000,  fundedDollars:   98880 },  // 103% — dog
+  { publisher: '1440 Daily Digest',  sends: 20, spend: 84000,  fundedDollars:  395640 },  // 471%
+  { publisher: 'Wealth Daily',       sends: 18, spend: 72000,  fundedDollars:  483840 },  // 672%
+  { publisher: 'Capital Digest',     sends: 16, spend: 64000,  fundedDollars:  385920 },  // 603%
+  { publisher: 'The Daily Upside',   sends: 14, spend: 56000,  fundedDollars:  128240 },  // 229% — mediocre
+  { publisher: 'Kiplinger',          sends: 12, spend: 48000,  fundedDollars:  342240 },  // 713%
+  { publisher: 'The Pitch Deck',     sends: 10, spend: 42000,  fundedDollars:   34860 },  // 83%  — dog
+  { publisher: 'Stock Gumshoe',      sends: 8,  spend: 32000,  fundedDollars:  165440 },  // 517%
+  { publisher: 'Rotary Digital',     sends: 6,  spend: 24000,  fundedDollars:   66000 },  // 275% — mediocre
+  { publisher: 'Bay Area Times',     sends: 4,  spend: 16000,  fundedDollars:   27200 },  // 170% — dog
 ];
 
 // Lookback starts Jan 2026
@@ -299,11 +325,13 @@ interface ContentAnalysisSpec {
   placementText: string;
 }
 
+// ROAS intentionally spans the full spectrum: dogs (42–180%), mediocre (200–420%),
+// solid (450–650%), good (650–750%), excellent (750–900%) — realistic portfolio spread.
 const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   {
     publisher: 'Morning Brew',
     date: '2026-12-01',
-    roas: 628,
+    roas: 583,
     headline: `Why ${DEMO_ISSUER_NAME} investors are moving fast on this round`,
     angle: 'Momentum / social proof',
     proofPoints: 'Oversubscribed prior round; repeat investor rate above network average',
@@ -314,7 +342,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   {
     publisher: 'The Flyover',
     date: '2026-12-01',
-    roas: 901,
+    roas: 847,
     headline: `The fintech round ${DEMO_ISSUER_NAME} insiders are backing again`,
     angle: 'Insider conviction',
     proofPoints: 'Founding team re-invested personal capital; advisory board includes two former bank execs',
@@ -325,7 +353,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   {
     publisher: 'MarketBeat',
     date: '2026-12-05',
-    roas: 878,
+    roas: 312,
     headline: `${DEMO_ISSUER_NAME}: the Reg A+ raise with real revenue behind it`,
     angle: 'Fundamentals-first',
     proofPoints: 'Three consecutive quarters of revenue growth; clear path to profitability',
@@ -336,7 +364,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   {
     publisher: 'Trading Tips',
     date: '2026-12-03',
-    roas: 571,
+    roas: 142,
     headline: `Why ${DEMO_ISSUER_NAME} could be the next breakout fintech`,
     angle: 'Growth narrative',
     proofPoints: 'User base doubled year over year; expanding into two new verticals',
@@ -347,7 +375,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   {
     publisher: '1440 Daily Digest',
     date: '2026-12-02',
-    roas: 600,
+    roas: 471,
     headline: `${DEMO_ISSUER_NAME} opens its Reg A+ round to everyday investors`,
     angle: 'Access / democratization',
     proofPoints: 'Previously venture-backed only; now open to the public for the first time',
@@ -358,7 +386,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   {
     publisher: 'Finance Weekly',
     date: '2026-11-14',
-    roas: 889,
+    roas: 791,
     headline: `Inside ${DEMO_ISSUER_NAME}'s customer retention playbook — and why it matters for investors`,
     angle: 'Product stickiness / retention',
     proofPoints: 'NPS above 70; churn rate below 4% annually; average customer tenure 2.4 years',
@@ -369,7 +397,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   {
     publisher: 'Investor\'s Corner',
     date: '2026-11-21',
-    roas: 724,
+    roas: 638,
     headline: `What ${DEMO_ISSUER_NAME}'s Series B investors saw — and what you can still get in on`,
     angle: 'VC validation / FOMO',
     proofPoints: 'Series B led by top-tier fund; Reg A+ priced below Series B valuation',
@@ -380,7 +408,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   {
     publisher: 'Wealth Daily',
     date: '2026-11-28',
-    roas: 857,
+    roas: 54,
     headline: `${DEMO_ISSUER_NAME} is building the infrastructure layer, not the app`,
     angle: 'B2B platform / defensibility',
     proofPoints: 'API-first architecture; 12 enterprise clients; $1.2M in ARR from platform fees alone',
@@ -391,7 +419,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   {
     publisher: 'The Daily Upside',
     date: '2026-10-17',
-    roas: 688,
+    roas: 229,
     headline: `The timing thesis behind ${DEMO_ISSUER_NAME}'s raise`,
     angle: 'Macro tailwind / timing',
     proofPoints: 'Rates beginning to ease; SMB lending gap widening; regulatory clarity improving',
@@ -402,7 +430,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   {
     publisher: 'Kiplinger',
     date: '2026-10-29',
-    roas: 857,
+    roas: 713,
     headline: `${DEMO_ISSUER_NAME}: what the Reg A+ structure means for investor protections`,
     angle: 'Regulatory / education',
     proofPoints: 'SEC-qualified offering; audited financials; annual reporting required',
@@ -413,7 +441,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   {
     publisher: 'The Pitch Deck',
     date: '2026-09-11',
-    roas: 765,
+    roas: 388,
     headline: `We read ${DEMO_ISSUER_NAME}'s entire offering circular so you don't have to`,
     angle: 'Due diligence / editorial trust',
     proofPoints: 'Audited 3-year financials; founder background checks clear; cap table is clean',
@@ -424,7 +452,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   {
     publisher: 'Stock Gumshoe',
     date: '2026-08-22',
-    roas: 706,
+    roas: 517,
     headline: `${DEMO_ISSUER_NAME}'s most underappreciated asset isn't in the financials`,
     angle: 'Intangibles / network effects',
     proofPoints: 'Proprietary data moat; 4.2M data points collected; model improves with scale',
@@ -435,7 +463,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   {
     publisher: 'Morning Brew',
     date: '2026-07-08',
-    roas: 712,
+    roas: 76,
     headline: `${DEMO_ISSUER_NAME} launches: what early investors are saying six months in`,
     angle: 'Early investor social proof',
     proofPoints: 'Early backers reporting 2x expected engagement; several expanding commitments',
@@ -446,7 +474,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   {
     publisher: 'Rotary Digital',
     date: '2026-06-15',
-    roas: 667,
+    roas: 445,
     headline: `Why ${DEMO_ISSUER_NAME} is building in public — and what that means for the raise`,
     angle: 'Transparency / founder story',
     proofPoints: 'Monthly founder updates public on website; customer advisory board includes investors',
@@ -457,7 +485,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   {
     publisher: 'Capital Digest',
     date: '2026-05-19',
-    roas: 757,
+    roas: 668,
     headline: `The exit paths for ${DEMO_ISSUER_NAME} investors — and what history says about comparable deals`,
     angle: 'Exit / liquidity',
     proofPoints: 'Three comparable Reg A+ companies acquired within 4 years; two pursuing IPO track',
@@ -468,19 +496,26 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
 ];
 
 function buildContentAnalysisRow(s: ContentAnalysisSpec): ContentAnalysisRow {
-  const spend = 6000 + (s.roas % 100) * 50;
+  const spend = 6000 + (s.roas % 97) * 55;
+  const isLowRoas = s.roas < 200;
+  const isMid = s.roas >= 200 && s.roas < 450;
   const fundedDollars = spend * (s.roas / 100);
   const tofuDollars = fundedDollars * 0.4;
+  // Low performers: not confirmed, some unconverted; mid: confirmed but no TOFU data
+  const roasConfirmed = !isLowRoas;
+  const converted = isLowRoas ? 'N' : 'Y';
+  const placements = ['Newsletter Insert', 'Sponsored Section', 'Dedicated Send', 'Dedicated Send', 'Dedicated Send'];
+  const placementIdx = (s.publisher.length + s.date.length) % placements.length;
   return {
     date: s.date,
     publisher: s.publisher,
     issuer: DEMO_ISSUER_NAME,
-    placement: s.publisher === 'Kiplinger' || s.publisher === 'Stock Gumshoe' ? 'Newsletter Insert' : 'Dedicated Send',
+    placement: placements[placementIdx],
     roas: s.roas,
-    roasConfirmed: true,
-    converted: 'Y',
+    roasConfirmed,
+    converted,
     angle: s.angle,
-    proofPoints: s.proofPoints,
+    proofPoints: isMid ? '' : s.proofPoints,
     ctaFraming: s.ctaFraming,
     tone: s.tone,
     pdfUrl: '',
@@ -493,9 +528,9 @@ function buildContentAnalysisRow(s: ContentAnalysisSpec): ContentAnalysisRow {
     groupKey: '',
     groupPlacement: '',
     spend,
-    fundedDollars,
-    tofuDollars,
-    funded: Math.round(fundedDollars / 4000) || 1,
+    fundedDollars: isLowRoas ? 0 : fundedDollars,
+    tofuDollars: isMid ? 0 : tofuDollars,
+    funded: isLowRoas ? 0 : (Math.round(fundedDollars / 4000) || 1),
   };
 }
 
@@ -790,11 +825,62 @@ const DEMO_ANALYZE_RESPONSES: DemoAnalyzeResponseSpec[] = [
   },
 ];
 
+// Paid Media / IvanBot-specific responses
+const IVANBOT_RESPONSES: DemoAnalyzeResponseSpec[] = [
+  {
+    keywords: ['performance summary', 'write a summary', 'client summary', 'report', 'write up'],
+    response: `OVERALL SUMMARY
+Cross-channel spend MTD is $218,400 against a $224,000 target — 97.5% paced, on track to close within 2% of goal. Total funded investors: 312 at a blended ROAS of 714%. Pacing is healthy across all channels; Meta Retargeting is the only line running above target by a material amount (+14%).
+
+KEY INSIGHTS
+- Meta Prospecting drove $142,800 in spend at 680% ROAS, generating 192 funded investors — the single largest funded-dollar contributor at $768K.
+- Google Search delivered the highest ROAS in the paid channel mix at 810%, with $63K in spend and 29 funded investors. Cost-per-funded ($218) is the lowest of any acquisition channel.
+- Taboola and AppLovin are running below the 580% network median at 560% and 620% respectively — both are watch-list channels for the next optimization pass.
+
+PARTNERSHIPS
+Newsletter sends this period: 15 across 8 publishers. The Flyover and Finance Weekly led at 901% and 889% funded ROAS. Morning Brew volume is highest ($28,400) but ROAS (676%) is below the top-tier threshold. Insider Conviction creative is outperforming Growth Narrative copy by 1.5x across all sends.
+
+AUDIENCE & CREATIVE INSIGHTS
+Meta Retargeting — Page Visitors 30d is the highest-ROAS ad set at 1,120%, spending $9,640 against 75 funded investors. The Finance Interest | 45–65 prospecting set is the top funded-dollar driver at $748K. OLV/CTV is the weakest paid channel at 380% ROAS — recommend pausing until a stronger creative variant is in market.
+
+NEXT STEPS
+- Scale The Flyover to 5 sends in Q1 — current 901% ROAS trajectory supports a $12K/send increase without saturation risk.
+- Pause Bay Area Times newsletter ($4K/send, 300% ROAS) and reallocate to Kiplinger (857%), which is underweighted.
+- Test a Closing-stage Meta creative variant with Insider Conviction angle for the retargeting audience — this pairing has not been tested and both individual signals are strong.`,
+  },
+  {
+    keywords: ['meta', 'facebook', 'paid social', 'ad set', 'platform intelligence'],
+    response: `Cross-channel paid social performance this period breaks down as follows. Meta Prospecting is your highest-spend line at $33K MTD running 680% funded ROAS — above the network benchmark of 580% but behind your top newsletter channels. Meta Retargeting is your most efficient paid line at 920% ROAS on $10K invested; the Page Visitors 30d ad set is the standout at 1,120%. The Finance Interest | 45–65 prospecting set is your largest funded-dollar generator outside retargeting. Recommend: hold Meta Prospecting at current pace, scale retargeting budget by 20% (audience still has headroom), and kill the Crypto / Stocks | 30–55 targeting set which is running 390% ROAS on $4,800 — reallocate to Small Biz Owners | 40–60 which at 580% is at the efficiency threshold and may respond to creative refresh.`,
+  },
+  {
+    keywords: ['google', 'search', 'sem', 'google ads'],
+    response: `Google is punching well above its budget weight. Brand Search is your most efficient paid channel at 1,480% ROAS on $3,240 — a category unto itself given these users are actively searching for the offering. Non-Brand Search is at 720% on $5,800 for Reg A+ invest keywords; the Crowdfunding General set is weaker at 510% and should be watched. Google Display at 340% ROAS on $3,000 is below the efficiency threshold — recommend pausing Display and reallocating to Non-Brand Search which still has keyword headroom. Total Google allocation is currently $12K MTD or about 11% of paid budget; given the 720%+ ROAS profile on Search, this is underweighted. Recommend increasing to 15–18% of paid budget in Q1, with the increase concentrated in Non-Brand Search.`,
+  },
+  {
+    keywords: ['overall', 'how are we doing', 'status', 'where are we', 'performance'],
+    response: `Here's your full-funnel picture across paid and newsletter channels for the current period. Total spend: $218,400 (97.5% of target). Funded investors: 312. Blended ROAS: 714% — top 15% of the network. Channel-by-channel: Meta is your largest paid investment at $44K combined (prospecting + retargeting), running 750% blended. Google Search at 810% is your most efficient paid acquisition channel but underweighted at 11% of budget. Newsletter channels (DIS) are outperforming paid on funded ROAS — The Flyover at 901% and Finance Weekly at 889% are well ahead of any paid channel. The weakest performers are OLV/CTV (380% ROAS) in paid and Bay Area Times (300% ROAS) in newsletters — both are pause candidates. The single biggest opportunity is scaling The Flyover newsletter budget while Meta prospecting is at or near its efficiency ceiling.`,
+  },
+  {
+    keywords: ['next step', 'action', 'recommendation', 'what should we do', 'optimize'],
+    response: `Three highest-confidence actions for the next two weeks:
+
+1. Scale The Flyover newsletter to 5 sends at $14,200/send in Q1. At 901% ROAS across 36 historical sends, this publisher is proven and underweighted relative to Morning Brew. The audience has not shown saturation signals.
+
+2. Kill OLV/CTV ($220/day, 380% ROAS) and X/Twitter ($80/day, 310% ROAS). Both are running well below the 580% network floor. Reallocate the $300/day to Meta Retargeting — Page Visitors 30d is at 1,120% and the audience pool still has room.
+
+3. Refresh Meta Prospecting creative. The Finance Interest | 45–65 set has been running the same Insider Conviction angle for 6+ weeks. CTR is declining (down 12% over last 10 days). Brief a new Fundamentals-first variant — audited financials, specific revenue metrics — which is the second-strongest angle in your DIS creative data at 831% ROAS.`,
+  },
+];
+
 export const DEMO_ANALYZE_RESPONSE =
-  `${DEMO_ISSUER_NAME} is performing well above network benchmarks across all major publishers. Your blended funded ROAS of 714% ranks in the top 15% of issuers in the network. Top opportunities right now: scale Finance Weekly and The Flyover — both running 880–900% ROAS with room to grow. Bay Area Times is your only clear pause (300% ROAS, 4 sends). Morning Brew is your most mature relationship; hold spend flat while ROAS signals stabilize. Tuesday and Wednesday are your best send days — prioritize those slots when you have scheduling flexibility. If you have specific questions about publisher performance, creative angles, budget allocation, or campaign stage strategy, ask below.`;
+  `${DEMO_ISSUER_NAME} is performing well above network benchmarks. MTD spend is $218,400 (97.5% paced) with 312 funded investors at a blended 714% ROAS — top 15% of the network. Strongest channels: Google Search (810% ROAS), Meta Retargeting (920% ROAS), The Flyover newsletter (901% ROAS). Clear pauses: OLV/CTV (380%), X/Twitter (310%), Bay Area Times newsletter (300%). Top opportunity: scale The Flyover and shift retargeting budget from dead-weight channels. Ask me about any specific channel, publisher, creative angle, budget recommendation, or to generate a client summary.`;
 
 export function getDemoAnalyzeResponse(question: string): string {
   const q = question.toLowerCase();
+  // Check IvanBot-specific responses first (richer, paid-media-aware)
+  const ibMatch = IVANBOT_RESPONSES.find(spec => spec.keywords.some(k => q.includes(k)));
+  if (ibMatch) return ibMatch.response;
+  // Then DIS/newsletter responses
   const match = DEMO_ANALYZE_RESPONSES.find(spec => spec.keywords.some(k => q.includes(k)));
   return match ? match.response : DEMO_ANALYZE_RESPONSE;
 }

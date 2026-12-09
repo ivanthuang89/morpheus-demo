@@ -2,7 +2,8 @@ import { NextRequest } from 'next/server';
 import { AD_ACCOUNTS, stripIssuerSuffix } from '@/lib/accounts';
 import { fetchRecentSpendByPortal, fetchActiveIssuerPortals, fetchIssuerPortalByName } from '@/lib/looker';
 import { isDemoMode } from '@/lib/demo';
-import { DEMO_ACCOUNT } from '@/lib/demoData';
+import { DEMO_ISSUERS } from '@/lib/demoData';
+import type { AccountConfig } from '@/lib/sheets';
 
 export const runtime = 'nodejs';
 
@@ -33,7 +34,18 @@ export async function GET(req: NextRequest) {
   console.log('[accounts] DEMO_MODE:', process.env.DEMO_MODE);
 
   if (isDemoMode) {
-    return Response.json({ accounts: [DEMO_ACCOUNT], topSpendAccountIds: [DEMO_ACCOUNT.id] }, {
+    const demoAccounts: AccountConfig[] = DEMO_ISSUERS.map(i => ({
+      id: i.id,
+      name: i.name,
+      portalId: i.portalId,
+      sheetId: '',
+      partnershipsSheetId: '',
+      assetTrackerSheetId: '',
+      keyDates: { period1: '', period2: '', period3: '', endDate: '' },
+    }));
+    // Top spend = highest scaleMult issuers
+    const topIds = [...DEMO_ISSUERS].sort((a, b) => b.scaleMult - a.scaleMult).slice(0, 5).map(i => i.id);
+    return Response.json({ accounts: demoAccounts, topSpendAccountIds: topIds }, {
       headers: { 'Cache-Control': 'no-store' },
     });
   }

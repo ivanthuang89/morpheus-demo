@@ -1187,8 +1187,12 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
               if (nav.tab === 'overview') {
                 handleBackToOverview();
               } else {
+                // For non-overview tabs, ensure an account is active so tabs render
+                if (!accountContextActive) {
+                  setSelectedAccountId(AD_ACCOUNTS[0].id);
+                  setAccountContextActive(true);
+                }
                 setActiveTab(nav.tab as Tab);
-                setAccountContextActive(true);
               }
             }
             if (nav.pacingSubView) {

@@ -280,16 +280,10 @@ export default function GuidedTour({ onNavigate }: GuidedTourProps) {
     const step = j.steps[stepIdx];
     if (!step) return;
 
-    // 1. Fire nav
+    // 1. Fire nav first
     if (step.nav) onNavigate(step.nav);
 
-    // 2. Scroll target into view
-    const target = step.target ? document.querySelector(step.target) : null;
-    if (target) {
-      target.scrollIntoView({ block: 'center', inline: 'center' });
-    }
-
-    // 3. Update card text
+    // 2. Update card text immediately
     const labelEl = document.getElementById('mt-step-label');
     const titleEl = document.getElementById('mt-step-title');
     const bodyEl  = document.getElementById('mt-step-body');
@@ -302,11 +296,28 @@ export default function GuidedTour({ onNavigate }: GuidedTourProps) {
     if (backBtn) backBtn.style.visibility = stepIdx === 0 ? 'hidden' : 'visible';
     if (nextBtn) nextBtn.textContent = stepIdx === j.steps.length - 1 ? 'Finish' : 'Next →';
 
-    // 4. Position spotlight — wait a bit for nav to render
-    setTimeout(() => {
-      const el = step.target ? document.querySelector(step.target) : null;
-      positionUI(el);
-    }, 120);
+    // 3. Poll for target — React re-renders after nav can take 200-400ms
+    if (!step.target) {
+      positionUI(null);
+      return;
+    }
+    let attempts = 0;
+    const poll = () => {
+      const el = document.querySelector(step.target!);
+      const rect = el ? el.getBoundingClientRect() : null;
+      const visible = !!(rect && rect.width > 0 && rect.height > 0);
+      if (visible) {
+        el!.scrollIntoView({ block: 'center', inline: 'nearest' });
+        positionUI(el);
+      } else if (attempts < 20) {
+        attempts++;
+        setTimeout(poll, 80);
+      } else {
+        // Gave up — center card
+        positionUI(null);
+      }
+    };
+    setTimeout(poll, 80);
   }, [onNavigate, positionUI]);
 
   const startJourney = (j: Journey) => {

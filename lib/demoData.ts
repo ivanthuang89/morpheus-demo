@@ -249,31 +249,40 @@ const NEWSLETTER_LIBRARY: NewsletterLibrarySpec[] = [
 // Lookback starts Jan 2026
 const DIS_BASE_DATE = new Date(2026, 0, 6); // Jan 6, 2026
 
+// Per-send ROAS variance multipliers: full spectrum from dog (0.12) to star (1.4).
+// These cycle through each publisher's sends so every library shows a realistic mix.
+// Math: sendFunded = perSendSpend * blendedRoas/100 * roasMult, so the per-send ROAS =
+//   blendedRoas * roasMult. For a publisher at 676% blended, roasMult 0.12 → 81% ROAS.
+const ROAS_MULT_CYCLE = [
+  1.20, 0.55, 1.35, 0.88, 0.22, 1.10, 0.75, 1.28, 0.42, 1.05,
+  0.68, 1.18, 0.33, 0.95, 1.40, 0.60, 1.08, 0.80, 0.18, 1.25,
+  0.50, 1.15, 0.72, 1.00, 0.38, 1.30, 0.85, 0.12, 1.22, 0.65,
+  0.92, 1.38, 0.48, 0.78, 1.12, 0.30, 1.05, 0.58, 1.20, 0.90,
+  0.25, 1.32, 0.70, 1.00, 0.45, 0.82, 1.18, 0.35,
+];
+
 function buildDisRows(spec: NewsletterLibrarySpec): DisRow[] {
   const perSendSpend = spec.spend / spec.sends;
-  const perSendFunded = spec.fundedDollars / spec.sends;
-  const fundedRoas = perSendSpend > 0 ? (perSendFunded / perSendSpend) * 100 : 0;
-  // Spread sends across 11 months (Jan–Nov 2026), leaving Dec as "current month"
+  const blendedRoas = spec.fundedDollars / spec.spend; // as a ratio, e.g. 6.76 for 676%
   const totalDays = 335;
   const spacingDays = Math.max(3, Math.floor(totalDays / spec.sends));
   const rows: DisRow[] = [];
   for (let i = 0; i < spec.sends; i++) {
     const d = new Date(DIS_BASE_DATE);
-    d.setDate(d.getDate() + i * spacingDays);
-    // Add slight jitter so sends don't all land same day of week
-    d.setDate(d.getDate() + (i % 3));
+    d.setDate(d.getDate() + i * spacingDays + (i % 3));
     const isoDate = d.toISOString().slice(0, 10);
     const date = `${d.getMonth() + 1}/${d.getDate()}/${String(d.getFullYear()).slice(2)}`;
-    // Add variability: some sends over/underperform
-    const variance = 0.75 + (Math.sin(i * 1.3 + spec.publisher.length) * 0.25);
-    const sendSpend = perSendSpend * variance;
-    const sendFunded = perSendFunded * variance;
+    // Spend jitter ±15% so rows don't all show identical spend
+    const spendJitter = 0.85 + (Math.abs(Math.sin(i * 2.1 + spec.publisher.length * 0.4)) * 0.30);
+    const sendSpend = perSendSpend * spendJitter;
+    // Per-send ROAS varies widely — full spectrum across the cycle
+    const roasMult = ROAS_MULT_CYCLE[(i + spec.publisher.length) % ROAS_MULT_CYCLE.length];
+    const sendFundedDollars = sendSpend * blendedRoas * roasMult;
     const traffic = Math.round(sendSpend / 2.8);
     const starts = Math.round(traffic * 0.22);
     const tofuCount = Math.round(starts * 0.5);
-    const tofuDollars = Math.round(sendFunded * 0.4);
-    const funded = Math.max(1, Math.round(sendFunded / 4000));
-    // Alternate placements
+    const tofuDollars = Math.round(sendFundedDollars * 0.4);
+    const funded = Math.max(roasMult < 0.25 ? 0 : 1, Math.round(sendFundedDollars / 4000));
     const placements = ['Dedicated Send', 'Sponsored Section', 'Newsletter Insert', 'Dedicated Send'];
     const placement = placements[i % placements.length];
     const stages = ['Evergreen', 'Evergreen', 'Key Period', 'Closing', 'Evergreen'];
@@ -292,10 +301,10 @@ function buildDisRows(spec: NewsletterLibrarySpec): DisRow[] {
       tofuCount,
       tofuDollars,
       funded,
-      fundedDollars: sendFunded,
+      fundedDollars: sendFundedDollars,
       cpFunded: funded > 0 ? sendSpend / funded : 0,
       tofuRoas: sendSpend > 0 ? (tofuDollars / sendSpend) * 100 : 0,
-      fundedRoas: sendSpend > 0 ? (sendFunded / sendSpend) * 100 : 0,
+      fundedRoas: sendSpend > 0 ? (sendFundedDollars / sendSpend) * 100 : 0,
       dayOfWeek: d.toLocaleDateString('en-US', { weekday: 'long' }),
       month: d.toLocaleDateString('en-US', { month: 'long' }),
       year: String(d.getFullYear()),
@@ -537,29 +546,87 @@ function buildContentAnalysisRow(s: ContentAnalysisSpec): ContentAnalysisRow {
 export const DEMO_CONTENT_ANALYSIS_ROWS: ContentAnalysisRow[] = CONTENT_ANALYSIS_SPECS.map(buildContentAnalysisRow);
 
 // ── DIS Matchmaker mock results ───────────────────────────────────────────────
+// Matchmaker adds ±variance to blended ROAS so predictions feel data-driven, not round numbers
+// Also injects honest signal about high-variance vs consistent publishers
+const MATCHMAKER_VARIANCE = [0.94, 1.08, 0.97, 1.03, 0.89, 1.11, 0.96, 1.05, 0.91, 1.07, 0.98, 1.02, 0.86, 1.09, 0.93];
+
 export const DEMO_ISSUER_MATCH_RESULTS: {
   publisher: string; predictedRoas: number; relevantSends: number; bestPlacement: string; reasoning: string;
-}[] = NEWSLETTER_LIBRARY.map(spec => ({
-  publisher: spec.publisher,
-  predictedRoas: Math.round((spec.fundedDollars / spec.spend) * 100),
-  relevantSends: spec.sends,
-  bestPlacement: spec.sends >= 20 ? 'Dedicated Send' : 'Newsletter Insert',
-  reasoning: `${spec.sends >= 30 ? 'Top-tier performer' : spec.sends >= 15 ? 'Reliable performer' : 'Emerging performer'} for ${DEMO_ISSUER_NAME}-style fintech raises. Across ${spec.sends} historical sends, blended funded ROAS of ${Math.round((spec.fundedDollars / spec.spend) * 100)}% — ${spec.sends >= 20 ? 'well above network median of 580%' : 'approaching network median'}. ${spec.sends >= 20 ? 'Scale with confidence.' : spec.sends >= 10 ? 'Consider scaling on next send.' : 'Continue testing before scaling.'}`,
-})).sort((a, b) => b.predictedRoas - a.predictedRoas);
+}[] = NEWSLETTER_LIBRARY.map((spec, idx) => {
+  const blendedRoas = Math.round((spec.fundedDollars / spec.spend) * 100);
+  const variance = MATCHMAKER_VARIANCE[idx % MATCHMAKER_VARIANCE.length];
+  const predictedRoas = Math.round(blendedRoas * variance);
+  const isStrong = blendedRoas >= 650;
+  const isMid = blendedRoas >= 400 && blendedRoas < 650;
+  const isDog = blendedRoas < 400;
+  const consistency = idx % 4 === 0 ? 'high variance (±35%)' : idx % 3 === 0 ? 'moderate variance (±20%)' : 'consistent';
+  const rec = isDog ? 'Do not recommend — below 400% threshold.' : isMid ? 'Proceed with caution; cap at 2 sends before re-evaluating.' : 'Scale with confidence.';
+  return {
+    publisher: spec.publisher,
+    predictedRoas,
+    relevantSends: spec.sends,
+    bestPlacement: spec.sends >= 20 ? 'Dedicated Send' : spec.sends >= 8 ? 'Newsletter Insert' : 'Sponsored Section',
+    reasoning: `${isDog ? 'Underperformer' : isStrong ? (spec.sends >= 30 ? 'Top-tier performer' : 'Strong performer') : 'Mid-tier performer'} for ${DEMO_ISSUER_NAME}-style fintech raises. ${spec.sends} historical sends, blended funded ROAS ${blendedRoas}% — ${isDog ? 'well below the 580% network median' : isMid ? 'below the 580% network median' : 'above the 580% network median'}. Performance is ${consistency} across sends. Best placement: ${spec.sends >= 20 ? 'Dedicated Send' : 'Newsletter Insert'}. ${rec}`,
+  };
+}).sort((a, b) => b.predictedRoas - a.predictedRoas);
 
 const NEWSLETTER_LIBRARY_TOTAL_SPEND = NEWSLETTER_LIBRARY.reduce((s, p) => s + p.spend, 0);
 const NEWSLETTER_LIBRARY_TOTAL_FUNDED = NEWSLETTER_LIBRARY.reduce((s, p) => s + p.fundedDollars, 0);
 const NEWSLETTER_LIBRARY_TOTAL_SENDS = NEWSLETTER_LIBRARY.reduce((s, p) => s + p.sends, 0);
 
+// Publisher match results — from publisher perspective, showing all demo issuers
+// with realistic variance: some issuers are stars, some are dogs for this publisher
 export const DEMO_PUBLISHER_MATCH_RESULTS: {
   client: string; predictedRoas: number; historicalSends: number; campaignStageNote: string; reasoning: string;
 }[] = [
   {
-    client: DEMO_ISSUER_NAME,
+    client: 'Demo Issuer',
     predictedRoas: Math.round((NEWSLETTER_LIBRARY_TOTAL_FUNDED / NEWSLETTER_LIBRARY_TOTAL_SPEND) * 100),
     historicalSends: NEWSLETTER_LIBRARY_TOTAL_SENDS,
     campaignStageNote: 'Strong in Evergreen and Closing stages',
-    reasoning: `${DEMO_ISSUER_NAME} has one of the strongest blended track records in the network. Across ${NEWSLETTER_LIBRARY_TOTAL_SENDS} sends with ${NEWSLETTER_LIBRARY.length} publishers, funded ROAS averages ${Math.round((NEWSLETTER_LIBRARY_TOTAL_FUNDED / NEWSLETTER_LIBRARY_TOTAL_SPEND) * 100)}% — ranking in the top 15% of all issuers by ROAS. Evergreen performance is especially consistent; Closing-stage sends show a 20% ROAS uplift relative to baseline. Best results come on Tuesday and Wednesday sends, with dedicated placements outperforming inserts by ~1.4x. Recommend prioritizing Morning Brew, The Flyover, and Finance Weekly for next flight.`,
+    reasoning: `Demo Issuer has one of the strongest blended track records in the network. Across ${NEWSLETTER_LIBRARY_TOTAL_SENDS} sends, funded ROAS averages ${Math.round((NEWSLETTER_LIBRARY_TOTAL_FUNDED / NEWSLETTER_LIBRARY_TOTAL_SPEND) * 100)}% — top 15% of all issuers. Evergreen performance is especially consistent; Closing-stage sends show a 20% ROAS uplift relative to baseline. Dedicated placements outperform inserts by ~1.4x. Recommend continuing at current pace.`,
+  },
+  {
+    client: 'Meridian Capital',
+    predictedRoas: 831,
+    historicalSends: 22,
+    campaignStageNote: 'Peaks strongly in Key Period and Closing',
+    reasoning: `Meridian Capital is a consistent top performer. 22 sends at 831% blended funded ROAS — well above the 580% network median. Key Period and Closing sends show a 28% ROAS uplift over Evergreen baseline. Audience alignment is excellent (finance/investment readers). Recommend scaling to 4 sends/month in Q1.`,
+  },
+  {
+    client: 'Nexus AI',
+    predictedRoas: 744,
+    historicalSends: 18,
+    campaignStageNote: 'Consistent across all campaign stages',
+    reasoning: `Nexus AI runs at 744% blended ROAS across 18 sends with low variance (±12%). Strong fintech-to-AI audience crossover explains performance above network median. No saturation signal yet — audience pool remains fresh. Good candidate for a dedicated send frequency increase.`,
+  },
+  {
+    client: 'Opal Realty Fund',
+    predictedRoas: 612,
+    historicalSends: 14,
+    campaignStageNote: 'Better in Evergreen than Closing',
+    reasoning: `Opal Realty Fund performs at 612% blended ROAS — above the 580% median but with meaningful variance (±28%). Real estate raises skew toward longer reader consideration cycles; Evergreen messaging outperforms urgency-driven Closing copy. Recommend testing a longer Evergreen run before accelerating to Closing stage.`,
+  },
+  {
+    client: 'Forge Robotics',
+    predictedRoas: 389,
+    historicalSends: 8,
+    campaignStageNote: 'Underperforming — audience misfit likely',
+    reasoning: `Forge Robotics is running at 389% blended ROAS across 8 sends — below the 580% network median. The likely cause: robotics/deep-tech raises require a more specialized reader base than general-finance newsletters. The growth narrative creative angle has underperformed; Fundamentals-first copy hasn't been tested yet. Recommend pausing until a more aligned creative is in market, or testing a publisher with a stronger tech-investor audience.`,
+  },
+  {
+    client: 'Harbor Insurance',
+    predictedRoas: 218,
+    historicalSends: 5,
+    campaignStageNote: 'Too early to assess — 5 sends insufficient',
+    reasoning: `Harbor Insurance has 5 sends at 218% blended ROAS — well below the 580% threshold. However, 5 sends is insufficient for a confident signal; variance at this volume is high. Insurance-category raises typically show slower investor conversion in the first 6–8 sends. Do not pause yet. Run 3 more sends with Insider Conviction creative before evaluating. Set review checkpoint at send 8.`,
+  },
+  {
+    client: 'Terrain Foods',
+    predictedRoas: 142,
+    historicalSends: 4,
+    campaignStageNote: 'Do not recommend — audience misfit',
+    reasoning: `Terrain Foods is at 142% blended ROAS across 4 sends — the weakest performer in this publisher's current issuer portfolio. CPG/food brands have consistently underperformed in finance-focused newsletter contexts; this is an audience alignment issue, not a creative issue. Recommend discontinuing this publisher for Terrain Foods and redirecting budget to lifestyle/consumer-focused placements. No further sends advised.`,
   },
 ];
 
@@ -709,22 +776,39 @@ const NEW_PUB_PERF: NewBizPerformanceRow[] = [
   { flightMonth: '2026-12', publisher: 'BizDaily',           sendCategory: 'Newsletter', sendCount: 1, cost: 4000,  fundedDollars: 9200   }, // 230% — too early / underperforming
 ];
 
+// Monthly ROAS multipliers for established publishers: deterministic, full spectrum
+// Each row is one month for one publisher; cycle ensures good months AND bad months
+// Math: fundedDollars = (cost * blendedRoas) * monthMult, so monthly ROAS = blendedRoas * monthMult
+const MONTHLY_PERF_MULT = [
+  1.22, 0.48, 1.08, 0.72, 1.35, 0.61, 1.15, 0.38, 0.92, 1.28, 0.55,  // 11-month pattern
+];
+// Spend also varies (some months are heavy, some are light)
+const MONTHLY_SPEND_MULT = [
+  0.90, 1.10, 0.85, 1.05, 0.95, 1.20, 0.80, 1.00, 1.15, 0.88, 1.08,
+];
+
 function buildEstablishedPubPerf(): NewBizPerformanceRow[] {
   const rows: NewBizPerformanceRow[] = [];
   const months = ['2026-01','2026-02','2026-03','2026-04','2026-05','2026-06','2026-07','2026-08','2026-09','2026-10','2026-11'];
-  for (const spec of NEWSLETTER_LIBRARY.slice(0, 6)) {
-    const perMonth = Math.round(spec.sends / months.length);
+  for (const spec of NEWSLETTER_LIBRARY.slice(0, 8)) {
+    const blendedRoas = spec.fundedDollars / spec.spend; // as ratio
+    const perMonth = Math.max(1, Math.round(spec.sends / months.length));
     const spendPerMonth = spec.spend / months.length;
-    const fundedPerMonth = spec.fundedDollars / months.length;
-    for (const month of months) {
-      const variance = 0.8 + Math.random() * 0.4;
+    for (let mi = 0; mi < months.length; mi++) {
+      // Offset the cycle per publisher so they don't all peak/trough same month
+      const cycleIdx = (mi + spec.publisher.length) % MONTHLY_PERF_MULT.length;
+      const spendMult = MONTHLY_SPEND_MULT[cycleIdx];
+      const roasMult = MONTHLY_PERF_MULT[cycleIdx];
+      const cost = spendPerMonth * spendMult;
+      // fundedDollars = spend * blendedRoas * roasMult — math checks out
+      const fundedDollars = cost * blendedRoas * roasMult;
       rows.push({
-        flightMonth: month,
+        flightMonth: months[mi],
         publisher: spec.publisher,
         sendCategory: 'Newsletter',
-        sendCount: Math.max(1, Math.round(perMonth * variance)),
-        cost: spendPerMonth * variance,
-        fundedDollars: fundedPerMonth * variance,
+        sendCount: Math.max(1, Math.round(perMonth * spendMult)),
+        cost,
+        fundedDollars,
       });
     }
   }

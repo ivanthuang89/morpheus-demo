@@ -301,7 +301,9 @@ const NEWSLETTER_LIBRARY: NewsletterLibrarySpec[] = [
 ];
 
 // Lookback starts Jan 2026
-const DIS_BASE_DATE = new Date(2024, 0, 8); // Jan 8, 2024 — 2-year lookback
+const DIS_BASE_DATE = new Date(2024, 0, 8); // Jan 8, 2024
+const DIS_END_DATE  = new Date(2026, 11, 5); // Dec 5, 2026 — last send lands here
+const DIS_TOTAL_DAYS = Math.round((DIS_END_DATE.getTime() - DIS_BASE_DATE.getTime()) / 86400000);
 
 // Per-send ROAS variance multipliers: full spectrum from dog (0.12) to star (1.4).
 // These cycle through each publisher's sends so every library shows a realistic mix.
@@ -325,9 +327,8 @@ const CAMPAIGN_STAGES = ['Evergreen', 'Evergreen', 'Key Period', 'Closing', 'Eve
 function buildDisRows(spec: NewsletterLibrarySpec): DisRow[] {
   const perSendSpend = spec.spend / spec.sends;
   const blendedRoas = spec.fundedDollars / spec.spend; // ratio e.g. 6.76 for 676%
-  // Space sends across 700 days (2 year lookback ending Dec 8 2026)
-  const totalDays = 700;
-  const spacingDays = Math.max(4, Math.floor(totalDays / spec.sends));
+  // Space sends evenly across the full 2-year window ending Dec 2026
+  const spacingDays = Math.max(4, Math.floor(DIS_TOTAL_DAYS / spec.sends));
   const rows: DisRow[] = [];
   for (let i = 0; i < spec.sends; i++) {
     const d = new Date(DIS_BASE_DATE);

@@ -234,10 +234,10 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
         {(() => {
           const costPerFunded = totals.totalFunded > 0 ? totals.totalSpend / totals.totalFunded : null;
           return [
-            { label: 'Total Funded $',    value: fmtC(totals.totalFunded),    color: '#f4f4f5' },
+            { label: 'Total Revenue',      value: fmtC(totals.totalFunded),    color: '#f4f4f5' },
             { label: 'Blended ROAS',      value: totals.totalSpend > 0 ? fmtP(totals.blendedRoas) : '—', color: roasColor(totals.blendedRoas, totals.totalSpend) },
             { label: 'Total Spend',       value: fmtC(totals.totalSpend),     color: '#f4f4f5' },
-            { label: 'Cost per Funded $', value: costPerFunded !== null ? `$${costPerFunded.toFixed(2)}` : '—', color: '#f4f4f5' },
+            { label: 'Cost per Conv.', value: costPerFunded !== null ? `$${costPerFunded.toFixed(2)}` : '—', color: '#f4f4f5' },
           ];
         })().map(({ label, value, color }) => (
           <div key={label} className="border rounded-xl px-4 py-4 text-center" style={{ backgroundColor: '#18181b', borderColor: 'rgba(255,255,255,0.06)' }}>
@@ -268,10 +268,10 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
               <th style={thCStyle} onClick={() => handleSort('spend')}>Spend <SortArrow col="spend" sortCol={sortCol} sortDir={sortDir} /></th>
               <th style={thCStyle} onClick={() => handleSort('targetSpend')}>Target Spend <SortArrow col="targetSpend" sortCol={sortCol} sortDir={sortDir} /></th>
               <th style={thCStyle} onClick={() => handleSort('vsSpend')}>vs Target <SortArrow col="vsSpend" sortCol={sortCol} sortDir={sortDir} /></th>
-              <th style={thCStyle} onClick={() => handleSort('funded')}>Funded $ <SortArrow col="funded" sortCol={sortCol} sortDir={sortDir} /></th>
+              <th style={thCStyle} onClick={() => handleSort('funded')}>Revenue <SortArrow col="funded" sortCol={sortCol} sortDir={sortDir} /></th>
               <th style={thCStyle} onClick={() => handleSort('targetFunded')}>Target Funded $ <SortArrow col="targetFunded" sortCol={sortCol} sortDir={sortDir} /></th>
               <th style={thCStyle} onClick={() => handleSort('vsFunded')}>vs Target <SortArrow col="vsFunded" sortCol={sortCol} sortDir={sortDir} /></th>
-              <th style={thCStyle} onClick={() => handleSort('roas')}>Funded ROAS <SortArrow col="roas" sortCol={sortCol} sortDir={sortDir} /></th>
+              <th style={thCStyle} onClick={() => handleSort('roas')}>ROAS <SortArrow col="roas" sortCol={sortCol} sortDir={sortDir} /></th>
               <th style={thCStyle}>Report</th>
             </tr>
           </thead>

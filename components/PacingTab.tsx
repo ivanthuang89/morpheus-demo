@@ -229,8 +229,8 @@ function getChannelMetrics(ch: ChannelEntry): KpiMetric[] {
   const isSimple = ['comms', 'referral', 'organic'].includes(getChannelType(ch.name));
   if (isSimple) {
     const metrics: KpiMetric[] = [
-      { label: 'Funded $', value: fmt2(ch.fundedDollars) },
-      { label: 'Funded Investors', value: fmtInt(ch.funded) },
+      { label: 'Revenue', value: fmt2(ch.fundedDollars) },
+      { label: 'Conversions', value: fmtInt(ch.funded) },
     ];
     if (ch.starts > 0)  metrics.push({ label: 'Starts', value: fmtInt(ch.starts) });
     if (ch.tofu > 0)    metrics.push({ label: 'TOFU', value: fmtInt(ch.tofu) });
@@ -242,8 +242,8 @@ function getChannelMetrics(ch: ChannelEntry): KpiMetric[] {
     { label: 'Cost per Start', value: ch.cpStart > 0 ? fmt2(ch.cpStart) : '—' },
     { label: 'TOFU', value: ch.tofu > 0 ? fmtInt(ch.tofu) : '—' },
     { label: 'Cost per TOFU', value: ch.cpTofu > 0 ? fmt2(ch.cpTofu) : '—' },
-    { label: 'Funded ROAS', value: fmtPct(ch.roas), color: ch.roas >= 150 ? '#34d399' : ch.roas < 50 ? '#f87171' : '#fbbf24' },
-    { label: 'Funded $', value: fmt2(ch.fundedDollars) },
+    { label: 'ROAS', value: fmtPct(ch.roas), color: ch.roas >= 150 ? '#34d399' : ch.roas < 50 ? '#f87171' : '#fbbf24' },
+    { label: 'Revenue', value: fmt2(ch.fundedDollars) },
     { label: 'Cost per Funded', value: ch.cpFunded > 0 ? fmt2(ch.cpFunded) : '—' },
   ];
   if (ch.pixelFundedDollars > 0) {
@@ -376,7 +376,7 @@ function ChannelTrendChart({ channelName, daily, dateRange, customStart, customE
   const chartData = {
     labels: points.map(p => p.label),
     datasets: [
-      { label: 'Funded ROAS %', data: points.map(p => parseFloat(p.roas.toFixed(1))), borderColor: '#818cf8', backgroundColor: '#818cf8', pointBackgroundColor: '#818cf8', tension: 0.3, yAxisID: 'yRoas' },
+      { label: 'ROAS %', data: points.map(p => parseFloat(p.roas.toFixed(1))), borderColor: '#818cf8', backgroundColor: '#818cf8', pointBackgroundColor: '#818cf8', tension: 0.3, yAxisID: 'yRoas' },
       { label: 'Spend $', data: points.map(p => Math.round(p.spend)), borderColor: '#f59e0b', backgroundColor: '#f59e0b', pointBackgroundColor: '#f59e0b', tension: 0.3, yAxisID: 'ySpend' },
     ],
   };
@@ -526,10 +526,10 @@ function ChannelDailyTable({ channelName, daily, dateRange, customStart, customE
     { key: 'cpStart',           label: 'Cost/Start' },
     { key: 'tofu',              label: 'TOFU' },
     { key: 'cpTofu',            label: 'Cost/TOFU' },
-    { key: 'funded',            label: 'Funded' },
-    { key: 'fundedDollars',     label: 'Funded $' },
-    ...(hasPixel ? [{ key: 'pixelFundedDollars' as SortCol, label: 'Funded $ (px)' }] : []),
-    { key: 'cpFunded',          label: 'Cost/Funded' },
+    { key: 'funded',            label: 'Convs.' },
+    { key: 'fundedDollars',     label: 'Revenue' },
+    ...(hasPixel ? [{ key: 'pixelFundedDollars' as SortCol, label: 'Revenue (px)' }] : []),
+    { key: 'cpFunded',          label: 'Cost/Conv.' },
     { key: 'roas',              label: 'ROAS' },
     ...(hasPixel ? [{ key: 'pixelRoas' as SortCol, label: 'ROAS (px)' }] : []),
   ];
@@ -539,13 +539,13 @@ function ChannelDailyTable({ channelName, daily, dateRange, customStart, customE
     { key: 'spend',         label: 'Spend' },
     { key: 'traffic',       label: 'Clicks',      title: 'Clicks (Traffic)' },
     { key: 'starts',        label: 'Starts' },
-    { key: 'funded',        label: 'Funded' },
+    { key: 'funded',        label: 'Convs.' },
     { key: 'clickToStart',  label: 'CTS%',        title: 'Click-to-Start %' },
     { key: 'clickToFund',   label: 'CTF%',        title: 'Click-to-Fund %' },
     { key: 'clickToStart',  label: 'Start%',      title: 'Start Rate %' },
     { key: 'startToTofu',   label: 'S-TOFU%',     title: 'Start-to-TOFU %' },
-    { key: 'startToFunded', label: 'S-Fund%',     title: 'Start-to-Funded %' },
-    { key: 'tofuToFunded',  label: 'TOFU-Fund%',  title: 'TOFU-to-Funded %' },
+    { key: 'startToFunded', label: 'S-Conv%',     title: 'Start-to-Conv %' },
+    { key: 'tofuToFunded',  label: 'TOFU-Conv%',  title: 'TOFU-to-Conv %' },
   ];
 
   const cols = view === 'funnel' ? funnelCols : perfCols;
@@ -1090,7 +1090,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
               {/* Funded $ */}
               {(() => { const v = fmt2(actualFunded); return (
                 <div className={card}>
-                  <p style={lbl}>Funded $</p>
+                  <p style={lbl}>Revenue</p>
                   <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1, fontFamily: 'ui-monospace, monospace' }}>{v}</p>
                   <p style={tgt}>Target: {fmt2(targetFunded)}</p>
                   <span className={`mt-1.5 text-xs font-mono font-semibold ${deltaTextClass(funded$Pct)}`}>{deltaLabel(funded$Pct)}</span>
@@ -1099,21 +1099,21 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
               {/* Funded $ (Pixel) */}
               {(() => { const v = actualPixelFunded > 0 ? fmt2(actualPixelFunded) : '—'; return (
                 <div className={card}>
-                  <p style={lbl}>Funded $ (Pixel)</p>
+                  <p style={lbl}>Revenue (Pixel)</p>
                   <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1, fontFamily: 'ui-monospace, monospace' }}>{v}</p>
                 </div>
               ); })()}
               {/* Cost per Funded */}
               {(() => { const v = actualFundedCount > 0 ? fmt2(actualSpend / actualFundedCount) : '—'; return (
                 <div className={card}>
-                  <p style={lbl}>Cost per Funded</p>
+                  <p style={lbl}>Cost per Conv.</p>
                   <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1, fontFamily: 'ui-monospace, monospace' }}>{v}</p>
                 </div>
               ); })()}
               {/* Funded ROAS */}
               {(() => { const v = fmtPct(actualRoas); return (
                 <div className={card}>
-                  <p style={lbl}>Funded ROAS</p>
+                  <p style={lbl}>ROAS</p>
                   <p style={{ fontSize: valFS(v), fontWeight: 700, color: '#fff', lineHeight: 1.1, fontFamily: 'ui-monospace, monospace' }}>{v}</p>
                   <p style={tgt}>Target: {fmtPct(targetRoas)}</p>
                   <span className={`mt-1.5 text-xs font-mono font-semibold ${deltaTextClass(roasPct)}`}>{deltaLabel(roasPct)}</span>
@@ -1122,7 +1122,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
               {/* Funded ROAS (Pixel) */}
               {(() => { const v = actualPixelRoas > 0 ? fmtPct(actualPixelRoas) : '—'; return (
                 <div className={card}>
-                  <p style={lbl}>Funded ROAS (Pixel)</p>
+                  <p style={lbl}>ROAS (Pixel)</p>
                   <p style={{ fontSize: valFS(v), fontWeight: 700, color: actualPixelRoas > 0 ? roasColor(actualPixelRoas) : '#f4f4f5', lineHeight: 1.1, fontFamily: 'ui-monospace, monospace' }}>{v}</p>
                 </div>
               ); })()}
@@ -1370,7 +1370,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
                           <th style={{ ...thC, minWidth: 80 }} onClick={() => handleChSort('spend')}>Spend{arrow('spend')}</th>
                           <th style={{ ...thC, minWidth: 80 }} title="Clicks (Traffic)" onClick={() => handleChSort('traffic')}>Clicks{arrow('traffic')}</th>
                           <th style={{ ...thC, minWidth: 80 }} onClick={() => handleChSort('starts')}>Starts{arrow('starts')}</th>
-                          <th style={{ ...thC, minWidth: 80 }} onClick={() => handleChSort('funded')}>Funded{arrow('funded')}</th>
+                          <th style={{ ...thC, minWidth: 80 }} onClick={() => handleChSort('funded')}>Convs.{arrow('funded')}</th>
                           <th style={{ ...thC, minWidth: 80 }} title="Click-to-Start %" onClick={() => handleChSort('clickToStart')}>CTS%{arrow('clickToStart')}</th>
                           <th style={{ ...thC, minWidth: 80 }} title="Click-to-Fund %" onClick={() => handleChSort('clickToFund')}>CTF%{arrow('clickToFund')}</th>
                           <th style={{ ...thC, minWidth: 80 }} title="Start Rate %" onClick={() => handleChSort('clickToStart')}>Start%{arrow('clickToStart')}</th>

@@ -976,7 +976,7 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
                 the whole tab mid-search. */}
             <div className="bg-zinc-900 border border-zinc-700 rounded-xl px-5 py-3 flex items-center gap-3 flex-wrap">
               <div className="flex items-center gap-2">
-                <label className="text-label font-semibold text-accent uppercase whitespace-nowrap">Issuer</label>
+                <label className="text-label font-semibold text-accent uppercase whitespace-nowrap">Account</label>
                 <SearchableSelect
                   options={accounts.map(a => a.name).sort((a, b) => a.localeCompare(b))}
                   value={accounts.find(a => a.id === hubAccountId)?.name ?? ''}
@@ -984,7 +984,7 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
                     hubAccountInitialized.current = true;
                     setHubAccountId(accounts.find(a => a.name === name)?.id ?? null);
                   }}
-                  placeholder="Search issuers…"
+                  placeholder="Search accounts…"
                   commitOnSelectOnly
                   className="min-w-[220px]"
                 />
@@ -1027,7 +1027,7 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
                 return (
                   <div className="flex flex-col items-center justify-center gap-4 py-16">
                     <p className="text-body text-text-secondary">
-                      {rankedBySpend ? 'Pick an issuer to get started — top spenders right now:' : 'Pick an issuer to get started:'}
+                      {rankedBySpend ? 'Pick an account to get started — top spenders right now:' : 'Pick an account to get started:'}
                     </p>
                     <div className="flex flex-wrap items-center justify-center gap-2 max-w-2xl">
                       {suggested.map(a => (
@@ -1201,7 +1201,7 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
       {/* Footer */}
       <footer className="border-t border-zinc-800 mt-12">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between text-xs text-zinc-600">
-          <span>morpheus — Powered by DealMaker</span>
+          <span>morpheus</span>
           <span>Powered by Claude AI</span>
         </div>
       </footer>

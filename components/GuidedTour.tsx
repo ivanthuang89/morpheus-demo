@@ -61,6 +61,10 @@ const JOURNEYS: Journey[] = [
         target: '[data-tour="ivanbot-agents"]',
         nav: { tab: 'ivanbot' },
       },
+      {
+        title: 'That\'s the full picture.',
+        body: 'Portfolio oversight, channel pacing, period comparisons, and AI analysis — all in one platform. Close this tour and explore on your own, or start the Publisher Hub walkthrough.',
+      },
     ],
   },
   {
@@ -96,10 +100,20 @@ const JOURNEYS: Journey[] = [
         nav: { disTab: 'ad-network' },
       },
       {
+        title: 'Dynamic Inventory',
+        body: 'The DIS tab shows the full available media inventory — newsletter slots, ad network placements, and scheduling. The foundation for media planning.',
+        target: '[data-tour="dis-content"]',
+        nav: { disTab: 'matchmaker' },
+      },
+      {
         title: 'Pipeline',
         body: 'New publisher and partner prospects tracked by deal stage and expected value. Business development in the same platform as performance.',
         target: '[data-tour="dis-newbiz"]',
         nav: { disTab: 'new-biz' },
+      },
+      {
+        title: 'You\'ve seen everything.',
+        body: 'Newsletter intelligence, content analytics, placement performance, dynamic inventory, and pipeline — the full Publisher Hub. Close and explore on your own.',
       },
     ],
   },

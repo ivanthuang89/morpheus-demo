@@ -1,16 +1,18 @@
-// Fixture data for DEMO_MODE (see lib/demo.ts) — one fake issuer, "Apex Capital", used so the
+// Fixture data for DEMO_MODE (see lib/demo.ts) — one fake issuer, "Demo Issuer", used so the
 // app can be deployed publicly as a portfolio demo without touching Looker, Google Sheets,
 // HubSpot, Meta, or Anthropic, and without exposing any real DealMaker client data.
 import type { AccountConfig, SheetRow, SheetMetrics, GeoRow, AgeRow, PartnershipRow } from './sheets';
 import type { DisRow } from './dis';
 import type { TrackerRow, StageLogRow, FirstRunRow, RevenueMonthRow, ReportData } from './newbiz';
 import type { NewBizPerformanceRow, SponsoredPerformanceRow } from './looker';
+import type { ContentAnalysisRow } from '@/app/api/content-analysis/route';
 
 export const DEMO_PORTAL_ID = '9999';
+export const DEMO_ISSUER_NAME = 'Demo Issuer';
 
 export const DEMO_ACCOUNT: AccountConfig = {
   id: `portal_${DEMO_PORTAL_ID}`,
-  name: 'Apex Capital',
+  name: DEMO_ISSUER_NAME,
   portalId: DEMO_PORTAL_ID,
   sheetId: '',
   partnershipsSheetId: '',
@@ -73,17 +75,22 @@ interface AdNetworkSendSpec {
   roas: number; // already a percentage, e.g. 676 = 676%
 }
 
+// Dates are pinned to Dec 1–7, 2026 (within "Last 7d"/"Last 14d" of this app's demo "today" —
+// Dec 8, 2026) so Placement Performance's date-range filters show data instead of an empty
+// state. These will drift stale relative to a real viewer's actual "today" as time passes past
+// this window — a known limitation of fixture data with fixed calendar dates, not something
+// this pass attempts to solve with relative-date generation.
 const AD_NETWORK_SENDS: AdNetworkSendSpec[] = [
-  { publisher: 'Morning Brew',       date: '11/1/26',  category: 'Prospecting', spend: 28400, traffic: 12400, funded: 48, fundedDollars: 192000, roas: 676 },
-  { publisher: 'The Flyover',        date: '11/3/26',  category: 'Prospecting', spend: 14200, traffic: 8200,  funded: 32, fundedDollars: 128000, roas: 901 },
-  { publisher: '1440 Daily Digest',  date: '11/5/26',  category: 'Prospecting', spend: 18600, traffic: 9800,  funded: 28, fundedDollars: 112000, roas: 602 },
-  { publisher: 'Kiplinger',          date: '11/8/26',  category: 'Remnant',     spend: 8400,  traffic: 4200,  funded: 18, fundedDollars: 72000,  roas: 857 },
-  { publisher: 'Trading Tips',       date: '11/10/26', category: 'Committed',  spend: 22000, traffic: 11000, funded: 42, fundedDollars: 168000, roas: 764 },
-  { publisher: 'Stock Gumshoe',      date: '11/12/26', category: 'Remnant',     spend: 6800,  traffic: 3400,  funded: 12, fundedDollars: 48000,  roas: 706 },
-  { publisher: 'Bay Area Times',     date: '11/15/26', category: 'Committed',  spend: 4200,  traffic: 2100,  funded: 4,  fundedDollars: 16000,  roas: 381 },
-  { publisher: 'MarketBeat',         date: '11/18/26', category: 'Prospecting', spend: 16400, traffic: 8200,  funded: 36, fundedDollars: 144000, roas: 878 },
-  { publisher: 'The Daily Upside',   date: '11/20/26', category: 'Committed',  spend: 12800, traffic: 6400,  funded: 22, fundedDollars: 88000,  roas: 688 },
-  { publisher: 'Rotary Digital',     date: '11/22/26', category: 'Remnant',     spend: 9600,  traffic: 4800,  funded: 16, fundedDollars: 64000,  roas: 667 },
+  { publisher: 'Morning Brew',       date: '12/1/26',  category: 'Prospecting', spend: 28400, traffic: 12400, funded: 48, fundedDollars: 192000, roas: 676 },
+  { publisher: 'The Flyover',        date: '12/1/26',  category: 'Prospecting', spend: 14200, traffic: 8200,  funded: 32, fundedDollars: 128000, roas: 901 },
+  { publisher: '1440 Daily Digest',  date: '12/2/26',  category: 'Prospecting', spend: 18600, traffic: 9800,  funded: 28, fundedDollars: 112000, roas: 602 },
+  { publisher: 'Kiplinger',          date: '12/2/26',  category: 'Remnant',     spend: 8400,  traffic: 4200,  funded: 18, fundedDollars: 72000,  roas: 857 },
+  { publisher: 'Trading Tips',       date: '12/3/26',  category: 'Committed',  spend: 22000, traffic: 11000, funded: 42, fundedDollars: 168000, roas: 764 },
+  { publisher: 'Stock Gumshoe',      date: '12/4/26',  category: 'Remnant',     spend: 6800,  traffic: 3400,  funded: 12, fundedDollars: 48000,  roas: 706 },
+  { publisher: 'Bay Area Times',     date: '12/4/26',  category: 'Committed',  spend: 4200,  traffic: 2100,  funded: 4,  fundedDollars: 16000,  roas: 381 },
+  { publisher: 'MarketBeat',         date: '12/5/26',  category: 'Prospecting', spend: 16400, traffic: 8200,  funded: 36, fundedDollars: 144000, roas: 878 },
+  { publisher: 'The Daily Upside',   date: '12/6/26',  category: 'Committed',  spend: 12800, traffic: 6400,  funded: 22, fundedDollars: 88000,  roas: 688 },
+  { publisher: 'Rotary Digital',     date: '12/7/26',  category: 'Remnant',     spend: 9600,  traffic: 4800,  funded: 16, fundedDollars: 64000,  roas: 667 },
 ];
 
 function buildPartnershipRow(s: AdNetworkSendSpec): PartnershipRow {
@@ -96,7 +103,7 @@ function buildPartnershipRow(s: AdNetworkSendSpec): PartnershipRow {
     placement: 'Dedicated Send',
     sendCategory: s.category,
     previewUrl: '',
-    headline: `${s.publisher} x Apex Capital`,
+    headline: `${s.publisher} x ${DEMO_ISSUER_NAME}`,
     spend: s.spend,
     fundedDollars: s.fundedDollars,
     roas: s.roas,
@@ -149,7 +156,7 @@ function buildDisRows(spec: NewsletterLibrarySpec): DisRow[] {
     const tofuDollars = Math.round(perSendFunded * 0.4);
     const funded = Math.round(perSendFunded / 4000) || 1;
     rows.push({
-      client: 'Apex Capital',
+      client: DEMO_ISSUER_NAME,
       date,
       isoDate,
       portalId: DEMO_PORTAL_ID,
@@ -181,7 +188,127 @@ function buildDisRows(spec: NewsletterLibrarySpec): DisRow[] {
 
 export const DEMO_DIS_ROWS: DisRow[] = NEWSLETTER_LIBRARY.flatMap(buildDisRows);
 export const DEMO_DIS_PUBLISHERS: string[] = NEWSLETTER_LIBRARY.map(p => p.publisher).sort();
-export const DEMO_DIS_CLIENTS: string[] = ['Apex Capital'];
+export const DEMO_DIS_CLIENTS: string[] = [DEMO_ISSUER_NAME];
+
+// ── Content Repository mock (5 rows — one per Newsletter Library publisher) ────────────────
+// Matches ContentAnalysisRow's shape (app/api/content-analysis/route.ts) so the Content
+// Repository's publisher/placement/issuer dropdowns and creative-intelligence cards have
+// something to show in demo mode instead of an empty-state.
+interface ContentAnalysisSpec {
+  publisher: string;
+  date: string; // ISO — DISTab derives a year range via date.slice(0, 4)
+  roas: number;
+  headline: string;
+  angle: string;
+  proofPoints: string;
+  ctaFraming: string;
+  tone: string;
+  placementText: string;
+}
+
+const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
+  {
+    publisher: 'Morning Brew', date: '2026-12-01', roas: 628,
+    headline: `Why ${DEMO_ISSUER_NAME} investors are moving fast on this round`,
+    angle: 'Momentum / social proof', proofPoints: 'Oversubscribed prior round; repeat investor rate above network average',
+    ctaFraming: 'Reserve your allocation before the round closes', tone: 'Conversational, confident',
+    placementText: `${DEMO_ISSUER_NAME} just closed its fastest funding round yet, with repeat investors leading the way. Here's why the smart money is paying attention.`,
+  },
+  {
+    publisher: 'The Flyover', date: '2026-12-01', roas: 901,
+    headline: `The fintech round ${DEMO_ISSUER_NAME} insiders are backing again`,
+    angle: 'Insider conviction', proofPoints: 'Founding team re-invested personal capital; advisory board includes two former bank execs',
+    ctaFraming: 'See the deal terms before allocation closes', tone: 'Direct, credibility-forward',
+    placementText: `When a founding team puts more of their own money in, it's worth a second look. ${DEMO_ISSUER_NAME}'s leadership just did exactly that.`,
+  },
+  {
+    publisher: 'MarketBeat', date: '2026-12-05', roas: 878,
+    headline: `${DEMO_ISSUER_NAME}: the Reg A+ raise with real revenue behind it`,
+    angle: 'Fundamentals-first', proofPoints: 'Three consecutive quarters of revenue growth; clear path to profitability',
+    ctaFraming: 'Review the financials and invest online in minutes', tone: 'Analytical, data-led',
+    placementText: `Unlike many early-stage raises, ${DEMO_ISSUER_NAME} enters this round with real, growing revenue. We break down the numbers.`,
+  },
+  {
+    publisher: 'Trading Tips', date: '2026-12-03', roas: 571,
+    headline: `Why ${DEMO_ISSUER_NAME} could be the next breakout fintech`,
+    angle: 'Growth narrative', proofPoints: 'User base doubled year over year; expanding into two new verticals',
+    ctaFraming: 'Get in early — minimums start low', tone: 'Upbeat, opportunity-focused',
+    placementText: `${DEMO_ISSUER_NAME} doubled its user base this year and isn't slowing down. Here's what's driving the growth — and how to get in early.`,
+  },
+  {
+    publisher: '1440 Daily Digest', date: '2026-12-02', roas: 600,
+    headline: `${DEMO_ISSUER_NAME} opens its Reg A+ round to everyday investors`,
+    angle: 'Access / democratization', proofPoints: 'Previously venture-backed only; now open to the public for the first time',
+    ctaFraming: 'Join the round alongside institutional investors', tone: 'Informative, accessible',
+    placementText: `For the first time, everyday investors can join ${DEMO_ISSUER_NAME}'s cap table alongside the institutional backers who got in early.`,
+  },
+];
+
+function buildContentAnalysisRow(s: ContentAnalysisSpec): ContentAnalysisRow {
+  const spend = 6000;
+  const fundedDollars = spend * (s.roas / 100);
+  const tofuDollars = fundedDollars * 0.4;
+  return {
+    date: s.date,
+    publisher: s.publisher,
+    issuer: DEMO_ISSUER_NAME,
+    placement: 'Dedicated Send',
+    roas: s.roas,
+    roasConfirmed: true,
+    converted: 'Y',
+    angle: s.angle,
+    proofPoints: s.proofPoints,
+    ctaFraming: s.ctaFraming,
+    tone: s.tone,
+    pdfUrl: '',
+    placementText: s.placementText,
+    headline: s.headline,
+    sendCategory: 'Ongoing',
+    isSplit: false,
+    variantLabel: '',
+    variantCount: 0,
+    groupKey: '',
+    groupPlacement: '',
+    spend,
+    fundedDollars,
+    tofuDollars,
+    funded: Math.round(fundedDollars / 4000) || 1,
+  };
+}
+
+export const DEMO_CONTENT_ANALYSIS_ROWS: ContentAnalysisRow[] = CONTENT_ANALYSIS_SPECS.map(buildContentAnalysisRow);
+
+// ── DIS Matchmaker mock results ─────────────────────────────────────────────────────────────
+// /api/analyze's demo gate returns these (as a JSON-array string, not prose) when the request's
+// systemPrompt is the Matchmaker's "Return ONLY a valid JSON array" instruction — see
+// components/DISTab.tsx's IssuerMatchView/PublisherMatchView (streamAnalyze + parseJSONArray).
+// Field shapes mirror DISTab's local IssuerMatchResult/PublisherMatchResult interfaces exactly
+// (not imported — those types aren't exported from a component file).
+export const DEMO_ISSUER_MATCH_RESULTS: {
+  publisher: string; predictedRoas: number; relevantSends: number; bestPlacement: string; reasoning: string;
+}[] = NEWSLETTER_LIBRARY.map(spec => ({
+  publisher: spec.publisher,
+  predictedRoas: Math.round((spec.fundedDollars / spec.spend) * 100),
+  relevantSends: spec.sends,
+  bestPlacement: 'Dedicated Send',
+  reasoning: `Consistent performer for ${DEMO_ISSUER_NAME}-style fintech offerings across ${spec.sends} historical sends.`,
+})).sort((a, b) => b.predictedRoas - a.predictedRoas);
+
+const NEWSLETTER_LIBRARY_TOTAL_SPEND = NEWSLETTER_LIBRARY.reduce((s, p) => s + p.spend, 0);
+const NEWSLETTER_LIBRARY_TOTAL_FUNDED = NEWSLETTER_LIBRARY.reduce((s, p) => s + p.fundedDollars, 0);
+const NEWSLETTER_LIBRARY_TOTAL_SENDS = NEWSLETTER_LIBRARY.reduce((s, p) => s + p.sends, 0);
+
+export const DEMO_PUBLISHER_MATCH_RESULTS: {
+  client: string; predictedRoas: number; historicalSends: number; campaignStageNote: string; reasoning: string;
+}[] = [
+  {
+    client: DEMO_ISSUER_NAME,
+    predictedRoas: Math.round((NEWSLETTER_LIBRARY_TOTAL_FUNDED / NEWSLETTER_LIBRARY_TOTAL_SPEND) * 100),
+    historicalSends: NEWSLETTER_LIBRARY_TOTAL_SENDS,
+    campaignStageNote: 'Strong in Evergreen',
+    reasoning: 'Consistent blended ROAS across its full send history with this publisher.',
+  },
+];
 
 // ── Pipeline (New Biz Command Center) mock ─────────────────────────────────────────────────
 // FY27 Q3 (Oct–Dec 2026) — goal $5,000,000, booked $2,100,000 (900K committed inventory +
@@ -354,4 +481,4 @@ export const DEMO_NEWBIZ_REVENUE_MONTHS: RevenueMonthRow[] = NET_NEW_BY_MONTH.ma
 
 // ── AI Analysis canned response ─────────────────────────────────────────────────────────────
 export const DEMO_ANALYZE_RESPONSE =
-  'Apex Capital is performing well above network benchmarks. The Flyover and MarketBeat are your strongest performers at 901% and 878% ROAS respectively. Consider scaling spend on both — currently underweight relative to Morning Brew. Bay Area Times is underperforming at 381%; recommend pausing or reducing to remnant only.';
+  `${DEMO_ISSUER_NAME} is performing well above network benchmarks. The Flyover and MarketBeat are your strongest performers at 901% and 878% ROAS respectively. Consider scaling spend on both — currently underweight relative to Morning Brew. Bay Area Times is underperforming at 381%; recommend pausing or reducing to remnant only.`;

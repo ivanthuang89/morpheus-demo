@@ -3,6 +3,7 @@ import { google } from 'googleapis';
 import { getDisAuth } from '@/lib/dis';
 import { fetchNewsletterData, fetchNewsletterVariantData, type LookerVariantRow } from '@/lib/looker';
 import { isDemoMode } from '@/lib/demo';
+import { DEMO_CONTENT_ANALYSIS_ROWS } from '@/lib/demoData';
 
 export const runtime = 'nodejs';
 
@@ -360,7 +361,7 @@ export async function getContentAnalysisRows(): Promise<ContentAnalysisRow[]> {
 
 export async function GET() {
   if (isDemoMode) {
-    return NextResponse.json({ rows: [] });
+    return NextResponse.json({ rows: DEMO_CONTENT_ANALYSIS_ROWS });
   }
 
   try {

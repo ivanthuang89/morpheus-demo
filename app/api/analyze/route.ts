@@ -12,7 +12,7 @@ import { fetchDISRows, buildDISContext, buildDISIssuerContext, getDisAuth, type 
 import { computeRoasTrend, computeBreakdown, computeOutlierImpact } from '@/lib/aggregates';
 import { ANALYZE_ERROR_PREFIX } from '@/lib/types';
 import { isDemoMode } from '@/lib/demo';
-import { DEMO_ANALYZE_RESPONSE } from '@/lib/demoData';
+import { DEMO_ANALYZE_RESPONSE, DEMO_ISSUER_MATCH_RESULTS, DEMO_PUBLISHER_MATCH_RESULTS } from '@/lib/demoData';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300; // 5 minutes — DIS analyze can take 2+ min with large context
@@ -886,7 +886,7 @@ function describeAnthropicError(err: unknown): string {
 
 export async function POST(req: NextRequest) {
   if (isDemoMode) {
-    const { chipMode } = await req.json().catch(() => ({}) as Record<string, unknown>);
+    const { chipMode, systemPrompt, messages: demoMessages } = await req.json().catch(() => ({}) as Record<string, unknown>);
     if (chipMode) {
       return new Response(JSON.stringify([
         'Which publisher should we scale next?',
@@ -894,9 +894,24 @@ export async function POST(req: NextRequest) {
         'Should we pause Bay Area Times?',
       ]), { headers: { 'Content-Type': 'application/json' } });
     }
+
+    // DIS Matchmaker (components/DISTab.tsx's IssuerMatchView/PublisherMatchView) calls this
+    // same route with a systemPrompt instructing the model to return ONLY a JSON array, then
+    // parses the accumulated stream text as JSON (parseJSONArray) — a plain-prose response
+    // fails that parse. Detect the matchmaker's prompt contract and reply in kind.
+    const isMatchmakerJsonCall = typeof systemPrompt === 'string' && systemPrompt.includes('Return ONLY a valid JSON array');
+    let responseText: string = DEMO_ANALYZE_RESPONSE;
+    if (isMatchmakerJsonCall) {
+      const lastUserMessage = Array.isArray(demoMessages) && demoMessages.length > 0
+        ? String((demoMessages[demoMessages.length - 1] as { content?: unknown })?.content ?? '')
+        : '';
+      const isIssuerMode = lastUserMessage.includes('recommend the top 10 publishers');
+      responseText = JSON.stringify(isIssuerMode ? DEMO_ISSUER_MATCH_RESULTS : DEMO_PUBLISHER_MATCH_RESULTS);
+    }
+
     const readable = new ReadableStream({
       start(controller) {
-        controller.enqueue(new TextEncoder().encode(DEMO_ANALYZE_RESPONSE));
+        controller.enqueue(new TextEncoder().encode(responseText));
         controller.close();
       },
     });

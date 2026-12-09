@@ -370,6 +370,22 @@ export default function GuidedTour({ onNavigate }: GuidedTourProps) {
     };
   }, [phase, journey, idx, positionUI]);
 
+  // Enter key — attach once when touring starts, remove when done
+  useEffect(() => {
+    if (phase !== 'touring') return;
+    let lastKey = 0;
+    const handler = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter') return;
+      e.stopPropagation();
+      const now = Date.now();
+      if (now - lastKey < 350) return;
+      lastKey = now;
+      goNext();
+    };
+    document.addEventListener('keydown', handler);
+    return () => document.removeEventListener('keydown', handler);
+  }, [phase, goNext]);
+
   const accentColor = journey?.color ?? '#00B4D8';
 
   return (
@@ -484,6 +500,9 @@ export default function GuidedTour({ onNavigate }: GuidedTourProps) {
               >
                 Next →
               </button>
+            </div>
+            <div style={{ textAlign: 'right', fontSize: 10, color: '#52525b', marginTop: 8 }}>
+              or press <kbd style={{ fontFamily: 'inherit', fontSize: 9, background: '#27272a', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 3, padding: '1px 4px', color: '#a1a1aa' }}>Enter</kbd>
             </div>
           </div>
         </div>

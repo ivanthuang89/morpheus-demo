@@ -30,6 +30,8 @@ function syntheticAccount(portalId: string, portalName: string): Account {
 // gracefully rather than erroring — see slack/digest, which already skips accounts with no
 // slackChannelId).
 export async function GET(req: NextRequest) {
+  console.log('[accounts] DEMO_MODE:', process.env.DEMO_MODE);
+
   if (isDemoMode) {
     return Response.json({ accounts: [DEMO_ACCOUNT], topSpendAccountIds: [DEMO_ACCOUNT.id] }, {
       headers: { 'Cache-Control': 'no-store' },

@@ -443,7 +443,10 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
   // activeTab/setActiveTab are now owned by the outer Home wrapper and passed down as props
   // (see HomeInnerProps above) — UrlStateProvider needs navMode/disView/activeTab to compute
   // activeScope, so it has to sit between Home and HomeInner as a genuine ancestor.
-  const [pacingSubView, setPacingSubView] = useState<PacingSubView>('cross-channel');
+  // In demo mode, meta-ads-tracker is removed — always default to cross-channel
+  const [pacingSubView, setPacingSubView] = useState<PacingSubView>(
+    isDemoMode ? 'cross-channel' : 'cross-channel'
+  );
   const [appData, setAppData] = useState<AppData>({ current: [] });
   const [thresholds, setThresholds] = useState<ThresholdSettings>(DEFAULT_THRESHOLDS);
   const [metaLoading, setMetaLoading] = useState(false);

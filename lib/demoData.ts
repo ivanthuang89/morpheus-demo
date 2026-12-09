@@ -60,16 +60,64 @@ const CHANNEL_CONFIGS: ChannelConfig[] = [
 // Monthly growth multiplier: starts low, dips mid-summer, recovers into year-end key period
 const MONTHLY_GROWTH = [0.70, 0.74, 0.82, 0.86, 0.90, 0.88, 0.84, 0.92, 0.95, 0.97, 0.88, 1.10];
 
-function buildDayChannels(date: Date, scaleMult = 1.0): Record<string, SheetMetrics> {
+// Per-issuer ROAS modifier — applied on top of base roasBps so each issuer has a distinct
+// performance signature: some crushin it, some struggling, one mid
+// Index matches DEMO_ISSUERS order: 0=Demo, 1=Meridian, 2=Helio, 3=Opal, 4=Vantage,
+//   5=Forge, 6=Terrain, 7=Luminary, 8=Bravo, 9=Apex, 10=Nexus, 11=Harbor, 12=Kinetic,
+//   13=Redwood, 14=Solara
+const ISSUER_ROAS_MULT: Record<string, number> = {
+  '9999': 1.00,  // Demo Issuer     — benchmark, healthy
+  '1001': 1.18,  // Meridian Capital — strong performer
+  '1002': 0.61,  // Helio Energy     — struggling, Red territory
+  '1003': 1.31,  // Opal Realty Fund — top performer
+  '1004': 0.54,  // Vantage Health   — well below benchmark, Red
+  '1005': 1.24,  // Forge Robotics   — strong
+  '1006': 0.47,  // Terrain Foods    — worst in portfolio, deep Red
+  '1007': 0.88,  // Luminary Credit  — slightly below benchmark, Yellow
+  '1008': 0.74,  // Bravo Logistics  — below benchmark, Yellow
+  '1009': 1.09,  // Apex Farmland    — slightly above benchmark
+  '1010': 1.42,  // Nexus AI         — best in portfolio
+  '1011': 0.65,  // Harbor Insurance — struggling
+  '1012': 0.82,  // Kinetic Beverages — yellow zone
+  '1013': 1.05,  // Redwood Lending  — solid
+  '1014': 0.58,  // Solara Therapeutics — struggling, Red
+};
+
+// Per-issuer target pacing multiplier — ratio of target to actual spend
+// > 1.0 means behind target (underspending vs plan), < 1.0 means overpacing
+// Combined with ROAS mult gives 4 quadrants: on-pace/over, on-pace/under, behind/over, behind/under
+const ISSUER_TARGET_MULT: Record<string, number> = {
+  '9999': 1.08,  // Demo Issuer     — slightly behind spend target
+  '1001': 1.05,  // Meridian Capital — close to target
+  '1002': 1.28,  // Helio Energy     — well behind target, bad combo with low ROAS
+  '1003': 0.96,  // Opal Realty Fund — slightly overpacing (fine, strong ROAS)
+  '1004': 1.35,  // Vantage Health   — behind target AND bad ROAS — worst situation
+  '1005': 1.02,  // Forge Robotics   — essentially on target
+  '1006': 1.44,  // Terrain Foods    — badly behind target, bad ROAS — crisis
+  '1007': 1.12,  // Luminary Credit  — behind target
+  '1008': 1.18,  // Bravo Logistics  — behind target
+  '1009': 0.98,  // Apex Farmland    — on target
+  '1010': 0.92,  // Nexus AI         — slightly overpacing, great ROAS
+  '1011': 1.31,  // Harbor Insurance — behind target
+  '1012': 1.15,  // Kinetic Beverages — behind target
+  '1013': 1.04,  // Redwood Lending  — on target
+  '1014': 1.22,  // Solara Therapeutics — behind target, bad ROAS
+};
+
+function buildDayChannels(date: Date, scaleMult = 1.0, roasMult = 1.0): Record<string, SheetMetrics> {
   const mo = date.getMonth();
   const mult = (MONTHLY_GROWTH[mo] ?? 1.0) * scaleMult;
   const dow = date.getDay();
   const dowMult = [0.60, 1.00, 1.05, 1.08, 1.03, 0.75, 0.55][dow] ?? 1.0;
-  const noise = 0.90 + (Math.sin(date.getTime() / 86400000 * 2.3) * 0.10);
+  // Deterministic noise with wider range so daily values aren't all the same shape
+  const dayKey = date.getTime() / 86400000;
+  const noise = 0.82 + (Math.sin(dayKey * 2.3) * 0.11) + (Math.cos(dayKey * 0.7) * 0.07);
   const channels: Record<string, SheetMetrics> = {};
   for (const ch of CHANNEL_CONFIGS) {
+    // Per-channel ROAS also varies by a channel-specific phase shift so channels diverge from each other
+    const chRoasNoise = 0.85 + (Math.sin(dayKey * 1.9 + ch.roasBps * 0.01) * 0.15);
     const spend = ch.baseSpend * mult * dowMult * noise;
-    const fundedDollars = spend * (ch.roasBps / 100);
+    const fundedDollars = spend * (ch.roasBps / 100) * roasMult * chRoasNoise;
     const traffic = Math.round(spend * ch.trafficRatio * 10);
     const starts = Math.round(traffic * 0.08);
     const tofu = Math.round(starts * 0.5);
@@ -89,39 +137,43 @@ function buildDayChannels(date: Date, scaleMult = 1.0): Record<string, SheetMetr
   return channels;
 }
 
-function buildSheetsDataForIssuer(scaleMult: number) {
+function buildSheetsDataForIssuer(scaleMult: number, portalId: string) {
+  const roasMult  = ISSUER_ROAS_MULT[portalId]   ?? 1.0;
+  const tgtMult   = ISSUER_TARGET_MULT[portalId]  ?? 1.08;
+
   const daily: SheetRow[] = [];
   const forecast: SheetRow[] = [];
-  const start = new Date(2026, 0, 1);
+  const start = new Date(2024, 0, 1); // 2-year historical lookback
   const today = new Date(2026, 11, 8);
   const end   = new Date(2026, 11, 31);
 
   for (let d = new Date(start); d <= today; d.setDate(d.getDate() + 1)) {
-    const ch = buildDayChannels(new Date(d), scaleMult);
+    const ch   = buildDayChannels(new Date(d), scaleMult, roasMult);
+    const snap = buildDayChannels(new Date(d), scaleMult * tgtMult, roasMult);
     const actuals = sumMetrics(Object.values(ch));
-    const snap = sumMetrics(Object.values(buildDayChannels(new Date(d), scaleMult * 1.03)));
+    const snapSum = sumMetrics(Object.values(snap));
     const mm = d.getMonth() + 1; const dd2 = d.getDate(); const yy = String(d.getFullYear()).slice(2);
-    daily.push({ date: `${mm}/${dd2}/${yy}`, actuals, forecast: snap, snapshot: snap, channels: ch });
+    daily.push({ date: `${mm}/${dd2}/${yy}`, actuals, forecast: snapSum, snapshot: snapSum, channels: ch });
   }
 
   for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
     const isPast = d <= today;
-    const ch = buildDayChannels(new Date(d), scaleMult * (isPast ? 1.0 : 1.03));
-    const snap = sumMetrics(Object.values(ch));
+    const ch   = buildDayChannels(new Date(d), scaleMult, roasMult);
+    const snap = buildDayChannels(new Date(d), scaleMult * tgtMult, roasMult);
+    const snapSum = sumMetrics(Object.values(snap));
     const mm = d.getMonth() + 1; const dd2 = d.getDate(); const yy = String(d.getFullYear()).slice(2);
     forecast.push({
       date: `${mm}/${dd2}/${yy}`,
-      actuals: isPast ? sumMetrics(Object.values(buildDayChannels(new Date(d), scaleMult))) : emptyMetrics(),
-      forecast: snap,
-      snapshot: snap,
-      channels: isPast ? buildDayChannels(new Date(d), scaleMult) : {},
+      actuals: isPast ? sumMetrics(Object.values(ch)) : emptyMetrics(),
+      forecast: snapSum,
+      snapshot: snapSum,
+      channels: isPast ? ch : {},
     });
   }
   return { daily, forecast, geo: [] as GeoRow[], age: [] as AgeRow[] };
 }
 
-// 15 demo issuers — fictional companies across fintech, real estate, CPG, health, and tech
-// Each gets a unique spend scale so Overview KPI cards look meaningfully different
+// 15 demo issuers — unique ROAS and target pacing profiles for a realistic portfolio view
 export const DEMO_ISSUERS: { id: string; name: string; portalId: string; scaleMult: number }[] = [
   { id: 'portal_9999', name: 'Demo Issuer',          portalId: '9999',  scaleMult: 1.00 },
   { id: 'portal_1001', name: 'Meridian Capital',      portalId: '1001',  scaleMult: 1.42 },
@@ -143,7 +195,7 @@ export const DEMO_ISSUERS: { id: string; name: string; portalId: string; scaleMu
 // Build sheets data once per issuer at module load — cached in memory on the server
 const DEMO_SHEETS_BY_PORTAL: Record<string, ReturnType<typeof buildSheetsDataForIssuer>> = {};
 for (const issuer of DEMO_ISSUERS) {
-  DEMO_SHEETS_BY_PORTAL[issuer.portalId] = buildSheetsDataForIssuer(issuer.scaleMult);
+  DEMO_SHEETS_BY_PORTAL[issuer.portalId] = buildSheetsDataForIssuer(issuer.scaleMult, issuer.portalId);
 }
 
 export function getDemoSheetsData(accountId?: string) {
@@ -229,25 +281,27 @@ interface NewsletterLibrarySpec {
 // Kiplinger 713%, Pitch Deck 83%, Stock Gumshoe 517%,
 // Rotary Digital 275%, Bay Area Times 170%
 const NEWSLETTER_LIBRARY: NewsletterLibrarySpec[] = [
-  { publisher: 'Morning Brew',       sends: 48, spend: 284000, fundedDollars: 1919840 },  // 676%
-  { publisher: 'The Flyover',        sends: 36, spend: 168000, fundedDollars: 1422960 },  // 847%
-  { publisher: 'MarketBeat',         sends: 32, spend: 152000, fundedDollars: 1216000 },  // 800%
-  { publisher: 'Finance Weekly',     sends: 28, spend: 138000, fundedDollars: 1091580 },  // 791%
-  { publisher: 'Investor\'s Corner', sends: 24, spend: 108000, fundedDollars:  689040 },  // 638%
-  { publisher: 'Trading Tips',       sends: 22, spend: 96000,  fundedDollars:   98880 },  // 103% — dog
-  { publisher: '1440 Daily Digest',  sends: 20, spend: 84000,  fundedDollars:  395640 },  // 471%
-  { publisher: 'Wealth Daily',       sends: 18, spend: 72000,  fundedDollars:  483840 },  // 672%
-  { publisher: 'Capital Digest',     sends: 16, spend: 64000,  fundedDollars:  385920 },  // 603%
-  { publisher: 'The Daily Upside',   sends: 14, spend: 56000,  fundedDollars:  128240 },  // 229% — mediocre
-  { publisher: 'Kiplinger',          sends: 12, spend: 48000,  fundedDollars:  342240 },  // 713%
-  { publisher: 'The Pitch Deck',     sends: 10, spend: 42000,  fundedDollars:   34860 },  // 83%  — dog
-  { publisher: 'Stock Gumshoe',      sends: 8,  spend: 32000,  fundedDollars:  165440 },  // 517%
-  { publisher: 'Rotary Digital',     sends: 6,  spend: 24000,  fundedDollars:   66000 },  // 275% — mediocre
-  { publisher: 'Bay Area Times',     sends: 4,  spend: 16000,  fundedDollars:   27200 },  // 170% — dog
+  // 2-year lookback: high-volume publishers have 80+ sends, newer ones have fewer
+  { publisher: 'Morning Brew',       sends: 84, spend: 497200, fundedDollars: 3360872 },  // 676%
+  { publisher: 'The Flyover',        sends: 68, spend: 316800, fundedDollars: 2683296 },  // 847%
+  { publisher: 'MarketBeat',         sends: 62, spend: 294400, fundedDollars: 2355200 },  // 800%
+  { publisher: 'Finance Weekly',     sends: 56, spend: 268800, fundedDollars: 2124128 },  // 790%
+  { publisher: 'Investor\'s Corner', sends: 48, spend: 211200, fundedDollars: 1347456 },  // 638%
+  { publisher: 'Trading Tips',       sends: 42, spend: 182400, fundedDollars:  187872 },  // 103% — dog
+  { publisher: '1440 Daily Digest',  sends: 38, spend: 160000, fundedDollars:  753600 },  // 471%
+  { publisher: 'Wealth Daily',       sends: 34, spend: 136800, fundedDollars:  919296 },  // 672%
+  { publisher: 'Capital Digest',     sends: 30, spend: 120000, fundedDollars:  723600 },  // 603%
+  { publisher: 'The Daily Upside',   sends: 26, spend: 104000, fundedDollars:  238160 },  // 229% — mediocre
+  { publisher: 'Kiplinger',          sends: 22, spend:  88000, fundedDollars:  627440 },  // 713%
+  { publisher: 'The Pitch Deck',     sends: 18, spend:  74400, fundedDollars:   61752 },  // 83%  — dog
+  { publisher: 'Stock Gumshoe',      sends: 14, spend:  56000, fundedDollars:  289520 },  // 517%
+  { publisher: 'Rotary Digital',     sends: 10, spend:  38400, fundedDollars:  105600 },  // 275% — mediocre
+  { publisher: 'BizDaily',           sends:  6, spend:  22800, fundedDollars:   52440 },  // 230% — new, underperforming
+  { publisher: 'Bay Area Times',     sends:  4, spend:  16000, fundedDollars:   27200 },  // 170% — dog
 ];
 
 // Lookback starts Jan 2026
-const DIS_BASE_DATE = new Date(2026, 0, 6); // Jan 6, 2026
+const DIS_BASE_DATE = new Date(2024, 0, 8); // Jan 8, 2024 — 2-year lookback
 
 // Per-send ROAS variance multipliers: full spectrum from dog (0.12) to star (1.4).
 // These cycle through each publisher's sends so every library shows a realistic mix.
@@ -261,21 +315,30 @@ const ROAS_MULT_CYCLE = [
   0.25, 1.32, 0.70, 1.00, 0.45, 0.82, 1.18, 0.35,
 ];
 
+// Send category rotation — mirrors real Morpheus categories
+const SEND_CATEGORIES = ['Launch', 'Ongoing', 'Closing', 'Key Period', 'Reactivation', 'Ongoing', 'Ongoing', 'Closing'];
+// Placement rotation — realistic mix weighted toward Dedicated Send
+const PLACEMENTS = ['Dedicated Send', 'Dedicated Send', 'Sponsored Section', 'Newsletter Insert', 'Dedicated Send', 'Newsletter Insert', 'Sponsored Section', 'Dedicated Send'];
+// Campaign stage rotation — realistic arc across a 2-year run
+const CAMPAIGN_STAGES = ['Evergreen', 'Evergreen', 'Key Period', 'Closing', 'Evergreen', 'Key Period', 'Evergreen', 'Closing', 'Reactivation', 'Evergreen'];
+
 function buildDisRows(spec: NewsletterLibrarySpec): DisRow[] {
   const perSendSpend = spec.spend / spec.sends;
-  const blendedRoas = spec.fundedDollars / spec.spend; // as a ratio, e.g. 6.76 for 676%
-  const totalDays = 335;
-  const spacingDays = Math.max(3, Math.floor(totalDays / spec.sends));
+  const blendedRoas = spec.fundedDollars / spec.spend; // ratio e.g. 6.76 for 676%
+  // Space sends across 700 days (2 year lookback ending Dec 8 2026)
+  const totalDays = 700;
+  const spacingDays = Math.max(4, Math.floor(totalDays / spec.sends));
   const rows: DisRow[] = [];
   for (let i = 0; i < spec.sends; i++) {
     const d = new Date(DIS_BASE_DATE);
-    d.setDate(d.getDate() + i * spacingDays + (i % 3));
+    // Offset each send; add a small day jitter so sends land on varied weekdays
+    d.setDate(d.getDate() + i * spacingDays + (i % 5 === 0 ? 1 : i % 7 === 0 ? 2 : 0));
     const isoDate = d.toISOString().slice(0, 10);
     const date = `${d.getMonth() + 1}/${d.getDate()}/${String(d.getFullYear()).slice(2)}`;
-    // Spend jitter ±15% so rows don't all show identical spend
-    const spendJitter = 0.85 + (Math.abs(Math.sin(i * 2.1 + spec.publisher.length * 0.4)) * 0.30);
+    // Spend jitter ±20%
+    const spendJitter = 0.80 + (Math.abs(Math.sin(i * 2.1 + spec.publisher.length * 0.4)) * 0.40);
     const sendSpend = perSendSpend * spendJitter;
-    // Per-send ROAS varies widely — full spectrum across the cycle
+    // Per-send ROAS varies widely — full spectrum
     const roasMult = ROAS_MULT_CYCLE[(i + spec.publisher.length) % ROAS_MULT_CYCLE.length];
     const sendFundedDollars = sendSpend * blendedRoas * roasMult;
     const traffic = Math.round(sendSpend / 2.8);
@@ -283,9 +346,10 @@ function buildDisRows(spec: NewsletterLibrarySpec): DisRow[] {
     const tofuCount = Math.round(starts * 0.5);
     const tofuDollars = Math.round(sendFundedDollars * 0.4);
     const funded = Math.max(roasMult < 0.25 ? 0 : 1, Math.round(sendFundedDollars / 4000));
-    const placements = ['Dedicated Send', 'Sponsored Section', 'Newsletter Insert', 'Dedicated Send'];
-    const placement = placements[i % placements.length];
-    const stages = ['Evergreen', 'Evergreen', 'Key Period', 'Closing', 'Evergreen'];
+    // Category: first 2 sends are Launch, then rotate through real categories
+    const sendCategory = i < 2 ? 'Launch' : SEND_CATEGORIES[(i + spec.publisher.length) % SEND_CATEGORIES.length];
+    const placement = PLACEMENTS[(i + Math.floor(spec.publisher.length / 3)) % PLACEMENTS.length];
+    const campaignStage = i < 2 ? 'Launch' : CAMPAIGN_STAGES[(i + spec.publisher.length) % CAMPAIGN_STAGES.length];
     rows.push({
       client: DEMO_ISSUER_NAME,
       date,
@@ -293,7 +357,7 @@ function buildDisRows(spec: NewsletterLibrarySpec): DisRow[] {
       portalId: DEMO_PORTAL_ID,
       publisher: spec.publisher,
       placement,
-      sendCategory: i < 3 ? 'Launch' : 'Ongoing',
+      sendCategory,
       pdfUrl: undefined,
       spend: sendSpend,
       traffic,
@@ -308,7 +372,7 @@ function buildDisRows(spec: NewsletterLibrarySpec): DisRow[] {
       dayOfWeek: d.toLocaleDateString('en-US', { weekday: 'long' }),
       month: d.toLocaleDateString('en-US', { month: 'long' }),
       year: String(d.getFullYear()),
-      campaignStage: stages[i % stages.length],
+      campaignStage,
       costPerFunded: funded > 0 ? sendSpend / funded : 0,
       tofuToFundedPct: tofuCount > 0 ? (funded / tofuCount) * 100 : 0,
       fundedDollarPct: tofuDollars > 0 ? (sendFundedDollars / tofuDollars) * 100 : 0,

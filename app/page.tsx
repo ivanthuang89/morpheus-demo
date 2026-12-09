@@ -17,6 +17,7 @@ import { parseAPIResponse } from '@/lib/parseData';
 import TestTracker from '@/components/TestTracker';
 import IvanBot from '@/components/IvanBot';
 import FloatingDocUpload from '@/components/FloatingDocUpload';
+import GuidedTour from '@/components/GuidedTour';
 import PacingTab from '@/components/PacingTab';
 import SnapshotTab, { type SnapshotSavedState } from '@/components/SnapshotTab';
 import PartnershipsTab from '@/components/PartnershipsTab';
@@ -832,6 +833,7 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
                     return (
                     <button
                       key={tab.id}
+                      data-tour={`${tab.id}-tab`}
                       onClick={() => {
                         if (disabled) return;
                         if (tab.id === 'overview') handleBackToOverview();
@@ -856,11 +858,13 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
                   // fading hover bg on inactive tabs (--motion-fast) — same TabGroup primitive
                   // used across Publisher Hub, so this bar (which Placement Performance is a
                   // destination of) feels identical to every other tab/lens toggle in the app.
+                  <div data-tour="dis-nav">
                   <TabGroup
                     options={DIS_TABS.map(tab => ({ value: tab.id, label: tab.label }))}
                     value={disView}
                     onChange={id => { setDisView(id); if (id === 'library') setDisLibraryResetKey(k => k + 1); }}
                   />
+                  </div>
                 )}
               </div>
             </nav>
@@ -918,6 +922,7 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
                 </span>
               </div>
               <select
+                data-tour="issuer-selector"
                 value={selectedAccountId}
                 onChange={e => handleAccountChange(e.target.value)}
                 className="bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1 text-zinc-300 text-xs focus:outline-none focus:border-cyan-500 cursor-pointer"
@@ -1053,6 +1058,7 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
 
         {/* Overview tab */}
         {PAID_MEDIA_ENABLED && navMode === 'morpheus' && activeTab === 'overview' && (
+          <div data-tour="overview-table">
           <OverviewTab
             accounts={accounts}
             dateRange={dateRange}
@@ -1060,6 +1066,7 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
             customEnd={customEnd}
             onNavigateToAccount={handleNavigateToAccount}
           />
+          </div>
         )}
 
         {/* morpheus mode */}
@@ -1117,6 +1124,7 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
               {pacingSubView === 'snapshot' && 'Compare performance across two time periods'}
             </p>
             {pacingSubView === 'cross-channel' && (
+              <div data-tour="pacing-table">
               <PacingTab
                 dateRange={dateRange}
                 customStart={customStart}
@@ -1125,6 +1133,7 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
                 accountName={appData.accountName ?? AD_ACCOUNTS.find(a => a.id === selectedAccountId)?.name ?? ''}
                 onNavigateToPartnerships={() => { setNavMode('dis'); setDisView('ad-network'); }}
               />
+              </div>
             )}
             {pacingSubView === 'meta-ads-tracker' && !isDemoMode && (
               <TestTracker
@@ -1146,6 +1155,7 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
           </>
         )}
         {PAID_MEDIA_ENABLED && navMode === 'morpheus' && activeTab === 'ivanbot' && (
+          <div data-tour="ivanbot-agents">
           <IvanBot
             data={appData}
             thresholds={thresholds}
@@ -1153,12 +1163,39 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
             customStart={customStart}
             customEnd={customEnd}
           />
+          </div>
         )}
       </main>
 
       {/* Floating document upload button */}
       {PAID_MEDIA_ENABLED && navMode === 'morpheus' && (
         <FloatingDocUpload accountId={selectedAccountId} />
+      )}
+
+      {/* Guided tour — demo mode only */}
+      {isDemoMode && (
+        <GuidedTour
+          onNavigate={(nav) => {
+            if (!nav) return;
+            if (nav.disTab) {
+              setNavMode('dis');
+              setDisView(nav.disTab as PubHubView);
+              return;
+            }
+            if (nav.tab) {
+              setNavMode('morpheus');
+              if (nav.tab === 'overview') {
+                handleBackToOverview();
+              } else {
+                setActiveTab(nav.tab as Tab);
+                setAccountContextActive(true);
+              }
+            }
+            if (nav.pacingSubView) {
+              setPacingSubView(nav.pacingSubView as PacingSubView);
+            }
+          }}
+        />
       )}
 
       {/* Footer */}

@@ -11,11 +11,11 @@ export const metadata: Metadata = {
     description: "AI-powered media intelligence platform built by Ivan Huang. Became DealMaker's #1 internal tool in four months.",
     url: "https://morpheus-demo-kappa.vercel.app",
     type: "website",
-    images: [{ url: "https://morpheus-demo-kappa.vercel.app/og-morpheus.png", width: 1200, height: 627 }],
+    images: [{ url: "https://morpheus-demo-kappa.vercel.app/og-morpheus.jpg", width: 1200, height: 627 }],
   },
   twitter: {
     card: "summary_large_image",
-    images: ["https://morpheus-demo-kappa.vercel.app/og-morpheus.png"],
+    images: ["https://morpheus-demo-kappa.vercel.app/og-morpheus.jpg"],
   },
 };
 

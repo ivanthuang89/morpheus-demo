@@ -4,8 +4,19 @@ import UserpilotInit from "@/components/UserpilotInit";
 import { isDemoMode } from "@/lib/demo";
 
 export const metadata: Metadata = {
-  title: "morpheus — Publisher Hub",
-  description: "Newsletter publisher performance, placement matching, and content analysis for the ad network",
+  title: "morpheus — AI-Powered Media Intelligence",
+  description: "AI-powered media intelligence platform built by Ivan Huang — campaign analytics, creative intelligence, media planning, and automated reporting in one platform.",
+  openGraph: {
+    title: "morpheus — AI-Powered Media Intelligence",
+    description: "AI-powered media intelligence platform built by Ivan Huang. Became DealMaker's #1 internal tool in four months.",
+    url: "https://morpheus-demo-kappa.vercel.app",
+    type: "website",
+    images: [{ url: "https://morpheus-demo-kappa.vercel.app/og-morpheus.png", width: 1200, height: 627 }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    images: ["https://morpheus-demo-kappa.vercel.app/og-morpheus.png"],
+  },
 };
 
 export default function RootLayout({

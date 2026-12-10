@@ -45,16 +45,16 @@ function sumMetrics(parts: SheetMetrics[]): SheetMetrics {
 interface ChannelConfig { name: string; baseSpend: number; roasBps: number; trafficRatio: number }
 
 const CHANNEL_CONFIGS: ChannelConfig[] = [
-  { name: 'Meta — Prospecting',  baseSpend: 2800, roasBps: 680,  trafficRatio: 1.2 },
-  { name: 'Meta — Retargeting',  baseSpend:  900, roasBps: 920,  trafficRatio: 0.7 },
-  { name: 'Google Search',        baseSpend:  700, roasBps: 810,  trafficRatio: 0.5 },
-  { name: 'Google Display',       baseSpend:  400, roasBps: 440,  trafficRatio: 1.8 },
-  { name: 'Taboola',              baseSpend:  350, roasBps: 560,  trafficRatio: 2.1 },
-  { name: 'AppLovin',             baseSpend:  280, roasBps: 620,  trafficRatio: 1.4 },
-  { name: 'OLV / CTV',           baseSpend:  220, roasBps: 380,  trafficRatio: 3.2 },
-  { name: 'Email',                baseSpend:  180, roasBps: 890,  trafficRatio: 2.8 },
-  { name: 'Affiliate',            baseSpend:  140, roasBps: 740,  trafficRatio: 0.6 },
-  { name: 'X (Twitter)',          baseSpend:   80, roasBps: 310,  trafficRatio: 1.6 },
+  { name: 'Meta — Prospecting',  baseSpend: 2800, roasBps: 320,  trafficRatio: 1.2 },
+  { name: 'Meta — Retargeting',  baseSpend:  900, roasBps: 480,  trafficRatio: 0.7 },
+  { name: 'Google Search',        baseSpend:  700, roasBps: 410,  trafficRatio: 0.5 },
+  { name: 'Google Display',       baseSpend:  400, roasBps: 190,  trafficRatio: 1.8 },
+  { name: 'Taboola',              baseSpend:  350, roasBps: 260,  trafficRatio: 2.1 },
+  { name: 'AppLovin',             baseSpend:  280, roasBps: 300,  trafficRatio: 1.4 },
+  { name: 'OLV / CTV',           baseSpend:  220, roasBps: 155,  trafficRatio: 3.2 },
+  { name: 'Email',                baseSpend:  180, roasBps: 440,  trafficRatio: 2.8 },
+  { name: 'Affiliate',            baseSpend:  140, roasBps: 370,  trafficRatio: 0.6 },
+  { name: 'X (Twitter)',          baseSpend:   80, roasBps: 120,  trafficRatio: 1.6 },
 ];
 
 // Monthly growth multiplier: starts low, dips mid-summer, recovers into year-end key period
@@ -66,42 +66,42 @@ const MONTHLY_GROWTH = [0.70, 0.74, 0.82, 0.86, 0.90, 0.88, 0.84, 0.92, 0.95, 0.
 //   5=Forge, 6=Terrain, 7=Luminary, 8=Bravo, 9=Apex, 10=Nexus, 11=Harbor, 12=Kinetic,
 //   13=Redwood, 14=Solara
 const ISSUER_ROAS_MULT: Record<string, number> = {
-  '9999': 1.00,  // Demo Issuer     — benchmark, healthy
-  '1001': 1.18,  // Meridian Capital — strong performer
-  '1002': 0.61,  // Helio Energy     — struggling, Red territory
-  '1003': 1.31,  // Opal Realty Fund — top performer
-  '1004': 0.54,  // Vantage Health   — well below benchmark, Red
-  '1005': 1.24,  // Forge Robotics   — strong
-  '1006': 0.47,  // Terrain Foods    — worst in portfolio, deep Red
-  '1007': 0.88,  // Luminary Credit  — slightly below benchmark, Yellow
-  '1008': 0.74,  // Bravo Logistics  — below benchmark, Yellow
-  '1009': 1.09,  // Apex Farmland    — slightly above benchmark
-  '1010': 1.42,  // Nexus AI         — best in portfolio
-  '1011': 0.65,  // Harbor Insurance — struggling
-  '1012': 0.82,  // Kinetic Beverages — yellow zone
-  '1013': 1.05,  // Redwood Lending  — solid
-  '1014': 0.58,  // Solara Therapeutics — struggling, Red
+  '9999': 1.00,  // Demo Issuer       — benchmark ~300% blended
+  '1001': 1.55,  // Meridian Capital  — strong ~465%
+  '1002': 0.45,  // Helio Energy      — struggling ~135%, Red
+  '1003': 1.75,  // Opal Realty Fund  — top performer ~525%
+  '1004': 0.32,  // Vantage Health    — deep Red ~96%
+  '1005': 1.62,  // Forge Robotics    — strong ~486%
+  '1006': 0.28,  // Terrain Foods     — worst ~84%, deep Red
+  '1007': 0.72,  // Luminary Credit   — below benchmark ~216%, Yellow
+  '1008': 0.58,  // Bravo Logistics   — below ~174%, Yellow/Red
+  '1009': 1.18,  // Apex Farmland     — above benchmark ~354%
+  '1010': 1.95,  // Nexus AI          — best in portfolio ~585%
+  '1011': 0.40,  // Harbor Insurance  — struggling ~120%, Red
+  '1012': 0.65,  // Kinetic Beverages — yellow ~195%
+  '1013': 1.08,  // Redwood Lending   — solid ~324%
+  '1014': 0.38,  // Solara Therapeutics — Red ~114%
 };
 
 // Per-issuer target pacing multiplier — ratio of target to actual spend
 // > 1.0 means behind target (underspending vs plan), < 1.0 means overpacing
 // Combined with ROAS mult gives 4 quadrants: on-pace/over, on-pace/under, behind/over, behind/under
 const ISSUER_TARGET_MULT: Record<string, number> = {
-  '9999': 1.08,  // Demo Issuer     — slightly behind spend target
-  '1001': 1.05,  // Meridian Capital — close to target
-  '1002': 1.28,  // Helio Energy     — well behind target, bad combo with low ROAS
-  '1003': 0.96,  // Opal Realty Fund — slightly overpacing (fine, strong ROAS)
-  '1004': 1.35,  // Vantage Health   — behind target AND bad ROAS — worst situation
-  '1005': 1.02,  // Forge Robotics   — essentially on target
-  '1006': 1.44,  // Terrain Foods    — badly behind target, bad ROAS — crisis
-  '1007': 1.12,  // Luminary Credit  — behind target
-  '1008': 1.18,  // Bravo Logistics  — behind target
-  '1009': 0.98,  // Apex Farmland    — on target
-  '1010': 0.92,  // Nexus AI         — slightly overpacing, great ROAS
-  '1011': 1.31,  // Harbor Insurance — behind target
-  '1012': 1.15,  // Kinetic Beverages — behind target
-  '1013': 1.04,  // Redwood Lending  — on target
-  '1014': 1.22,  // Solara Therapeutics — behind target, bad ROAS
+  '9999': 1.06,  // Demo Issuer       — slightly behind spend (-6%)
+  '1001': 0.88,  // Meridian Capital  — ahead of target (+12%), great ROAS too
+  '1002': 1.31,  // Helio Energy      — well behind (-31%), bad ROAS — worst combo
+  '1003': 0.94,  // Opal Realty Fund  — overpacing (+6%), fine with strong ROAS
+  '1004': 1.42,  // Vantage Health    — badly behind (-42%) AND low ROAS — crisis
+  '1005': 0.97,  // Forge Robotics    — essentially on target (-3%)
+  '1006': 1.48,  // Terrain Foods     — severely behind (-48%), worst ROAS — red alert
+  '1007': 1.14,  // Luminary Credit   — behind (-14%), yellow zone
+  '1008': 0.91,  // Bravo Logistics   — slightly ahead (+9%) despite weak ROAS
+  '1009': 1.03,  // Apex Farmland     — on target (-3%)
+  '1010': 0.85,  // Nexus AI          — well ahead (+15%), best ROAS — green all day
+  '1011': 1.28,  // Harbor Insurance  — behind (-28%), weak ROAS
+  '1012': 0.96,  // Kinetic Beverages — on target, weak ROAS is the issue
+  '1013': 0.89,  // Redwood Lending   — ahead (+11%), solid ROAS
+  '1014': 1.19,  // Solara Therapeutics — behind (-19%), low ROAS
 };
 
 function buildDayChannels(date: Date, scaleMult = 1.0, roasMult = 1.0): Record<string, SheetMetrics> {

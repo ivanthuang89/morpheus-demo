@@ -74,7 +74,7 @@ function filterRows(rows: SheetRow[], range: string, start: string, end: string)
 
 function computeCardMetrics(data: { daily: SheetRow[]; forecast: SheetRow[] }, range: string, start: string, end: string) {
   const rows = filterRows(data.forecast ?? [], range, start, end)
-    .filter(r => r.actuals.spend > 0 || r.snapshot.spend > 0);
+    .filter(r => r.actuals.spend > 0);
   let actualSpend = 0, targetSpend = 0, actualFunded = 0, targetFunded = 0, actualFundedCount = 0;
   for (const r of rows) {
     actualSpend       += r.actuals.spend;

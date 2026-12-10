@@ -840,9 +840,8 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
                         else setActiveTab(tab.id);
                       }}
                       onMouseDown={e => e.preventDefault()}
-                      title={disabled ? 'Select an account to continue' : undefined}
-                      className={`px-5 py-2 text-sm font-medium rounded-lg transition-all whitespace-nowrap ${
-                        disabled ? 'opacity-30 cursor-not-allowed text-zinc-500' : ''
+                      className={`px-5 py-2 text-sm font-medium rounded-lg transition-all whitespace-nowrap flex items-center gap-1.5 ${
+                        disabled ? 'opacity-40 cursor-default text-zinc-500 select-none' : ''
                       } ${
                         isActive
                           ? 'text-white bg-zinc-800 shadow-sm'
@@ -850,6 +849,9 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
                       }`}
                     >
                       {tab.label}
+                      {disabled && (
+                        <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><rect x="3" y="7" width="10" height="8" rx="1.5"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg>
+                      )}
                     </button>
                     );
                   })
@@ -933,6 +935,16 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
           </div>
         )}
       </header>
+
+      {/* Account-required hint — shown in overview mode before an account is selected */}
+      {PAID_MEDIA_ENABLED && navMode === 'morpheus' && !accountContextActive && (
+        <div className="border-b border-zinc-800/60 bg-zinc-900/40">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex items-center gap-2 text-xs text-zinc-500">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="8" cy="8" r="6"/><path d="M8 7v4M8 5.5v.5"/></svg>
+            Select an account from the table below to access Pacing and Agents
+          </div>
+        </div>
+      )}
 
       {/* Main Content */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6">

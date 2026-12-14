@@ -459,7 +459,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   },
   {
     publisher: 'Finance Weekly',
-    date: '2026-11-14',
+    date: '2026-12-07',
     roas: 791,
     headline: `Inside ${DEMO_ISSUER_NAME}'s customer retention playbook — and why it matters for investors`,
     angle: 'Product stickiness / retention',
@@ -470,7 +470,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   },
   {
     publisher: 'Investor\'s Corner',
-    date: '2026-11-21',
+    date: '2026-12-04',
     roas: 638,
     headline: `What ${DEMO_ISSUER_NAME}'s Series B investors saw — and what you can still get in on`,
     angle: 'VC validation / FOMO',
@@ -481,7 +481,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   },
   {
     publisher: 'Wealth Daily',
-    date: '2026-11-28',
+    date: '2026-12-05',
     roas: 54,
     headline: `${DEMO_ISSUER_NAME} is building the infrastructure layer, not the app`,
     angle: 'B2B platform / defensibility',
@@ -492,7 +492,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   },
   {
     publisher: 'The Daily Upside',
-    date: '2026-10-17',
+    date: '2026-12-06',
     roas: 229,
     headline: `The timing thesis behind ${DEMO_ISSUER_NAME}'s raise`,
     angle: 'Macro tailwind / timing',
@@ -503,7 +503,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   },
   {
     publisher: 'Kiplinger',
-    date: '2026-10-29',
+    date: '2026-12-02',
     roas: 713,
     headline: `${DEMO_ISSUER_NAME}: what the Reg A+ structure means for investor protections`,
     angle: 'Regulatory / education',
@@ -514,7 +514,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   },
   {
     publisher: 'The Pitch Deck',
-    date: '2026-09-11',
+    date: '2026-12-03',
     roas: 388,
     headline: `We read ${DEMO_ISSUER_NAME}'s entire offering circular so you don't have to`,
     angle: 'Due diligence / editorial trust',
@@ -525,7 +525,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   },
   {
     publisher: 'Stock Gumshoe',
-    date: '2026-08-22',
+    date: '2026-12-04',
     roas: 517,
     headline: `${DEMO_ISSUER_NAME}'s most underappreciated asset isn't in the financials`,
     angle: 'Intangibles / network effects',
@@ -533,6 +533,17 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
     ctaFraming: 'Invest in the data advantage before it’s priced in',
     tone: 'Contrarian, analytical',
     placementText: `The number that doesn't appear in ${DEMO_ISSUER_NAME}'s income statement is the one investors should pay closest attention to: 4.2 million proprietary data points collected across two years of platform activity. That dataset trains the company's risk and recommendation models, which improve as more users join. This is a classic network effect that most early-stage Reg A+ companies don't have — because they haven't been operating long enough to accumulate meaningful data. ${DEMO_ISSUER_NAME} has. Every new enterprise client and every new end-user makes the model marginally better. The moat compounds. The current valuation doesn't reflect it yet, because the downstream value of proprietary data is notoriously hard to model. That gap is the opportunity.`,
+  },
+  {
+    publisher: 'Bay Area Times',
+    date: '2026-12-04',
+    roas: 170,
+    headline: `${DEMO_ISSUER_NAME}: a Reg A+ raise for the Bay Area investor community`,
+    angle: 'Local investor / community',
+    proofPoints: 'Founders based in Bay Area; local advisory board; community-first raise structure',
+    ctaFraming: 'Support a local company — invest from $250',
+    tone: 'Community-forward, accessible',
+    placementText: `${DEMO_ISSUER_NAME} has deep roots in the Bay Area. The founding team built the company here, and when they decided to open a Reg A+ round to outside investors, they started with the community that watched them build it. That's not marketing — it's the actual fundraising sequence. The Bay Area investor base gets first look, minimum investment is $250, and the round is SEC-qualified under Regulation A+. Accreditation is not required. The offering circular is available online. If you've seen this company grow and want a stake in what comes next, this is the structure that makes it possible.`,
   },
   {
     publisher: 'Morning Brew',
@@ -547,7 +558,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   },
   {
     publisher: 'Rotary Digital',
-    date: '2026-06-15',
+    date: '2026-12-07',
     roas: 445,
     headline: `Why ${DEMO_ISSUER_NAME} is building in public — and what that means for the raise`,
     angle: 'Transparency / founder story',
@@ -558,7 +569,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   },
   {
     publisher: 'Capital Digest',
-    date: '2026-05-19',
+    date: '2026-12-06',
     roas: 668,
     headline: `The exit paths for ${DEMO_ISSUER_NAME} investors — and what history says about comparable deals`,
     angle: 'Exit / liquidity',
@@ -578,13 +589,11 @@ function buildContentAnalysisRow(s: ContentAnalysisSpec): ContentAnalysisRow {
   // Low performers: not confirmed, some unconverted; mid: confirmed but no TOFU data
   const roasConfirmed = !isLowRoas;
   const converted = isLowRoas ? 'N' : 'Y';
-  const placements = ['Newsletter Insert', 'Sponsored Section', 'Dedicated Send', 'Dedicated Send', 'Dedicated Send'];
-  const placementIdx = (s.publisher.length + s.date.length) % placements.length;
   return {
     date: s.date,
     publisher: s.publisher,
     issuer: DEMO_ISSUER_NAME,
-    placement: placements[placementIdx],
+    placement: 'Dedicated Send',
     roas: s.roas,
     roasConfirmed,
     converted,

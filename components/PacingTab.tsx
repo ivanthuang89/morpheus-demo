@@ -184,9 +184,10 @@ function getChannelRec(ch: ChannelEntry): {
   if (ch.spend === 0)
     return { label: 'No Data', textClass: 'text-zinc-500', pillClass: '', usingTagFallback: false };
 
-  // Primary signal: pixel ROAS. Fall back to tag ROAS when pixel data is absent.
-  const usingTagFallback = ch.pixelFundedDollars === 0;
-  const effectiveRoas    = usingTagFallback ? ch.roas : ch.pixelRoas;
+  // Status signal: always use tag ROAS — it's the primary performance signal.
+  // Pixel ROAS is an attribution view only, not the optimization recommendation basis.
+  const usingTagFallback = false;
+  const effectiveRoas    = ch.roas;
 
   // Thresholds in ROAS % — Scale/Monitor/Cut based on network benchmark of ~400%.
   // Retargeting has a higher expected ROAS than prospecting.

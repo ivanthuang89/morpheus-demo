@@ -188,10 +188,11 @@ function getChannelRec(ch: ChannelEntry): {
   const usingTagFallback = ch.pixelFundedDollars === 0;
   const effectiveRoas    = usingTagFallback ? ch.roas : ch.pixelRoas;
 
-  // Thresholds differ by funnel type
+  // Thresholds in ROAS % — Scale/Monitor/Cut based on network benchmark of ~400%.
+  // Retargeting has a higher expected ROAS than prospecting.
   const isRetargeting = getFunnelType(ch.name) === 'retargeting';
-  const scaleAt  = isRetargeting ? 200 : 100;
-  const cutBelow = isRetargeting ? 100 :  70;
+  const scaleAt  = isRetargeting ? 600 : 450;
+  const cutBelow = isRetargeting ? 300 : 200;
 
   if (effectiveRoas >= scaleAt)
     return { label: 'Scale',   textClass: 'text-emerald-400', pillClass: '', usingTagFallback };
@@ -249,7 +250,7 @@ function getChannelMetrics(ch: ChannelEntry): KpiMetric[] {
   if (ch.pixelFundedDollars > 0) {
     metrics.push(
       { label: 'Funded $ (Pixel)', value: fmt2(ch.pixelFundedDollars) },
-      { label: 'ROAS (Pixel)', value: fmtPct(ch.pixelRoas), color: ch.pixelRoas > 200 ? '#34d399' : ch.pixelRoas < 50 ? '#f87171' : '#fbbf24' },
+      { label: 'ROAS (Pixel)', value: fmtPct(ch.pixelRoas), color: ch.pixelRoas > 120 ? '#34d399' : ch.pixelRoas < 60 ? '#f87171' : '#fbbf24' },
     );
   }
   return metrics;

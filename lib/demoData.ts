@@ -45,16 +45,22 @@ function sumMetrics(parts: SheetMetrics[]): SheetMetrics {
 interface ChannelConfig { name: string; baseSpend: number; roasBps: number; trafficRatio: number }
 
 const CHANNEL_CONFIGS: ChannelConfig[] = [
-  { name: 'Meta — Prospecting',  baseSpend: 2800, roasBps: 320,  trafficRatio: 1.2 },
-  { name: 'Meta — Retargeting',  baseSpend:  900, roasBps: 480,  trafficRatio: 0.7 },
-  { name: 'Google Search',        baseSpend:  700, roasBps: 410,  trafficRatio: 0.5 },
-  { name: 'Google Display',       baseSpend:  400, roasBps: 190,  trafficRatio: 1.8 },
-  { name: 'Taboola',              baseSpend:  350, roasBps: 260,  trafficRatio: 2.1 },
-  { name: 'AppLovin',             baseSpend:  280, roasBps: 300,  trafficRatio: 1.4 },
-  { name: 'OLV / CTV',           baseSpend:  220, roasBps: 155,  trafficRatio: 3.2 },
-  { name: 'Email',                baseSpend:  180, roasBps: 440,  trafficRatio: 2.8 },
-  { name: 'Affiliate',            baseSpend:  140, roasBps: 370,  trafficRatio: 0.6 },
-  { name: 'X (Twitter)',          baseSpend:   80, roasBps: 120,  trafficRatio: 1.6 },
+  // roasBps at issuer roasMult=1.0 (baseline issuer). Spread intentionally wide:
+  //   Scale-worthy: Meta Retargeting (720%), Google Search (680%), Email (590%)
+  //   Monitor:      Meta Prospecting (420%), AppLovin (380%), Affiliate (350%)
+  //   Cut:          OLV/CTV (230%), X/Twitter (160%), Google Display (270%), Taboola (310%)
+  // Per-issuer roasMult (0.28–1.95) then shifts each channel up or down — producing
+  // a genuinely mixed portfolio across the 15 demo issuers.
+  { name: 'Meta — Prospecting',  baseSpend: 2800, roasBps: 420,  trafficRatio: 1.2 },
+  { name: 'Meta — Retargeting',  baseSpend:  900, roasBps: 720,  trafficRatio: 0.7 },
+  { name: 'Google Search',        baseSpend:  700, roasBps: 680,  trafficRatio: 0.5 },
+  { name: 'Google Display',       baseSpend:  400, roasBps: 270,  trafficRatio: 1.8 },
+  { name: 'Taboola',              baseSpend:  350, roasBps: 310,  trafficRatio: 2.1 },
+  { name: 'AppLovin',             baseSpend:  280, roasBps: 380,  trafficRatio: 1.4 },
+  { name: 'OLV / CTV',           baseSpend:  220, roasBps: 230,  trafficRatio: 3.2 },
+  { name: 'Email',                baseSpend:  180, roasBps: 590,  trafficRatio: 2.8 },
+  { name: 'Affiliate',            baseSpend:  140, roasBps: 350,  trafficRatio: 0.6 },
+  { name: 'X (Twitter)',          baseSpend:   80, roasBps: 160,  trafficRatio: 1.6 },
 ];
 
 // Monthly growth multiplier: starts low, dips mid-summer, recovers into year-end key period

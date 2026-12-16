@@ -529,7 +529,7 @@ Example rewrites for insights sections:
 - Too flat: "Facebook Retargeting recorded 311% ROAS on $10,657 spend"
 - Too advisory: "Retargeting suggests upstream audience warming"
 - Right: "Facebook Retargeting delivered 311% ROAS on $10,657 spend — a 3.7X efficiency premium over Facebook Prospecting at 83% ROAS on $39,264 spend, with retargeting converting 12 investors versus prospecting's 16 on roughly 4X the spend"
-- Right: "The Flyover State Package delivered 591% ROAS on $5,500 spend on 5/30 — the highest ROAS placement in the period"
+- Right: "The Upshot State Package delivered 591% ROAS on $5,500 spend on 5/30 — the highest ROAS placement in the period"
 - Right: "Twitter recorded $2,400 spend with zero funded investors — the only channel with no conversions in the period"
 
 Example rewrites for Next Steps:

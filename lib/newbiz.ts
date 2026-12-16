@@ -260,7 +260,7 @@ export function computeAffiliatePipeline(tracker: TrackerRow[], quarter: Quarter
     .reduce((s, r) => s + r.estValue, 0);
 }
 
-const COMMITTED_INVENTORY_PUBLISHERS = new Set(['1440 Media', 'Morning Brew', 'The Flyover']);
+const COMMITTED_INVENTORY_PUBLISHERS = new Set(['Daily Brief Media', 'Morning Signal', 'The Upshot']);
 
 export function computeCommittedInventory(tracker: TrackerRow[], quarter: QuarterBounds = CURRENT_QUARTER): number {
   return tracker

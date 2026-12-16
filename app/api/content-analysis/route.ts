@@ -283,7 +283,7 @@ export async function getContentAnalysisRows(): Promise<ContentAnalysisRow[]> {
       }
 
       // Disambiguate by placement when the same publisher ran MULTIPLE different split
-      // placements for this issuer on the same day (e.g. Morning Brew running both
+      // placements for this issuer on the same day (e.g. Morning Signal running both
       // "Daily Brew Primary" and "Daily Brew Secondary 2" splits on 8/22) — without this,
       // variantCandidates mixes both placements' variants together (the lookup key above
       // is date+publisher only, no placement), and two unrelated sheet rows can resolve

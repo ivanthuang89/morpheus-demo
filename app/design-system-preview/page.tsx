@@ -29,9 +29,9 @@ interface DemoRow {
 }
 
 const DEMO_ROWS: DemoRow[] = [
-  { id: '1', publisher: 'Morning Brew', placement: 'Daily Brew Primary - Half Send A', spend: 19117.5, roas: 341.8 },
-  { id: '2', publisher: '1440 Media', placement: '1440 Secondary', spend: 35024, roas: 147.8 },
-  { id: '3', publisher: 'The Daily Upside', placement: 'Daily Upside Primary', spend: 8235, roas: 62.3 },
+  { id: '1', publisher: 'Morning Signal', placement: 'Daily Brew Primary - Half Send A', spend: 19117.5, roas: 341.8 },
+  { id: '2', publisher: 'Daily Brief Media', placement: '1440 Secondary', spend: 35024, roas: 147.8 },
+  { id: '3', publisher: 'The Daily Edge', placement: 'Daily Upside Primary', spend: 8235, roas: 62.3 },
   { id: '4', publisher: 'Marketbeat', placement: 'Marketbeat Triggered', spend: 4200, roas: 0 },
 ];
 
@@ -140,7 +140,7 @@ export default function DesignSystemPreview() {
 
         <section className="space-y-3">
           <h3 className="text-section-heading text-text">8. VariantGroup</h3>
-          <VariantGroup title="Morning Brew · Daily Brew Primary · 8/15/2026" items={VARIANT_ITEMS} />
+          <VariantGroup title="Morning Signal · Daily Brew Primary · 8/15/2026" items={VARIANT_ITEMS} />
         </section>
       </div>
     </div>

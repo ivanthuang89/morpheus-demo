@@ -891,7 +891,7 @@ export async function POST(req: NextRequest) {
       return new Response(JSON.stringify([
         'Which publisher should we scale next?',
         'What is driving the ROAS gap between Prospecting and Retargeting?',
-        'Should we pause Bay Area Times?',
+        'Should we pause Metro Investor?',
       ]), { headers: { 'Content-Type': 'application/json' } });
     }
 

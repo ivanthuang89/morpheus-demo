@@ -221,15 +221,15 @@ interface AdNetworkSendSpec {
 
 // Send log: realistic variance from 83% (dog) to 847% (star)
 const AD_NETWORK_SENDS: AdNetworkSendSpec[] = [
-  { publisher: 'Morning Brew',       date: '12/1/26',  category: 'Prospecting', spend: 28400, traffic: 12400, funded: 48,  fundedDollars: 192000, roas: 676 },
-  { publisher: 'The Flyover',        date: '12/1/26',  category: 'Prospecting', spend: 14200, traffic: 8200,  funded: 32,  fundedDollars: 120274, roas: 847 },
-  { publisher: '1440 Daily Digest',  date: '12/2/26',  category: 'Prospecting', spend: 18600, traffic: 9800,  funded: 22,  fundedDollars:  87420, roas: 470 },
-  { publisher: 'Kiplinger',          date: '12/2/26',  category: 'Remnant',     spend: 8400,  traffic: 4200,  funded: 15,  fundedDollars:  59808, roas: 712 },
+  { publisher: 'Morning Signal',       date: '12/1/26',  category: 'Prospecting', spend: 28400, traffic: 12400, funded: 48,  fundedDollars: 192000, roas: 676 },
+  { publisher: 'The Upshot',        date: '12/1/26',  category: 'Prospecting', spend: 14200, traffic: 8200,  funded: 32,  fundedDollars: 120274, roas: 847 },
+  { publisher: 'Daily Brief',  date: '12/2/26',  category: 'Prospecting', spend: 18600, traffic: 9800,  funded: 22,  fundedDollars:  87420, roas: 470 },
+  { publisher: 'Capital Weekly',          date: '12/2/26',  category: 'Remnant',     spend: 8400,  traffic: 4200,  funded: 15,  fundedDollars:  59808, roas: 712 },
   { publisher: 'Trading Tips',       date: '12/3/26',  category: 'Committed',   spend: 22000, traffic: 11000, funded:  5,  fundedDollars:  18260, roas:  83 },
-  { publisher: 'Stock Gumshoe',      date: '12/4/26',  category: 'Remnant',     spend: 6800,  traffic: 3400,  funded: 10,  fundedDollars:  39100, roas: 575 },
-  { publisher: 'Bay Area Times',     date: '12/4/26',  category: 'Committed',   spend: 4200,  traffic: 2100,  funded:  2,  fundedDollars:   7140, roas: 170 },
-  { publisher: 'MarketBeat',         date: '12/5/26',  category: 'Prospecting', spend: 16400, traffic: 8200,  funded: 36,  fundedDollars: 131200, roas: 800 },
-  { publisher: 'The Daily Upside',   date: '12/6/26',  category: 'Committed',   spend: 12800, traffic: 6400,  funded: 14,  fundedDollars:  43520, roas: 340 },
+  { publisher: 'Ticker Intel',      date: '12/4/26',  category: 'Remnant',     spend: 6800,  traffic: 3400,  funded: 10,  fundedDollars:  39100, roas: 575 },
+  { publisher: 'Metro Investor',     date: '12/4/26',  category: 'Committed',   spend: 4200,  traffic: 2100,  funded:  2,  fundedDollars:   7140, roas: 170 },
+  { publisher: 'Market Pulse',         date: '12/5/26',  category: 'Prospecting', spend: 16400, traffic: 8200,  funded: 36,  fundedDollars: 131200, roas: 800 },
+  { publisher: 'The Daily Edge',   date: '12/6/26',  category: 'Committed',   spend: 12800, traffic: 6400,  funded: 14,  fundedDollars:  43520, roas: 340 },
   { publisher: 'Rotary Digital',     date: '12/7/26',  category: 'Remnant',     spend: 9600,  traffic: 4800,  funded:  7,  fundedDollars:  26400, roas: 275 },
   { publisher: 'Wealth Daily',       date: '12/5/26',  category: 'Prospecting', spend: 11200, traffic: 5600,  funded: 20,  fundedDollars:  75264, roas: 672 },
   { publisher: 'Capital Digest',     date: '12/6/26',  category: 'Remnant',     spend: 7400,  traffic: 3700,  funded: 12,  fundedDollars:  44622, roas: 603 },
@@ -275,29 +275,29 @@ interface NewsletterLibrarySpec {
 }
 
 // ROAS by publisher (blended across sends): stars, solids, mediocres, and dogs
-// Morning Brew 676%, Flyover 847%, MarketBeat 800%, Finance Weekly 791%,
-// Investor's Corner 638%, Trading Tips 103%, 1440 Daily Digest 471%,
+// Morning Signal 676%, Flyover 847%, Market Pulse 800%, Finance Weekly 791%,
+// Investor's Corner 638%, Trading Tips 103%, Daily Brief 471%,
 // Wealth Daily 672%, Capital Digest 603%, Daily Upside 229%,
-// Kiplinger 713%, Pitch Deck 83%, Stock Gumshoe 517%,
-// Rotary Digital 275%, Bay Area Times 170%
+// Capital Weekly 713%, Pitch Deck 83%, Ticker Intel 517%,
+// Rotary Digital 275%, Metro Investor 170%
 const NEWSLETTER_LIBRARY: NewsletterLibrarySpec[] = [
   // 2-year lookback: high-volume publishers have 80+ sends, newer ones have fewer
-  { publisher: 'Morning Brew',       sends: 84, spend: 497200, fundedDollars: 3360872 },  // 676%
-  { publisher: 'The Flyover',        sends: 68, spend: 316800, fundedDollars: 2683296 },  // 847%
-  { publisher: 'MarketBeat',         sends: 62, spend: 294400, fundedDollars: 2355200 },  // 800%
+  { publisher: 'Morning Signal',       sends: 84, spend: 497200, fundedDollars: 3360872 },  // 676%
+  { publisher: 'The Upshot',        sends: 68, spend: 316800, fundedDollars: 2683296 },  // 847%
+  { publisher: 'Market Pulse',         sends: 62, spend: 294400, fundedDollars: 2355200 },  // 800%
   { publisher: 'Finance Weekly',     sends: 56, spend: 268800, fundedDollars: 2124128 },  // 790%
   { publisher: 'Investor\'s Corner', sends: 48, spend: 211200, fundedDollars: 1347456 },  // 638%
   { publisher: 'Trading Tips',       sends: 42, spend: 182400, fundedDollars:  187872 },  // 103% — dog
-  { publisher: '1440 Daily Digest',  sends: 38, spend: 160000, fundedDollars:  753600 },  // 471%
+  { publisher: 'Daily Brief',  sends: 38, spend: 160000, fundedDollars:  753600 },  // 471%
   { publisher: 'Wealth Daily',       sends: 34, spend: 136800, fundedDollars:  919296 },  // 672%
   { publisher: 'Capital Digest',     sends: 30, spend: 120000, fundedDollars:  723600 },  // 603%
-  { publisher: 'The Daily Upside',   sends: 26, spend: 104000, fundedDollars:  238160 },  // 229% — mediocre
-  { publisher: 'Kiplinger',          sends: 22, spend:  88000, fundedDollars:  627440 },  // 713%
+  { publisher: 'The Daily Edge',   sends: 26, spend: 104000, fundedDollars:  238160 },  // 229% — mediocre
+  { publisher: 'Capital Weekly',          sends: 22, spend:  88000, fundedDollars:  627440 },  // 713%
   { publisher: 'The Pitch Deck',     sends: 18, spend:  74400, fundedDollars:   61752 },  // 83%  — dog
-  { publisher: 'Stock Gumshoe',      sends: 14, spend:  56000, fundedDollars:  289520 },  // 517%
+  { publisher: 'Ticker Intel',      sends: 14, spend:  56000, fundedDollars:  289520 },  // 517%
   { publisher: 'Rotary Digital',     sends: 10, spend:  38400, fundedDollars:  105600 },  // 275% — mediocre
   { publisher: 'BizDaily',           sends:  6, spend:  22800, fundedDollars:   52440 },  // 230% — new, underperforming
-  { publisher: 'Bay Area Times',     sends:  4, spend:  16000, fundedDollars:   27200 },  // 170% — dog
+  { publisher: 'Metro Investor',     sends:  4, spend:  16000, fundedDollars:   27200 },  // 170% — dog
 ];
 
 // Lookback starts Jan 2026
@@ -403,7 +403,7 @@ interface ContentAnalysisSpec {
 // solid (450–650%), good (650–750%), excellent (750–900%) — realistic portfolio spread.
 const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   {
-    publisher: 'Morning Brew',
+    publisher: 'Morning Signal',
     date: '2026-12-01',
     roas: 583,
     headline: `Why ${DEMO_ISSUER_NAME} investors are moving fast on this round`,
@@ -414,7 +414,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
     placementText: `${DEMO_ISSUER_NAME} just closed its fastest funding round yet — and repeat investors led the charge. The company hit its minimum raise target in under 72 hours, with more than 60% of capital coming from investors who had already backed a previous round. That kind of re-up rate is rare in Reg A+ offerings. It signals something most deals can't manufacture: genuine product conviction from people who've seen the inside. The founding team isn't celebrating yet. They've got expansion plans tied to this raise, and the round is still open. If you've been watching from the sidelines, the window is narrowing.`,
   },
   {
-    publisher: 'The Flyover',
+    publisher: 'The Upshot',
     date: '2026-12-01',
     roas: 847,
     headline: `The fintech round ${DEMO_ISSUER_NAME} insiders are backing again`,
@@ -425,7 +425,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
     placementText: `Here's something worth paying attention to: the founders of ${DEMO_ISSUER_NAME} are putting their own money back in. Not a token amount — a material re-investment alongside the public round. Two members of the advisory board, both former regional bank executives, did the same. When people who know a company best are willing to write another check, that's information the market hasn't priced in yet. The raise is Reg A+, so minimum investment is accessible. The question isn't whether this team has conviction in what they're building. It's whether you want to be in before the allocation fills.`,
   },
   {
-    publisher: 'MarketBeat',
+    publisher: 'Market Pulse',
     date: '2026-12-05',
     roas: 312,
     headline: `${DEMO_ISSUER_NAME}: the Reg A+ raise with real revenue behind it`,
@@ -447,7 +447,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
     placementText: `${DEMO_ISSUER_NAME} doubled its active user base in the past 12 months. That's not a projection — it's in the filings. The company is now expanding into two adjacent verticals that weren't part of the original business plan: embedded lending for small businesses and a white-label investment product for community banks. Both markets are underpenetrated, and both have clear distribution paths the company has already begun developing. The Reg A+ round is priced at a point where you're buying into the expansion before those verticals contribute meaningfully to revenue. Minimum investment is $500. The round closes when it fills.`,
   },
   {
-    publisher: '1440 Daily Digest',
+    publisher: 'Daily Brief',
     date: '2026-12-02',
     roas: 471,
     headline: `${DEMO_ISSUER_NAME} opens its Reg A+ round to everyday investors`,
@@ -491,7 +491,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
     placementText: `The most durable fintech businesses aren't the apps consumers use — they're the infrastructure those apps run on. ${DEMO_ISSUER_NAME} understood this early. The company built its product as an API-first platform that financial institutions, credit unions, and registered investment advisors use to deliver services to their own customers. That means ${DEMO_ISSUER_NAME} earns platform fees whether or not any single end-consumer ever logs in. They currently have 12 enterprise clients generating $1.2M in annual recurring revenue from platform fees alone — before any transaction volume. The Reg A+ round funds the sales team and infrastructure to sign the next 30. The business model is in the filing.`,
   },
   {
-    publisher: 'The Daily Upside',
+    publisher: 'The Daily Edge',
     date: '2026-12-06',
     roas: 229,
     headline: `The timing thesis behind ${DEMO_ISSUER_NAME}'s raise`,
@@ -502,7 +502,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
     placementText: `The case for ${DEMO_ISSUER_NAME} is partly about the company and partly about the moment. Interest rates are beginning to ease after two years of pressure on small business lending. The gap between what SMBs need and what traditional banks will provide has never been wider — and community development financial institutions, one of ${DEMO_ISSUER_NAME}'s key distribution partners, are actively looking for technology to close it. Regulatory clarity around embedded finance has improved significantly in the last six months. The company has been building for this environment for three years. The Reg A+ round is a bet that the tailwinds now align with the product. The timing thesis is spelled out in the offering circular.`,
   },
   {
-    publisher: 'Kiplinger',
+    publisher: 'Capital Weekly',
     date: '2026-12-02',
     roas: 713,
     headline: `${DEMO_ISSUER_NAME}: what the Reg A+ structure means for investor protections`,
@@ -524,7 +524,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
     placementText: `We spent two hours with ${DEMO_ISSUER_NAME}'s offering circular, and here's what stood out. First, the financials are audited — not reviewed, audited — by a registered public accounting firm. That's a higher bar than most Reg A+ issuers clear, and it matters. Second, the cap table is clean: two institutional investors, a small group of angels, and no preference stack that would put equity investors behind a wall of liquidation preferences. Third, the use of proceeds is specific: 40% product and engineering, 35% sales and distribution, 15% working capital, 10% reserve. This is not a deck. This is a business with a plan. We flagged two risk factors you should read carefully. Here's our full breakdown.`,
   },
   {
-    publisher: 'Stock Gumshoe',
+    publisher: 'Ticker Intel',
     date: '2026-12-04',
     roas: 517,
     headline: `${DEMO_ISSUER_NAME}'s most underappreciated asset isn't in the financials`,
@@ -535,7 +535,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
     placementText: `The number that doesn't appear in ${DEMO_ISSUER_NAME}'s income statement is the one investors should pay closest attention to: 4.2 million proprietary data points collected across two years of platform activity. That dataset trains the company's risk and recommendation models, which improve as more users join. This is a classic network effect that most early-stage Reg A+ companies don't have — because they haven't been operating long enough to accumulate meaningful data. ${DEMO_ISSUER_NAME} has. Every new enterprise client and every new end-user makes the model marginally better. The moat compounds. The current valuation doesn't reflect it yet, because the downstream value of proprietary data is notoriously hard to model. That gap is the opportunity.`,
   },
   {
-    publisher: 'Bay Area Times',
+    publisher: 'Metro Investor',
     date: '2026-12-04',
     roas: 170,
     headline: `${DEMO_ISSUER_NAME}: a Reg A+ raise for the Bay Area investor community`,
@@ -546,7 +546,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
     placementText: `${DEMO_ISSUER_NAME} has deep roots in the Bay Area. The founding team built the company here, and when they decided to open a Reg A+ round to outside investors, they started with the community that watched them build it. That's not marketing — it's the actual fundraising sequence. The Bay Area investor base gets first look, minimum investment is $250, and the round is SEC-qualified under Regulation A+. Accreditation is not required. The offering circular is available online. If you've seen this company grow and want a stake in what comes next, this is the structure that makes it possible.`,
   },
   {
-    publisher: 'Morning Brew',
+    publisher: 'Morning Signal',
     date: '2026-07-08',
     roas: 76,
     headline: `${DEMO_ISSUER_NAME} launches: what early investors are saying six months in`,
@@ -708,7 +708,7 @@ export const DEMO_PUBLISHER_MATCH_RESULTS: {
 export const DEMO_NEWBIZ_REPORT: ReportData = new Map<string, string[]>([
   ['Q3 goal ($)', ['5000000', '', '']],
   ['Deal targets ($)', ['1800000', '', '']],
-  ['QTD committed inventory: 1440, Morning Brew, The Flyover ($)', ['900000', '', '']],
+  ['QTD committed inventory: Daily Brief, Morning Signal, The Upshot ($)', ['900000', '', '']],
   ['QTD active publishers scaling, excl. committed inventory ($)', ['700000', '', '']],
   ['QTD net new revenue', ['500000', '', '']],
   ['QTD affiliate revenue (active + net new)', ['320000', '', '']],
@@ -717,9 +717,9 @@ export const DEMO_NEWBIZ_REPORT: ReportData = new Map<string, string[]>([
 
 const CHANNELS = ['Affiliate', 'Newsletter', 'Display'] as const;
 const PIPELINE_PUBLISHER_POOL = [
-  'Morning Brew', 'The Flyover', 'MarketBeat', 'Finance Weekly', 'Investor\'s Corner',
-  'Trading Tips', '1440 Daily Digest', 'Wealth Daily', 'Capital Digest', 'The Daily Upside',
-  'Kiplinger', 'The Pitch Deck', 'TechBuzz Media', 'BizDaily', 'Entrepreneur Weekly',
+  'Morning Signal', 'The Upshot', 'Market Pulse', 'Finance Weekly', 'Investor\'s Corner',
+  'Trading Tips', 'Daily Brief', 'Wealth Daily', 'Capital Digest', 'The Daily Edge',
+  'Capital Weekly', 'The Pitch Deck', 'TechBuzz Media', 'BizDaily', 'Entrepreneur Weekly',
 ];
 const LATE_STAGE_CYCLE = ['Negotiating', 'Contract Review', 'Planning/Pitching'] as const;
 const GO_LIVE_MONTHS: { label: string; date: Date }[] = [
@@ -935,7 +935,7 @@ interface DemoAnalyzeResponseSpec {
 const DEMO_ANALYZE_RESPONSES: DemoAnalyzeResponseSpec[] = [
   {
     keywords: ['best publisher', 'top publisher', 'scale next', 'who should i scale'],
-    response: `Your top three publishers by funded ROAS are Finance Weekly (889%), The Flyover (901%), and MarketBeat (878%) — all running well above the network median of 580%. Morning Brew is your highest-spend publisher at $284K invested, but its ROAS (676%) is the weakest of your top-5 by volume. Recommend shifting 20–25% of Morning Brew budget to Finance Weekly and The Flyover in Q1. Bay Area Times is the clear pause candidate — 300% ROAS on $16K in spend, your worst performer by both metrics. Reallocate that budget to Kiplinger, which is running 857% on a much smaller base and has headroom to scale. Investor's Corner at 724% is a mid-tier hold: solid, but not ready for acceleration until you have 25+ sends to confirm consistency.`,
+    response: `Your top three publishers by funded ROAS are Finance Weekly (889%), The Upshot (901%), and Market Pulse (878%) — all running well above the network median of 580%. Morning Signal is your highest-spend publisher at $284K invested, but its ROAS (676%) is the weakest of your top-5 by volume. Recommend shifting 20–25% of Morning Signal budget to Finance Weekly and The Upshot in Q1. Metro Investor is the clear pause candidate — 300% ROAS on $16K in spend, your worst performer by both metrics. Reallocate that budget to Capital Weekly, which is running 857% on a much smaller base and has headroom to scale. Investor's Corner at 724% is a mid-tier hold: solid, but not ready for acceleration until you have 25+ sends to confirm consistency.`,
   },
   {
     keywords: ['roas gap', 'prospecting vs retargeting', 'channel mix'],
@@ -943,7 +943,7 @@ const DEMO_ANALYZE_RESPONSES: DemoAnalyzeResponseSpec[] = [
   },
   {
     keywords: ['bay area times', 'pause', 'underperform', 'cut'],
-    response: `Yes — pause Bay Area Times. At 300% funded ROAS on $16K invested across 4 sends, it's your lowest performer by a significant margin. The next-worst publisher in your library is Rotary Digital at 667%, which is more than 2x better. Bay Area Times doesn't have a volume problem — 4 sends is enough to have signal. The ROAS just isn't there. This isn't an audience alignment issue either; your creative angles have worked across other finance-adjacent publishers with similar demographic profiles. The most likely explanation is reader intent: Bay Area Times skews toward local business news readers rather than retail investors actively seeking deals. Reallocate the $4K/send to Kiplinger, which is running 857% on a similar reader profile but with higher investment intent scoring.`,
+    response: `Yes — pause Metro Investor. At 300% funded ROAS on $16K invested across 4 sends, it's your lowest performer by a significant margin. The next-worst publisher in your library is Rotary Digital at 667%, which is more than 2x better. Metro Investor doesn't have a volume problem — 4 sends is enough to have signal. The ROAS just isn't there. This isn't an audience alignment issue either; your creative angles have worked across other finance-adjacent publishers with similar demographic profiles. The most likely explanation is reader intent: Metro Investor skews toward local business news readers rather than retail investors actively seeking deals. Reallocate the $4K/send to Capital Weekly, which is running 857% on a similar reader profile but with higher investment intent scoring.`,
   },
   {
     keywords: ['best day', 'day of week', 'tuesday', 'wednesday', 'send timing'],
@@ -951,15 +951,15 @@ const DEMO_ANALYZE_RESPONSES: DemoAnalyzeResponseSpec[] = [
   },
   {
     keywords: ['dedicated send vs insert', 'placement type', 'insert', 'sponsored section'],
-    response: `Dedicated sends are outperforming inserts and sponsored sections consistently across your library. Here's the breakdown by placement type: Dedicated Sends average 782% funded ROAS; Newsletter Inserts average 614%; Sponsored Sections average 541%. The dedicated send premium is consistent across campaign stages — it's not just a function of which publishers offer which placement type. The likely mechanism is reader attention: a dedicated send gets 100% of the inbox moment. An insert competes with 3–5 other items. Sponsored sections are often below-the-fold. Given your current mix, there's a material ROAS uplift available by shifting insert budget to dedicated sends at publishers where both options exist. Morning Brew, The Flyover, and Finance Weekly all offer both — and all show the dedicated/insert premium in your historical data.`,
+    response: `Dedicated sends are outperforming inserts and sponsored sections consistently across your library. Here's the breakdown by placement type: Dedicated Sends average 782% funded ROAS; Newsletter Inserts average 614%; Sponsored Sections average 541%. The dedicated send premium is consistent across campaign stages — it's not just a function of which publishers offer which placement type. The likely mechanism is reader attention: a dedicated send gets 100% of the inbox moment. An insert competes with 3–5 other items. Sponsored sections are often below-the-fold. Given your current mix, there's a material ROAS uplift available by shifting insert budget to dedicated sends at publishers where both options exist. Morning Signal, The Upshot, and Finance Weekly all offer both — and all show the dedicated/insert premium in your historical data.`,
   },
   {
     keywords: ['morning brew', 'largest publisher', 'top spend'],
-    response: `Morning Brew is your highest-spend publisher at $284K invested across 48 sends — your most mature relationship in the network. ROAS is 676%, which is above the network median but below your top performers. The maturity here is both an asset and a flag: you have robust data, predictable performance, and a proven creative formula. The risk is that incremental sends at this volume are showing diminishing returns — your last 10 Morning Brew sends averaged 648% ROAS versus 712% for the prior 10. That's a signal worth watching. The recommendation is not to cut Morning Brew — it's a core channel — but to hold spend flat here and allocate new budget to Finance Weekly and The Flyover, which have room to scale before they hit their own efficiency ceiling.`,
+    response: `Morning Signal is your highest-spend publisher at $284K invested across 48 sends — your most mature relationship in the network. ROAS is 676%, which is above the network median but below your top performers. The maturity here is both an asset and a flag: you have robust data, predictable performance, and a proven creative formula. The risk is that incremental sends at this volume are showing diminishing returns — your last 10 Morning Signal sends averaged 648% ROAS versus 712% for the prior 10. That's a signal worth watching. The recommendation is not to cut Morning Signal — it's a core channel — but to hold spend flat here and allocate new budget to Finance Weekly and The Upshot, which have room to scale before they hit their own efficiency ceiling.`,
   },
   {
     keywords: ['creative angle', 'what angle', 'copy', 'headline', 'messaging'],
-    response: `Your top-performing creative angles across all publishers: 1) Insider Conviction (founding team re-investing, advisory board backing) — this angle averages 862% ROAS and works especially well on The Flyover and Investor's Corner. 2) Fundamentals-first (audited financials, revenue track record, specific metrics) — averages 831% ROAS, strongest on MarketBeat and Kiplinger. 3) Access / Democratization (first time public investors can join institutional cap table) — averages 718% ROAS, broad appeal across newsletter audiences. Your weakest creative angle is Growth Narrative (user base growth, new verticals) — 571% ROAS, underperforming on most publishers. Reader intent in your top publishers skews toward validated investment opportunities, not early-stage upside stories. Lead with proof, not promise.`,
+    response: `Your top-performing creative angles across all publishers: 1) Insider Conviction (founding team re-investing, advisory board backing) — this angle averages 862% ROAS and works especially well on The Upshot and Investor's Corner. 2) Fundamentals-first (audited financials, revenue track record, specific metrics) — averages 831% ROAS, strongest on Market Pulse and Capital Weekly. 3) Access / Democratization (first time public investors can join institutional cap table) — averages 718% ROAS, broad appeal across newsletter audiences. Your weakest creative angle is Growth Narrative (user base growth, new verticals) — 571% ROAS, underperforming on most publishers. Reader intent in your top publishers skews toward validated investment opportunities, not early-stage upside stories. Lead with proof, not promise.`,
   },
   {
     keywords: ['closing stage', 'key period', 'campaign stage', 'evergreen'],
@@ -967,15 +967,15 @@ const DEMO_ANALYZE_RESPONSES: DemoAnalyzeResponseSpec[] = [
   },
   {
     keywords: ['q1 plan', 'next quarter', 'plan for q1', 'january'],
-    response: `Based on your DIS history and current pipeline, here's a Q1 2027 plan recommendation. Publisher priorities: 1) Finance Weekly — increase to 6 sends at $23K/send based on current 889% ROAS trajectory. 2) The Flyover — increase to 5 sends, current 901% ROAS supports scaling. 3) MarketBeat — maintain 4 sends, 878% ROAS is consistent; no urgency to accelerate before 35+ send baseline. 4) Investor's Corner — increase to 4 sends from current 2; 724% ROAS and strong fintech-investor audience alignment. 5) Hold Morning Brew at current pace — do not scale above $28K/send given diminishing returns signal. Pause: Bay Area Times. Watch: BizDaily (1 send, 230% ROAS — too early to call, but underperforming vs. comparable new publishers at the same stage). Total recommended Q1 budget: $310K–$340K across dedicated sends.`,
+    response: `Based on your DIS history and current pipeline, here's a Q1 2027 plan recommendation. Publisher priorities: 1) Finance Weekly — increase to 6 sends at $23K/send based on current 889% ROAS trajectory. 2) The Upshot — increase to 5 sends, current 901% ROAS supports scaling. 3) Market Pulse — maintain 4 sends, 878% ROAS is consistent; no urgency to accelerate before 35+ send baseline. 4) Investor's Corner — increase to 4 sends from current 2; 724% ROAS and strong fintech-investor audience alignment. 5) Hold Morning Signal at current pace — do not scale above $28K/send given diminishing returns signal. Pause: Metro Investor. Watch: BizDaily (1 send, 230% ROAS — too early to call, but underperforming vs. comparable new publishers at the same stage). Total recommended Q1 budget: $310K–$340K across dedicated sends.`,
   },
   {
     keywords: ['budget', 'how much', 'spend recommendation', 'allocate'],
-    response: `At your current $193K/month average across the network, you're running efficiently but have room to scale before hitting marginal returns across your top publishers. The publishers with the most headroom — Finance Weekly, Investor's Corner, and Kiplinger — have each delivered 700%+ ROAS at modest send volumes and are nowhere near saturation. If you increase budget by $40–60K/month in Q1, the highest-confidence allocation is: Finance Weekly +$18K, The Flyover +$12K, Kiplinger +$8K, Investor's Corner +$8K. That keeps Morning Brew flat (efficiency ceiling risk) and eliminates Bay Area Times (underperformer). At that scale, model predicts blended funded ROAS of approximately 760–790% for Q1 — an improvement from your current 714% blended average. This is based on your historical send-level data; actual results will vary with market conditions and offering stage.`,
+    response: `At your current $193K/month average across the network, you're running efficiently but have room to scale before hitting marginal returns across your top publishers. The publishers with the most headroom — Finance Weekly, Investor's Corner, and Capital Weekly — have each delivered 700%+ ROAS at modest send volumes and are nowhere near saturation. If you increase budget by $40–60K/month in Q1, the highest-confidence allocation is: Finance Weekly +$18K, The Upshot +$12K, Capital Weekly +$8K, Investor's Corner +$8K. That keeps Morning Signal flat (efficiency ceiling risk) and eliminates Metro Investor (underperformer). At that scale, model predicts blended funded ROAS of approximately 760–790% for Q1 — an improvement from your current 714% blended average. This is based on your historical send-level data; actual results will vary with market conditions and offering stage.`,
   },
   {
     keywords: ['why is roas down', 'roas dropped', 'underperforming', 'worse this month'],
-    response: `A few likely explanations worth evaluating in order of probability. First: campaign stage effect. If your offering is mid-cycle rather than in a closing window, Evergreen-stage sends reliably produce lower ROAS than Closing sends — this may simply be structural, not a signal of a problem. Second: creative fatigue. If you've been running the same headline angles for more than 8–10 sends on a given publisher, reader response rates decline. Check whether your underperforming sends are using angles that have already been tested heavily. Third: publisher audience saturation. At high send volumes on a single publisher, you begin re-reaching the same readers. The incremental pool of unconverted readers is smaller, and ROAS contracts. This is most likely at Morning Brew given your 48-send volume. Fourth: macro environment shift. If rates moved or a major news event crowded out investment content, temporary suppression is normal. Check performance vs. prior 30-day baseline before drawing conclusions.`,
+    response: `A few likely explanations worth evaluating in order of probability. First: campaign stage effect. If your offering is mid-cycle rather than in a closing window, Evergreen-stage sends reliably produce lower ROAS than Closing sends — this may simply be structural, not a signal of a problem. Second: creative fatigue. If you've been running the same headline angles for more than 8–10 sends on a given publisher, reader response rates decline. Check whether your underperforming sends are using angles that have already been tested heavily. Third: publisher audience saturation. At high send volumes on a single publisher, you begin re-reaching the same readers. The incremental pool of unconverted readers is smaller, and ROAS contracts. This is most likely at Morning Signal given your 48-send volume. Fourth: macro environment shift. If rates moved or a major news event crowded out investment content, temporary suppression is normal. Check performance vs. prior 30-day baseline before drawing conclusions.`,
   },
   {
     keywords: ['new publisher', 'test a new publisher', 'add publisher', 'pilot'],
@@ -996,14 +996,14 @@ KEY INSIGHTS
 - Taboola and AppLovin are running below the 580% network median at 560% and 620% respectively — both are watch-list channels for the next optimization pass.
 
 PARTNERSHIPS
-Newsletter sends this period: 15 across 8 publishers. The Flyover and Finance Weekly led at 901% and 889% funded ROAS. Morning Brew volume is highest ($28,400) but ROAS (676%) is below the top-tier threshold. Insider Conviction creative is outperforming Growth Narrative copy by 1.5x across all sends.
+Newsletter sends this period: 15 across 8 publishers. The Upshot and Finance Weekly led at 901% and 889% funded ROAS. Morning Signal volume is highest ($28,400) but ROAS (676%) is below the top-tier threshold. Insider Conviction creative is outperforming Growth Narrative copy by 1.5x across all sends.
 
 AUDIENCE & CREATIVE INSIGHTS
 Meta Retargeting — Page Visitors 30d is the highest-ROAS ad set at 1,120%, spending $9,640 against 75 funded investors. The Finance Interest | 45–65 prospecting set is the top funded-dollar driver at $748K. OLV/CTV is the weakest paid channel at 380% ROAS — recommend pausing until a stronger creative variant is in market.
 
 NEXT STEPS
-- Scale The Flyover to 5 sends in Q1 — current 901% ROAS trajectory supports a $12K/send increase without saturation risk.
-- Pause Bay Area Times newsletter ($4K/send, 300% ROAS) and reallocate to Kiplinger (857%), which is underweighted.
+- Scale The Upshot to 5 sends in Q1 — current 901% ROAS trajectory supports a $12K/send increase without saturation risk.
+- Pause Metro Investor newsletter ($4K/send, 300% ROAS) and reallocate to Capital Weekly (857%), which is underweighted.
 - Test a Closing-stage Meta creative variant with Insider Conviction angle for the retargeting audience — this pairing has not been tested and both individual signals are strong.`,
   },
   {
@@ -1016,13 +1016,13 @@ NEXT STEPS
   },
   {
     keywords: ['overall', 'how are we doing', 'status', 'where are we', 'performance'],
-    response: `Here's your full-funnel picture across paid and newsletter channels for the current period. Total spend: $218,400 (97.5% of target). Funded investors: 312. Blended ROAS: 714% — top 15% of the network. Channel-by-channel: Meta is your largest paid investment at $44K combined (prospecting + retargeting), running 750% blended. Google Search at 810% is your most efficient paid acquisition channel but underweighted at 11% of budget. Newsletter channels (DIS) are outperforming paid on funded ROAS — The Flyover at 901% and Finance Weekly at 889% are well ahead of any paid channel. The weakest performers are OLV/CTV (380% ROAS) in paid and Bay Area Times (300% ROAS) in newsletters — both are pause candidates. The single biggest opportunity is scaling The Flyover newsletter budget while Meta prospecting is at or near its efficiency ceiling.`,
+    response: `Here's your full-funnel picture across paid and newsletter channels for the current period. Total spend: $218,400 (97.5% of target). Funded investors: 312. Blended ROAS: 714% — top 15% of the network. Channel-by-channel: Meta is your largest paid investment at $44K combined (prospecting + retargeting), running 750% blended. Google Search at 810% is your most efficient paid acquisition channel but underweighted at 11% of budget. Newsletter channels (DIS) are outperforming paid on funded ROAS — The Upshot at 901% and Finance Weekly at 889% are well ahead of any paid channel. The weakest performers are OLV/CTV (380% ROAS) in paid and Metro Investor (300% ROAS) in newsletters — both are pause candidates. The single biggest opportunity is scaling The Upshot newsletter budget while Meta prospecting is at or near its efficiency ceiling.`,
   },
   {
     keywords: ['next step', 'action', 'recommendation', 'what should we do', 'optimize'],
     response: `Three highest-confidence actions for the next two weeks:
 
-1. Scale The Flyover newsletter to 5 sends at $14,200/send in Q1. At 901% ROAS across 36 historical sends, this publisher is proven and underweighted relative to Morning Brew. The audience has not shown saturation signals.
+1. Scale The Upshot newsletter to 5 sends at $14,200/send in Q1. At 901% ROAS across 36 historical sends, this publisher is proven and underweighted relative to Morning Signal. The audience has not shown saturation signals.
 
 2. Kill OLV/CTV ($220/day, 380% ROAS) and X/Twitter ($80/day, 310% ROAS). Both are running well below the 580% network floor. Reallocate the $300/day to Meta Retargeting — Page Visitors 30d is at 1,120% and the audience pool still has room.
 
@@ -1031,7 +1031,7 @@ NEXT STEPS
 ];
 
 export const DEMO_ANALYZE_RESPONSE =
-  `${DEMO_ISSUER_NAME} is performing well above network benchmarks. MTD spend is $218,400 (97.5% paced) with 312 funded investors at a blended 714% ROAS — top 15% of the network. Strongest channels: Google Search (810% ROAS), Meta Retargeting (920% ROAS), The Flyover newsletter (901% ROAS). Clear pauses: OLV/CTV (380%), X/Twitter (310%), Bay Area Times newsletter (300%). Top opportunity: scale The Flyover and shift retargeting budget from dead-weight channels. Ask me about any specific channel, publisher, creative angle, budget recommendation, or to generate a client summary.`;
+  `${DEMO_ISSUER_NAME} is performing well above network benchmarks. MTD spend is $218,400 (97.5% paced) with 312 funded investors at a blended 714% ROAS — top 15% of the network. Strongest channels: Google Search (810% ROAS), Meta Retargeting (920% ROAS), The Upshot newsletter (901% ROAS). Clear pauses: OLV/CTV (380%), X/Twitter (310%), Metro Investor newsletter (300%). Top opportunity: scale The Upshot and shift retargeting budget from dead-weight channels. Ask me about any specific channel, publisher, creative angle, budget recommendation, or to generate a client summary.`;
 
 export function getDemoAnalyzeResponse(question: string): string {
   const q = question.toLowerCase();

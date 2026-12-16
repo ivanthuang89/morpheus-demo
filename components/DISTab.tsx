@@ -4083,7 +4083,7 @@ function IssuerMatchView({
 
       const acc = await streamAnalyze(
         `You are a newsletter partnerships expert. You have historical performance data below. Return ONLY a valid JSON array. No markdown, no backticks, no explanation, no preamble. Start your response with [ and end with ].\n\n${context}${campaignStageSection}${budgetSection}`,
-        `Based on newsletter partnership data from 2024 onwards, recommend the top 10 publishers for ${issuerName}. Rank by predicted ROAS. Return ONLY a valid JSON array with these exact fields: publisher (string), predictedRoas (number, e.g. 350 means 350%), relevantSends (number), bestPlacement (string), reasoning (string). Example: [{"publisher":"Morning Brew","predictedRoas":185,"relevantSends":12,"bestPlacement":"Daily Primary","reasoning":"Strong performer for tech clients"}]`,
+        `Based on newsletter partnership data from 2024 onwards, recommend the top 10 publishers for ${issuerName}. Rank by predicted ROAS. Return ONLY a valid JSON array with these exact fields: publisher (string), predictedRoas (number, e.g. 350 means 350%), relevantSends (number), bestPlacement (string), reasoning (string). Example: [{"publisher":"Morning Signal","predictedRoas":185,"relevantSends":12,"bestPlacement":"Daily Primary","reasoning":"Strong performer for tech clients"}]`,
         abortRef.current.signal,
         () => {},
         issuerName,
@@ -4176,8 +4176,8 @@ function IssuerMatchView({
   }, [results, rows, issuerName]);
 
   const suggestedQuestions = useMemo(() => {
-    const pub1 = results[0]?.publisher ?? 'Morning Brew';
-    const pub2 = results[1]?.publisher ?? '1440 Media';
+    const pub1 = results[0]?.publisher ?? 'Morning Signal';
+    const pub2 = results[1]?.publisher ?? 'Daily Brief Media';
     return [
       `Why was ${pub1} recommended for ${issuerName || 'this issuer'}?`,
       `How has ${pub2} performed historically for similar issuers?`,

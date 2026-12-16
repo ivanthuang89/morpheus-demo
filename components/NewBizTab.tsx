@@ -683,7 +683,7 @@ function ExecutiveLens({ data }: { data: NewBizData }) {
   // Run's "First-run quarter" column: when the sheet already computes an authoritative number,
   // read it instead of re-deriving it.
   const booked =
-    reportNumber(report, 'QTD committed inventory: 1440, Morning Brew, The Flyover ($)') +
+    reportNumber(report, 'QTD committed inventory: Daily Brief, Morning Signal, The Upshot ($)') +
     reportNumber(report, 'QTD active publishers scaling, excl. committed inventory ($)') +
     reportNumber(report, 'QTD net new revenue');
   const affiliateBooked = reportNumber(report, 'QTD affiliate revenue (active + net new)');

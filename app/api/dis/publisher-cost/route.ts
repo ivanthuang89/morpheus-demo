@@ -7,7 +7,7 @@ import { isDemoMode } from '@/lib/demo';
 // is NOT used — verified 99.5-100% empty). fetchNewsletterVariantData is already at variant
 // grain and already drops the synthetic null-variant $0 rows, so no double-counting here.
 //
-// Cost is issuer-specific, not a flat per-placement rate (verified: e.g. Morning Brew's
+// Cost is issuer-specific, not a flat per-placement rate (verified: e.g. Morning Signal's
 // "Daily Brew Primary" ranges $19K-$72K depending on issuer, but is internally consistent
 // per issuer over time). So for each publisher we prefer THIS issuer's own historical
 // bookings; only when that issuer has no direct history at a publisher do we fall back to

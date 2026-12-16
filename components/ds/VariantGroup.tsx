@@ -38,7 +38,7 @@ export interface VariantGroupItem {
 }
 
 export interface VariantGroupProps {
-  /** e.g. "Morning Brew · Daily Brew Primary · 8/15/2026". Usually a plain string;
+  /** e.g. "Morning Signal · Daily Brew Primary · 8/15/2026". Usually a plain string;
    * accepts ReactNode so callers can append e.g. a send-category pill. */
   title: ReactNode;
   items: VariantGroupItem[];

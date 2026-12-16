@@ -144,7 +144,7 @@ function buildSheetsDataForIssuer(scaleMult: number, portalId: string) {
   const daily: SheetRow[] = [];
   const forecast: SheetRow[] = [];
   const start = new Date(2024, 0, 1); // 2-year historical lookback
-  const today = new Date(2026, 11, 8);
+  const today = new Date(2026, 11, 16);
   const end   = new Date(2026, 11, 31);
 
   for (let d = new Date(start); d <= today; d.setDate(d.getDate() + 1)) {

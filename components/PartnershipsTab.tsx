@@ -548,11 +548,11 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
 
   // Helper: look up a PartnershipRow in the content map, matching on issuer via fuzzy substring
   const lookupCaRow = (row: PartnershipRow): ContentAnalysisRow | null => {
-    if (!issuerLower) return null;
-    // Try exact issuer match first, then substring both ways
+    // Try exact issuer match first, then substring both ways; if no issuer context, match on date+publisher+placement only
     const base = `${toIsoDate(row.date)}|${row.publisher.toLowerCase()}|${row.placement.toLowerCase()}`;
     for (const [key, val] of contentMap) {
       if (!key.startsWith(base + '|')) continue;
+      if (!issuerLower) return val; // demo mode: no account context, return first match
       const caIssuer = val.issuer.toLowerCase();
       if (caIssuer === issuerLower || caIssuer.includes(issuerLower) || issuerLower.includes(caIssuer)) {
         return val;
@@ -566,7 +566,7 @@ export default function PartnershipsTab({ dateRange = 'last_30d', customStart = 
   // per side, e.g. "... - Half Send A" vs "... - Half Send B"). The modal pairs these to
   // Looker's own variants (row.variants) by normalized label — see shortVariantLabel below.
   const lookupVariantCaRows = (row: PartnershipRow): ContentAnalysisRow[] => {
-    if (!issuerLower) return [];
+    if (!issuerLower) return contentRows.filter(r => toIsoDate(r.date) === toIsoDate(row.date) && r.publisher.toLowerCase() === row.publisher.toLowerCase());
     const iso = toIsoDate(row.date);
     return contentRows.filter(r => {
       if (toIsoDate(r.date) !== iso) return false;

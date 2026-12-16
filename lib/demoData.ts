@@ -144,8 +144,8 @@ function buildSheetsDataForIssuer(scaleMult: number, portalId: string) {
   const daily: SheetRow[] = [];
   const forecast: SheetRow[] = [];
   const start = new Date(2024, 0, 1); // 2-year historical lookback
-  const today = new Date(2026, 11, 16);
-  const end   = new Date(2026, 11, 31);
+  const today = new Date(); today.setHours(23, 59, 59, 999); // always current date — data stays live
+  const end   = new Date(today); end.setDate(today.getDate() + 15); // 2-week forecast window
 
   for (let d = new Date(start); d <= today; d.setDate(d.getDate() + 1)) {
     const ch   = buildDayChannels(new Date(d), scaleMult, roasMult);
@@ -219,24 +219,65 @@ interface AdNetworkSendSpec {
   roas: number;
 }
 
-// Send log: realistic variance from 83% (dog) to 847% (star)
-const AD_NETWORK_SENDS: AdNetworkSendSpec[] = [
-  { publisher: 'Morning Signal',       date: '12/1/26',  category: 'Prospecting', spend: 28400, traffic: 12400, funded: 48,  fundedDollars: 192000, roas: 676 },
-  { publisher: 'The Upshot',        date: '12/1/26',  category: 'Prospecting', spend: 14200, traffic: 8200,  funded: 32,  fundedDollars: 120274, roas: 847 },
-  { publisher: 'Daily Brief',  date: '12/2/26',  category: 'Prospecting', spend: 18600, traffic: 9800,  funded: 22,  fundedDollars:  87420, roas: 470 },
-  { publisher: 'Capital Weekly',          date: '12/2/26',  category: 'Remnant',     spend: 8400,  traffic: 4200,  funded: 15,  fundedDollars:  59808, roas: 712 },
-  { publisher: 'Trading Tips',       date: '12/3/26',  category: 'Committed',   spend: 22000, traffic: 11000, funded:  5,  fundedDollars:  18260, roas:  83 },
-  { publisher: 'Ticker Intel',      date: '12/4/26',  category: 'Remnant',     spend: 6800,  traffic: 3400,  funded: 10,  fundedDollars:  39100, roas: 575 },
-  { publisher: 'Metro Investor',     date: '12/4/26',  category: 'Committed',   spend: 4200,  traffic: 2100,  funded:  2,  fundedDollars:   7140, roas: 170 },
-  { publisher: 'Market Pulse',         date: '12/5/26',  category: 'Prospecting', spend: 16400, traffic: 8200,  funded: 36,  fundedDollars: 131200, roas: 800 },
-  { publisher: 'The Daily Edge',   date: '12/6/26',  category: 'Committed',   spend: 12800, traffic: 6400,  funded: 14,  fundedDollars:  43520, roas: 340 },
-  { publisher: 'Rotary Digital',     date: '12/7/26',  category: 'Remnant',     spend: 9600,  traffic: 4800,  funded:  7,  fundedDollars:  26400, roas: 275 },
-  { publisher: 'Wealth Daily',       date: '12/5/26',  category: 'Prospecting', spend: 11200, traffic: 5600,  funded: 20,  fundedDollars:  75264, roas: 672 },
-  { publisher: 'Capital Digest',     date: '12/6/26',  category: 'Remnant',     spend: 7400,  traffic: 3700,  funded: 12,  fundedDollars:  44622, roas: 603 },
-  { publisher: 'Finance Weekly',     date: '12/7/26',  category: 'Prospecting', spend: 19800, traffic: 9900,  funded: 44,  fundedDollars: 158400, roas: 800 },
-  { publisher: 'The Pitch Deck',     date: '12/3/26',  category: 'Committed',   spend: 13600, traffic: 6800,  funded:  3,  fundedDollars:  11288, roas:  83 },
-  { publisher: 'Investor\'s Corner', date: '12/4/26',  category: 'Prospecting', spend: 21000, traffic: 10500, funded: 32,  fundedDollars: 131040, roas: 624 },
+// Send log: dates generated relative to today so Last 7d / Last 30d always have data
+// regardless of when the demo is opened. 30 sends spread across the last 28 days.
+function buildSendDate(daysAgo: number): string {
+  const d = new Date(); d.setDate(d.getDate() - daysAgo);
+  return `${d.getMonth() + 1}/${d.getDate()}/${String(d.getFullYear()).slice(2)}`;
+}
+
+// Template: [publisher, daysAgo, category, spend, traffic, funded, fundedDollars, roas]
+// daysAgo spreads sends across last 28 days — always recent regardless of open date
+const SEND_TEMPLATES: [string, number, string, number, number, number, number, number][] = [
+  ['Morning Signal',     0,  'Prospecting', 29600, 12900, 50, 199000, 672],
+  ['The Upshot',         0,  'Prospecting', 15000,  8700, 34, 128520, 857],
+  ['Finance Weekly',     1,  'Prospecting', 20600, 10300, 46, 164700, 800],
+  ['Morning Signal',     1,  'Prospecting', 31200, 13600, 52, 208000, 667],
+  ['Rotary Digital',     2,  'Remnant',     10200,  5100,  8,  28560, 280],
+  ['Capital Digest',     2,  'Remnant',      8100,  4050, 13,  48360, 597],
+  ['Daily Brief',        3,  'Prospecting', 19800,  9900, 24,  96000, 485],
+  ['The Daily Edge',     3,  'Committed',   13400,  6700, 15,  46350, 346],
+  ['Market Pulse',       4,  'Prospecting', 17600,  8800, 39, 141120, 802],
+  ['Trading Tips',       4,  'Committed',   23000, 11500,  6,  21060,  92],
+  ['Ticker Intel',       5,  'Remnant',      7200,  3600, 11,  41800, 581],
+  ['The Upshot',         5,  'Prospecting', 15600,  9000, 36, 136080, 872],
+  ['Wealth Daily',       6,  'Prospecting', 12400,  6200, 22,  83160, 671],
+  ['Investor\'s Corner', 6,  'Prospecting', 22800, 11400, 35, 142800, 626],
+  ['Capital Weekly',     7,  'Remnant',      9200,  4600, 17,  64400, 700],
+  ['Finance Weekly',     7,  'Prospecting', 21400, 10700, 47, 169890, 794],
+  ['Morning Signal',     8,  'Prospecting', 28400, 12400, 48, 192000, 676],
+  ['The Upshot',         8,  'Prospecting', 14200,  8200, 32, 120274, 847],
+  ['Finance Weekly',     9,  'Prospecting', 19800,  9900, 44, 158400, 800],
+  ['Rotary Digital',     9,  'Remnant',      9600,  4800,  7,  26400, 275],
+  ['Capital Digest',    10,  'Remnant',      7400,  3700, 12,  44622, 603],
+  ['The Daily Edge',    10,  'Committed',   12800,  6400, 14,  43520, 340],
+  ['Market Pulse',      11,  'Prospecting', 16400,  8200, 36, 131200, 800],
+  ['Wealth Daily',      11,  'Prospecting', 11200,  5600, 20,  75264, 672],
+  ['Daily Brief',       14,  'Prospecting', 18600,  9800, 22,  87420, 470],
+  ['Capital Weekly',    14,  'Remnant',      8400,  4200, 15,  59808, 712],
+  ['Investor\'s Corner',15,  'Prospecting', 21000, 10500, 32, 131040, 624],
+  ['Ticker Intel',      15,  'Remnant',      6800,  3400, 10,  39100, 575],
+  ['Metro Investor',    16,  'Committed',    4200,  2100,  2,   7140, 170],
+  ['Trading Tips',      16,  'Committed',   22000, 11000,  5,  18260,  83],
+  ['The Pitch Deck',    18,  'Committed',   13600,  6800,  3,  11288,  83],
+  ['Morning Signal',    21,  'Prospecting', 26800, 11700, 45, 180000, 672],
+  ['Finance Weekly',    21,  'Prospecting', 18400,  9200, 41, 147200, 800],
+  ['The Upshot',        24,  'Prospecting', 13800,  7900, 30, 113700, 823],
+  ['Capital Digest',    24,  'Remnant',      7100,  3550, 11,  42000, 592],
+  ['Wealth Daily',      25,  'Prospecting', 10800,  5400, 19,  71280, 660],
+  ['Market Pulse',      25,  'Prospecting', 15200,  7600, 33, 120320, 792],
+  ['Rotary Digital',    27,  'Remnant',      9000,  4500,  6,  24300, 270],
+  ['Daily Brief',       27,  'Prospecting', 17200,  8600, 20,  80000, 465],
+  ['Investor\'s Corner',28,  'Prospecting', 19600,  9800, 29, 118280, 603],
 ];
+
+const AD_NETWORK_SENDS: AdNetworkSendSpec[] = SEND_TEMPLATES.map(
+  ([publisher, daysAgo, category, spend, traffic, funded, fundedDollars, roas]) => ({
+    publisher, date: buildSendDate(daysAgo as number),
+    category: category as 'Prospecting' | 'Committed' | 'Remnant',
+    spend, traffic, funded, fundedDollars, roas,
+  })
+);
 
 function buildPartnershipRow(s: AdNetworkSendSpec): PartnershipRow {
   const starts = Math.round(s.traffic * 0.25);
@@ -300,9 +341,9 @@ const NEWSLETTER_LIBRARY: NewsletterLibrarySpec[] = [
   { publisher: 'Metro Investor',     sends:  4, spend:  16000, fundedDollars:   27200 },  // 170% — dog
 ];
 
-// Lookback starts Jan 2026
+// Lookback starts Jan 2024; end date always trails today by 1 day so sends are always recent
 const DIS_BASE_DATE = new Date(2024, 0, 8); // Jan 8, 2024
-const DIS_END_DATE  = new Date(2026, 11, 5); // Dec 5, 2026 — last send lands here
+const DIS_END_DATE  = (() => { const d = new Date(); d.setDate(d.getDate() - 1); return d; })();
 const DIS_TOTAL_DAYS = Math.round((DIS_END_DATE.getTime() - DIS_BASE_DATE.getTime()) / 86400000);
 
 // Per-send ROAS variance multipliers: full spectrum from dog (0.12) to star (1.4).
@@ -389,7 +430,7 @@ export const DEMO_DIS_CLIENTS: string[] = [DEMO_ISSUER_NAME];
 // ── Content Repository — 15 articles with real storylines ────────────────────
 interface ContentAnalysisSpec {
   publisher: string;
-  date: string;
+  date: string; // ISO yyyy-mm-dd, always relative to today via caDate()
   roas: number;
   headline: string;
   angle: string;
@@ -399,12 +440,18 @@ interface ContentAnalysisSpec {
   placementText: string;
 }
 
+// Returns an ISO date string N days before today — keeps content analysis always current
+function caDate(daysAgo: number): string {
+  const d = new Date(); d.setDate(d.getDate() - daysAgo);
+  return d.toISOString().slice(0, 10);
+}
+
 // ROAS intentionally spans the full spectrum: dogs (42–180%), mediocre (200–420%),
 // solid (450–650%), good (650–750%), excellent (750–900%) — realistic portfolio spread.
 const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   {
     publisher: 'Morning Signal',
-    date: '2026-12-01',
+    date: caDate(15),
     roas: 583,
     headline: `Why ${DEMO_ISSUER_NAME} investors are moving fast on this round`,
     angle: 'Momentum / social proof',
@@ -415,7 +462,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   },
   {
     publisher: 'The Upshot',
-    date: '2026-12-01',
+    date: caDate(15),
     roas: 847,
     headline: `The fintech round ${DEMO_ISSUER_NAME} insiders are backing again`,
     angle: 'Insider conviction',
@@ -426,7 +473,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   },
   {
     publisher: 'Market Pulse',
-    date: '2026-12-05',
+    date: caDate(11),
     roas: 312,
     headline: `${DEMO_ISSUER_NAME}: the Reg A+ raise with real revenue behind it`,
     angle: 'Fundamentals-first',
@@ -437,7 +484,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   },
   {
     publisher: 'Trading Tips',
-    date: '2026-12-03',
+    date: caDate(13),
     roas: 142,
     headline: `Why ${DEMO_ISSUER_NAME} could be the next breakout fintech`,
     angle: 'Growth narrative',
@@ -448,7 +495,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   },
   {
     publisher: 'Daily Brief',
-    date: '2026-12-02',
+    date: caDate(14),
     roas: 471,
     headline: `${DEMO_ISSUER_NAME} opens its Reg A+ round to everyday investors`,
     angle: 'Access / democratization',
@@ -459,7 +506,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   },
   {
     publisher: 'Finance Weekly',
-    date: '2026-12-07',
+    date: caDate(9),
     roas: 791,
     headline: `Inside ${DEMO_ISSUER_NAME}'s customer retention playbook — and why it matters for investors`,
     angle: 'Product stickiness / retention',
@@ -470,7 +517,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   },
   {
     publisher: 'Investor\'s Corner',
-    date: '2026-12-04',
+    date: caDate(12),
     roas: 638,
     headline: `What ${DEMO_ISSUER_NAME}'s Series B investors saw — and what you can still get in on`,
     angle: 'VC validation / FOMO',
@@ -481,7 +528,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   },
   {
     publisher: 'Wealth Daily',
-    date: '2026-12-05',
+    date: caDate(11),
     roas: 54,
     headline: `${DEMO_ISSUER_NAME} is building the infrastructure layer, not the app`,
     angle: 'B2B platform / defensibility',
@@ -492,7 +539,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   },
   {
     publisher: 'The Daily Edge',
-    date: '2026-12-06',
+    date: caDate(10),
     roas: 229,
     headline: `The timing thesis behind ${DEMO_ISSUER_NAME}'s raise`,
     angle: 'Macro tailwind / timing',
@@ -503,7 +550,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   },
   {
     publisher: 'Capital Weekly',
-    date: '2026-12-02',
+    date: caDate(14),
     roas: 713,
     headline: `${DEMO_ISSUER_NAME}: what the Reg A+ structure means for investor protections`,
     angle: 'Regulatory / education',
@@ -514,7 +561,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   },
   {
     publisher: 'The Pitch Deck',
-    date: '2026-12-03',
+    date: caDate(13),
     roas: 388,
     headline: `We read ${DEMO_ISSUER_NAME}'s entire offering circular so you don't have to`,
     angle: 'Due diligence / editorial trust',
@@ -525,7 +572,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   },
   {
     publisher: 'Ticker Intel',
-    date: '2026-12-04',
+    date: caDate(12),
     roas: 517,
     headline: `${DEMO_ISSUER_NAME}'s most underappreciated asset isn't in the financials`,
     angle: 'Intangibles / network effects',
@@ -536,7 +583,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   },
   {
     publisher: 'Metro Investor',
-    date: '2026-12-04',
+    date: caDate(12),
     roas: 170,
     headline: `${DEMO_ISSUER_NAME}: a Reg A+ raise for the Bay Area investor community`,
     angle: 'Local investor / community',
@@ -558,7 +605,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   },
   {
     publisher: 'Rotary Digital',
-    date: '2026-12-07',
+    date: caDate(9),
     roas: 445,
     headline: `Why ${DEMO_ISSUER_NAME} is building in public — and what that means for the raise`,
     angle: 'Transparency / founder story',
@@ -569,7 +616,7 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
   },
   {
     publisher: 'Capital Digest',
-    date: '2026-12-06',
+    date: caDate(10),
     roas: 668,
     headline: `The exit paths for ${DEMO_ISSUER_NAME} investors — and what history says about comparable deals`,
     angle: 'Exit / liquidity',
@@ -577,6 +624,117 @@ const CONTENT_ANALYSIS_SPECS: ContentAnalysisSpec[] = [
     ctaFraming: 'Understand the exit before you invest',
     tone: 'Strategic, long-horizon',
     placementText: `Investing in a private company through Reg A+ means accepting illiquidity for some period of time. That's a real constraint, and it's worth thinking through before you commit. ${DEMO_ISSUER_NAME} hasn't announced an exit timeline, but the market context is useful. Of the fintech companies that raised through Reg A+ between 2020 and 2024 at comparable stages and valuations, three were acquired by strategic buyers within four years, one pursued a traditional IPO, and one remains independent and cash-flow positive. The acquisition multiples for the three that were acquired ranged from 3x to 7x the Reg A+ raise price. ${DEMO_ISSUER_NAME}'s management team has experience with both outcomes — two founders come from companies that were acquired, one from a company that IPO'd. They haven't committed to a path publicly. But the ingredients are there.`,
+  },
+  // Dec 9–16 sends — content analysis entries
+  {
+    publisher: 'Morning Signal',
+    date: caDate(7),
+    roas: 710,
+    headline: `${DEMO_ISSUER_NAME}: the round that filled 40% in its first week`,
+    angle: 'Momentum / social proof',
+    proofPoints: 'Round 40% subscribed in week one; average investment size growing week over week',
+    ctaFraming: 'Join before the remaining allocation fills',
+    tone: 'Urgent, credibility-forward',
+    placementText: `${DEMO_ISSUER_NAME}'s Reg A+ round hit 40% subscribed in its first seven days. The average investment size in week two was 22% higher than week one — a signal that word-of-mouth is driving in a more sophisticated, higher-conviction investor. The founding team released an updated investor FAQ addressing the most common questions: valuation methodology, use of proceeds, and what happens to investor shares if the company is acquired before an IPO. Those answers are worth reading before you decide. The round is capped, and the remaining allocation is roughly 60%. If the week-one pace holds, the math on timing is straightforward.`,
+  },
+  {
+    publisher: 'Finance Weekly',
+    date: caDate(7),
+    roas: 822,
+    headline: `${DEMO_ISSUER_NAME}'s Q3 numbers just dropped — here's what they show`,
+    angle: 'Fundamentals-first',
+    proofPoints: 'Q3 revenue up 34% QoQ; gross margin expanded 400bps; operating leverage improving',
+    ctaFraming: 'Review the Q3 filing and invest online',
+    tone: 'Analytical, data-led',
+    placementText: `${DEMO_ISSUER_NAME} filed its Q3 update this week, and the numbers are worth reading. Revenue grew 34% quarter over quarter, ahead of management's guidance range. Gross margin expanded by 400 basis points to 62%, which suggests the unit economics are improving as the company scales. Customer acquisition cost fell 11% while average contract value rose 8% — the direction every investor wants to see. The operating loss narrowed from $1.4M in Q2 to $900K in Q3. At the current trajectory, management expects to reach cash flow breakeven within two quarters. The Q3 filing is live in the SEC database. We've pulled out the numbers that matter most below.`,
+  },
+  {
+    publisher: 'Investor\'s Corner',
+    date: caDate(6),
+    roas: 641,
+    headline: `What happens to your ${DEMO_ISSUER_NAME} shares if the company is acquired?`,
+    angle: 'VC validation / investor education',
+    proofPoints: 'Reg A+ terms include standard anti-dilution; tag-along rights for Reg A+ investors',
+    ctaFraming: 'Read the full terms before the round closes',
+    tone: 'Educational, trust-building',
+    placementText: `One of the most common questions we get from readers about Reg A+ deals: what happens to my shares in an acquisition? For ${DEMO_ISSUER_NAME}'s current offering, the answer is spelled out in the offering circular. Reg A+ shareholders receive the same per-share acquisition consideration as preferred shareholders, after standard liquidation preferences are satisfied. The offering includes tag-along rights, meaning if majority shareholders sell, you can sell under the same terms. Anti-dilution provisions protect your ownership percentage in future down rounds. These aren't unusual terms — they're the floor for a credible Reg A+ offering. What's notable is that ${DEMO_ISSUER_NAME}'s preferred liquidation stack is thin: the Series B preference is 1x non-participating. That's investor-friendly. The full terms are in Section 4 of the offering circular.`,
+  },
+  {
+    publisher: 'The Upshot',
+    date: caDate(5),
+    roas: 889,
+    headline: `The ${DEMO_ISSUER_NAME} team built this once before — that's why it matters`,
+    angle: 'Insider conviction',
+    proofPoints: 'Two founders previously exited a fintech startup at 6x; third founded a profitable SaaS',
+    ctaFraming: 'Back the team that has done this before',
+    tone: 'Direct, credibility-forward',
+    placementText: `The founding team at ${DEMO_ISSUER_NAME} has built and exited a company before. Two of the three co-founders were on the founding team of a fintech startup that was acquired five years ago at a 6x return for investors. The third founded a B2B SaaS business that reached profitability in 18 months before being sold to a strategic acquirer. This isn't the first rodeo. When experienced founders start a second company, they tend to avoid the mistakes that slowed them down the first time — the wrong hires, the wrong go-to-market motion, the wrong capital structure. ${DEMO_ISSUER_NAME} has been unusually capital-efficient for its stage. That's not an accident. It's pattern recognition.`,
+  },
+  {
+    publisher: 'Wealth Daily',
+    date: caDate(5),
+    roas: 118,
+    headline: `${DEMO_ISSUER_NAME}: three things that could go wrong (and how they're mitigated)`,
+    angle: 'Risk / transparency',
+    proofPoints: 'Competitive risk, regulatory risk, and execution risk — all addressed in the OC',
+    ctaFraming: 'Read the risk factors before you decide',
+    tone: 'Candid, analytical',
+    placementText: `Any honest investor review of ${DEMO_ISSUER_NAME} has to start with what could go wrong. We identified three risk factors worth taking seriously. First, competitive risk: the embedded finance space is attracting well-funded players, including two large banks that have announced API products for the same SMB segment. Second, regulatory risk: the company's compliance infrastructure is built for current rules, but the embedded finance regulatory environment is actively evolving. Third, execution risk: the company needs to hire 25 people in the next 12 months to hit its revenue plan — a significant operational lift. All three of these are addressed directly in the offering circular's risk factors section. We read it, and we think the mitigations are credible but not guaranteed. That's the nature of early-stage investing. The risk section is required reading.`,
+  },
+  {
+    publisher: 'Capital Digest',
+    date: caDate(2),
+    roas: 614,
+    headline: `${DEMO_ISSUER_NAME}'s December investor update: what management shared this week`,
+    angle: 'Transparency / founder story',
+    proofPoints: 'Raise 55% subscribed; two new enterprise clients signed; Q4 guidance reaffirmed',
+    ctaFraming: 'Read the full update and invest before the round closes',
+    tone: 'Authentic, investor-first',
+    placementText: `${DEMO_ISSUER_NAME} released its December investor update this week, and it's one of the more transparent communications we've seen from a Reg A+ issuer. The raise is now 55% subscribed, with roughly $2.1M in remaining allocation. The team signed two new enterprise clients in November, both community development financial institutions, bringing the total to 14 live clients generating recurring revenue. Q4 guidance was reaffirmed: the team expects to close the quarter at $1.6M in quarterly revenue, up from $1.1M in Q3. The update also addressed a question several investors had raised about the company's cash position: at the current burn rate, they have 14 months of runway without counting any proceeds from the current raise. The full update is on their investor relations page.`,
+  },
+  {
+    publisher: 'Daily Brief',
+    date: caDate(2),
+    roas: 498,
+    headline: `How ${DEMO_ISSUER_NAME} built a compliant investor communications program from day one`,
+    angle: 'Regulatory / education',
+    proofPoints: 'SEC-compliant investor portal; 48-hour response SLA; dedicated IR team',
+    ctaFraming: 'Ask your questions — the IR team responds within 48 hours',
+    tone: 'Educational, trust-building',
+    placementText: `One of the least-discussed aspects of a good Reg A+ offering is investor communications. What happens after you invest? Can you get your questions answered? ${DEMO_ISSUER_NAME} built their investor relations function before they launched the raise, not after. They have a dedicated portal where current and prospective investors can submit questions, track the raise in real time, and access all SEC filings and company updates in one place. Response time on investor questions averages 31 hours — well inside their 48-hour SLA. The team has answered more than 300 inbound questions since the round opened, and they publish a weekly FAQ digest for investors who want to see what other people are asking. This is what professional investor relations looks like at the early stage.`,
+  },
+  {
+    publisher: 'Morning Signal',
+    date: caDate(1),
+    roas: 695,
+    headline: `${DEMO_ISSUER_NAME} is 60% subscribed — here's what's left`,
+    angle: 'Momentum / social proof',
+    proofPoints: 'Round 60% subscribed; closing deadline announced; final tranche now open',
+    ctaFraming: 'Secure your allocation before the December 31 close',
+    tone: 'Urgent, credibility-forward',
+    placementText: `${DEMO_ISSUER_NAME}'s Reg A+ round is 60% subscribed as of this week. The company has announced a closing deadline of December 31, 2026 — the round will not be extended. The remaining allocation is $1.6M across the final tranche, which the team expects to close well before the deadline based on current inbound volume. If you've been evaluating this deal, the window is now defined. The offering circular, full financials, and December investor update are all available online. Minimum investment is $250. Accreditation is not required. The company will not reopen the round after December 31 — if they hit their target earlier, it closes earlier.`,
+  },
+  {
+    publisher: 'Finance Weekly',
+    date: caDate(0),
+    roas: 835,
+    headline: `Final days: ${DEMO_ISSUER_NAME}'s Reg A+ round closes December 31`,
+    angle: 'Product stickiness / retention',
+    proofPoints: 'Round 65% subscribed; average investment size $4,200; final two weeks open',
+    ctaFraming: 'Invest before December 31 — this is the final close',
+    tone: 'Analytical, investor-first',
+    placementText: `${DEMO_ISSUER_NAME}'s Reg A+ offering enters its final two weeks with the round 65% subscribed and an average investment size of $4,200 — meaningfully above the $2,800 average from the first four weeks. The increase in average ticket size suggests later-stage investors are committing after a longer due diligence process. That's a healthy signal. The company closes December 31 without extension. At the current pace, they will hit their target. The question for investors evaluating this deal now is whether the remaining two weeks give you enough time to complete your review. The offering circular is 94 pages. The financials are audited. The December investor update is the best summary of current state. Everything is available online.`,
+  },
+  {
+    publisher: 'The Upshot',
+    date: caDate(0),
+    roas: 871,
+    headline: `Why ${DEMO_ISSUER_NAME}'s repeat investor rate is the most important number in this deal`,
+    angle: 'Insider conviction',
+    proofPoints: '38% of Reg A+ investors previously invested in an earlier round; average repeat commitment up 2.4x',
+    ctaFraming: 'Join the investors who came back for a second time',
+    tone: 'Direct, credibility-forward',
+    placementText: `The number that stands out in ${DEMO_ISSUER_NAME}'s Reg A+ round isn't the total raised or the valuation. It's this: 38% of investors in the current round previously participated in an earlier financing. And their average commitment in this round is 2.4x what they put in the first time. People who know this company from the inside are writing bigger checks the second time around. That's not a marketing claim — it's in the company's investor report, which breaks down the composition of the raise by investor type. When the people closest to a deal increase their exposure, it's worth asking why. The December investor update explains what management shared with early investors at the beginning of the month. It's worth reading before you decide.`,
   },
 ];
 

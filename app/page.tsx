@@ -765,9 +765,9 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
   return (
     <div className="min-h-screen bg-zinc-950">
       {/* ── Single nav bar ────────────────────────────────────────────── */}
-      <header className="border-b border-zinc-800 bg-zinc-950/95 backdrop-blur-md sticky top-0 z-50">
+      <header className="demo-header border-b border-zinc-800 bg-zinc-950/95 backdrop-blur-md sticky top-0 z-50">
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
-          <div className="flex items-center h-14 gap-6">
+          <div className="demo-toolbar flex items-center h-14 gap-6">
 
             {/* Left: Logo + wordmark. Sora is scoped to just this span/byline (sora.className)
                 — the rest of the app keeps its own Inter stack from globals.css. The dot after
@@ -793,11 +793,11 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
                 Paid Media is flagged off (see lib/flags.ts) — Publisher Hub is the only mode,
                 so there's nothing to switch between. */}
             {PAID_MEDIA_ENABLED && (
-              <div className="flex items-center shrink-0 self-stretch">
+              <div className="demo-modes flex items-center shrink-0 self-stretch">
                 <div className="w-px bg-zinc-800 self-stretch mx-3" />
                 <div className="flex items-center gap-1.5 bg-zinc-900 border border-zinc-700 rounded-xl p-1.5">
                   <button
-                    onClick={() => setNavMode('dis')}
+                    onClick={() => { setNavMode('dis'); window.scrollTo(0, 0); }}
                     onMouseDown={e => e.preventDefault()}
                     className={`px-5 py-2 text-xs font-bold rounded-lg transition-all whitespace-nowrap ${
                       navMode === 'dis'
@@ -808,7 +808,7 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
                     Publisher Hub
                   </button>
                   <button
-                    onClick={() => setNavMode('morpheus')}
+                    onClick={() => { setNavMode('morpheus'); window.scrollTo(0, 0); }}
                     onMouseDown={e => e.preventDefault()}
                     className={`px-5 py-2 text-xs font-bold rounded-lg transition-all whitespace-nowrap ${
                       navMode === 'morpheus'
@@ -824,7 +824,24 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
             )}
 
             {/* Center: Tabs — morpheus or Publisher Hub */}
-            <nav className="flex-1 flex items-center min-w-0">
+            <nav className="flex-1 flex items-center min-w-0" aria-label="Workspace">
+              <select className="demo-views" aria-label="Workspace view"
+                value={navMode === 'dis' ? disView : activeTab}
+                onChange={event => {
+                  const id = event.target.value;
+                  if (navMode === 'dis') {
+                    setDisView(id as PubHubView);
+                    if (id === 'library') setDisLibraryResetKey(k => k + 1);
+                  } else if (id === 'overview') handleBackToOverview();
+                  else setActiveTab(id as Tab);
+                  window.scrollTo(0, 0);
+                }}>
+                {(navMode === 'dis' ? DIS_TABS : TABS).map(tab =>
+                  <option key={tab.id} value={tab.id}
+                    disabled={navMode !== 'dis' && tab.id !== 'overview' && !accountContextActive}>
+                    {tab.label}
+                  </option>)}
+              </select>
               <div className="flex items-center">
                 {PAID_MEDIA_ENABLED && navMode === 'morpheus' ? (
                   TABS.map(tab => {
@@ -947,7 +964,7 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
       )}
 
       {/* Main Content */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+      <main className="demo-content max-w-7xl mx-auto px-4 sm:px-6 py-6">
 
         {/* DIS mode — kept mounted across ALL Publisher Hub sub-tabs (including while
             Placement Performance is active below) and hidden with CSS instead of
@@ -998,7 +1015,7 @@ function HomeInner({ navMode, setNavMode, disView, setDisView, activeTab, setAct
                   }}
                   placeholder="Search accounts…"
                   commitOnSelectOnly
-                  className="min-w-[220px]"
+                  className="min-w-0 sm:min-w-[220px]"
                 />
               </div>
               <DateRangePill

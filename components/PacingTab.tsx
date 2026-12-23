@@ -1044,7 +1044,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
         const valFS = (s: string): number => s.length > 10 ? 22 : s.length > 7 ? 26 : 30;
         const lbl: React.CSSProperties = { fontSize: 11, color: '#a1a1aa', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 8 };
         const tgt: React.CSSProperties = { fontSize: 11, color: '#a1a1aa', marginTop: 6 };
-        const card = 'bg-zinc-800 border border-zinc-700 rounded-xl p-4 text-center flex flex-col items-center justify-center';
+        const card = 'pacing-number bg-zinc-800 border border-zinc-700 rounded-xl p-4 text-center flex flex-col items-center justify-center';
         return (
           <div className="space-y-2">
             {/* Row 1: Funnel */}
@@ -1150,7 +1150,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
             <h3 className="text-sm font-semibold text-zinc-300">Channel Breakdown ({rangeLabel})</h3>
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 mb-3">
-            <div className="flex items-center gap-1">
+            <div className="flex flex-wrap items-center gap-1">
               <span className="text-[10px] text-zinc-500 uppercase tracking-wider mr-0.5">Type</span>
               {TYPE_CHIPS.map(({ label, value }) => {
                 const active = typeFilter === value;
@@ -1165,7 +1165,7 @@ export default function PacingTab({ dateRange = 'last_30d', customStart = '', cu
             {chView !== 'funnel' && (
               <>
                 <div className="hidden sm:block w-px h-4 bg-zinc-700" />
-                <div className="flex items-center gap-1">
+                <div className="flex flex-wrap items-center gap-1">
                   <span className="text-[10px] text-zinc-500 uppercase tracking-wider mr-0.5">Status</span>
                   <button
                     onClick={() => setStatusFilter([])}

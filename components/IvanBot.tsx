@@ -1,5 +1,6 @@
 'use client';
 
+import { isDemoMode } from '@/lib/demo';
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { AppData, ThresholdSettings } from '@/lib/types';
 import { getClientContext, getLearnings, saveLearnings, getKeyDates, getUserPreferences, StoredLearning } from '@/lib/clientDocs';
@@ -679,7 +680,7 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
   const isEmpty = messages.length === 0;
 
   return (
-    <div className="flex flex-col gap-3" style={{ height: 'calc(100vh - 8.5rem)' }}>
+    <div className="flex flex-col gap-3 min-h-[620px]" style={{ height: 'calc(100vh - 8.5rem)' }}>
 
       {/* Generate Client Report card */}
       <div className="shrink-0 rounded-xl px-5 py-4 border-l-[6px] border-amber-500 hover:shadow-[0_0_0_1px_rgba(245,158,11,0.3)] transition-shadow"
@@ -731,7 +732,7 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
             )}
             <button
               onClick={handleGenerateReport}
-              disabled={reportLoading || rows.length === 0}
+              disabled={reportLoading || (!isDemoMode && rows.length === 0)}
               className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg font-semibold disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
               style={{ background: 'rgba(245,158,11,0.15)', border: '1px solid rgba(245,158,11,0.35)', color: '#F59E0B' }}
               onMouseEnter={e => { if (!reportLoading && rows.length > 0) (e.currentTarget as HTMLButtonElement).style.background = 'rgba(245,158,11,0.25)'; }}
@@ -787,7 +788,7 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
           <div className="w-2 h-2 rounded-full bg-cyan-400"></div>
           <span className="text-sm font-semibold text-white">Agents</span>
           <span className="text-xs text-zinc-600">·</span>
-          <span className="text-xs text-zinc-500">Ask questions about your campaign data</span>
+          <span className="text-xs text-zinc-500">{isDemoMode ? "Illustrative responses" : "Ask questions about your campaign data"}</span>
         </div>
         <div className="flex items-center gap-3">
           {rows.length > 0 && (
@@ -804,14 +805,14 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
             <button
               key={ag.id}
               onClick={() => switchAgent(ag.id)}
-              className={`flex-1 flex items-center gap-3 px-4 py-3 rounded-xl border transition-all duration-200 text-left ${
+              className={`flex-1 min-w-0 flex items-center justify-center sm:justify-start gap-1 sm:gap-3 px-1 sm:px-4 py-3 rounded-xl border transition-all duration-200 text-left ${
                 isActive
                   ? 'bg-zinc-800 border-zinc-600'
                   : 'bg-transparent border-zinc-800 hover:bg-zinc-800/50 hover:border-zinc-700'
               }`}
               style={isActive ? { boxShadow: `0 0 0 1px ${ag.accentColor}30, inset 0 0 0 1px ${ag.accentColor}15` } : {}}
             >
-              <div className={`rounded-full transition-all duration-200 shrink-0 ${
+              <div className={`hidden sm:block rounded-full transition-all duration-200 shrink-0 ${
                 isActive
                   ? ''
                   : 'opacity-40'
@@ -823,7 +824,7 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
                 <p className={`text-sm font-semibold leading-tight transition-colors ${isActive ? 'text-white' : 'text-zinc-500'}`}>
                   {ag.name}
                 </p>
-                <p className={`text-xs mt-0.5 leading-snug transition-colors ${isActive ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                <p className={`hidden sm:block text-xs mt-0.5 leading-snug transition-colors ${isActive ? 'text-zinc-400' : 'text-zinc-600'}`}>
                   {ag.subtitle}
                 </p>
               </div>
@@ -945,8 +946,8 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
                 value={input}
                 onChange={e => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder={rows.length === 0 ? 'Load data first…' : `Ask ${agent.name}… (Enter to send)`}
-                disabled={rows.length === 0 || streaming}
+                placeholder={(!isDemoMode && rows.length === 0) ? 'Load data first…' : `Ask ${agent.name}… (Enter to send)`}
+                disabled={(!isDemoMode && rows.length === 0) || streaming}
                 rows={1}
                 className={`flex-1 bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2.5 text-white text-sm placeholder-zinc-500 focus:outline-none focus:ring-1 resize-none disabled:opacity-50 disabled:cursor-not-allowed ${agent.inputFocus}`}
                 style={{ maxHeight: '120px', overflowY: 'auto' }}
@@ -988,7 +989,7 @@ export default function IvanBot({ data, thresholds, dateRange, customStart, cust
               ) : (
                 <button
                   onClick={() => sendMessage(input)}
-                  disabled={!input.trim() || rows.length === 0}
+                  disabled={!input.trim() || (!isDemoMode && rows.length === 0)}
                   className={`shrink-0 w-9 h-9 ${agent.sendBtn} disabled:bg-zinc-700 disabled:text-zinc-500 rounded-xl flex items-center justify-center transition-colors`}
                   title="Send"
                 >

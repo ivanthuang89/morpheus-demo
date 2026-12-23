@@ -864,7 +864,7 @@ function RepoRowBody({ row, keyword }: {
   return (
     // Exactly two regions — flexible content column, one consistent gutter (gap-6 = 24px),
     // fixed-width stat box — no third region, no dead space between them.
-    <div className="flex items-start gap-6">
+    <div className="flex flex-col md:flex-row items-start gap-6 *:max-md:w-full">
       <div className="flex-1 min-w-0">
         {/* Meta line + View PDF share the top row — PDF anchored top-right of THIS content
             column (not the stat box), always visible, never gated behind a click. */}
@@ -4191,9 +4191,9 @@ function IssuerMatchView({
   const hasDisplayBudget = budgetInput.trim() !== '' && isFinite(displayBudgetNum) && displayBudgetNum > 0;
 
   return (
-    <div className="flex gap-4 items-start">
+    <div className="flex flex-col lg:flex-row gap-4 items-start *:max-lg:w-full">
       {/* Left: form + results (60%) */}
-      <div className="flex-[3] min-w-0 space-y-4">
+      <div className="lg:flex-[3] min-w-0 space-y-4">
         <div>
           <h3 className="text-section-heading text-text">Find Best Publishers for an Issuer</h3>
           <p className="text-micro text-text-tertiary mt-0.5">
@@ -4354,7 +4354,7 @@ function IssuerMatchView({
       </div>
 
       {/* Right: chat panel (40%) */}
-      <div className="flex-[2] sticky top-4">
+      <div className="lg:flex-[2] lg:sticky lg:top-4">
         <DISChatPanel
           contextText={chatContext}
           pendingQuestion={chatPendingQ}
@@ -4520,9 +4520,9 @@ function PublisherMatchView({
   }, [results, matchPublisher]);
 
   return (
-    <div className="flex gap-4 items-start">
+    <div className="flex flex-col lg:flex-row gap-4 items-start *:max-lg:w-full">
       {/* Left: form + results (60%) */}
-      <div className="flex-[3] min-w-0 space-y-4">
+      <div className="lg:flex-[3] min-w-0 space-y-4">
         <div>
           <h3 className="text-section-heading text-text">Find Best Issuers for a Publisher</h3>
           <p className="text-micro text-text-tertiary mt-0.5">
@@ -4668,7 +4668,7 @@ function PublisherMatchView({
       </div>
 
       {/* Right: chat panel (40%) */}
-      <div className="flex-[2] sticky top-4">
+      <div className="lg:flex-[2] lg:sticky lg:top-4">
         <DISChatPanel
           contextText={chatContext}
           pendingQuestion={chatPendingQ}

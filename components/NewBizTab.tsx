@@ -220,13 +220,13 @@ function PipelineFunnel({ thisWeekByStage, lastWeekByStage }: { thisWeekByStage:
         const change = thisWeek - lastWeek;
         const pct = Math.max(2, (thisWeek / maxVal) * 100); // 2% floor so a zero-value stage still shows a visible sliver
         return (
-          <div key={stage} className="flex items-center gap-3">
-            <span className="w-[150px] shrink-0 text-body text-text-secondary truncate">{stage}</span>
+          <div key={stage} className="flex items-center gap-1 sm:gap-3">
+            <span className="w-[38%] sm:w-[150px] shrink-0 text-body text-text-secondary break-words sm:truncate">{stage}</span>
             <div className="flex-1 h-6 rounded-[var(--radius-sm)] bg-surface-raised overflow-hidden">
               <div className={`h-full rounded-[var(--radius-sm)] ${funnelBarClass(stage)}`} style={{ width: `${pct}%` }} />
             </div>
-            <span className="w-[70px] shrink-0 text-right text-body tabular-nums text-text">{fmtN(thisWeek)}</span>
-            <span className={`w-[60px] shrink-0 text-right text-micro tabular-nums ${change > 0 ? 'text-positive' : change < 0 ? 'text-negative' : 'text-text-tertiary'}`}>
+            <span className="w-10 sm:w-[70px] shrink-0 text-right text-body tabular-nums text-text">{fmtN(thisWeek)}</span>
+            <span className={`w-10 sm:w-[60px] shrink-0 text-right text-micro tabular-nums ${change > 0 ? 'text-positive' : change < 0 ? 'text-negative' : 'text-text-tertiary'}`}>
               {change > 0 ? '+' : ''}{fmtN(change)}
             </span>
           </div>
@@ -840,7 +840,7 @@ function ExecutiveLens({ data }: { data: NewBizData }) {
 
       {/* Goal card — 4-section arc/bar row: Revenue goal, Gap 1, Gap 2, Affiliate pacing */}
       <Card padding="none">
-        <div className="flex items-stretch">
+        <div className="goal-summary flex items-stretch">
           {/* Section 1 — Revenue goal */}
           <div className="flex-1 flex flex-col items-center justify-center text-center gap-3 p-5">
             <MiniArc

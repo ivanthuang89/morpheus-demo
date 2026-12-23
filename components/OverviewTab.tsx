@@ -240,7 +240,7 @@ export default function OverviewTab({ accounts, dateRange, customStart = '', cus
             { label: 'Cost per Conv.', value: costPerFunded !== null ? `$${costPerFunded.toFixed(2)}` : '—', color: '#f4f4f5' },
           ];
         })().map(({ label, value, color }) => (
-          <div key={label} className="border rounded-xl px-4 py-4 text-center" style={{ backgroundColor: '#18181b', borderColor: 'rgba(255,255,255,0.06)' }}>
+          <div key={label} className="overview-number border rounded-xl px-4 py-4 text-center" style={{ backgroundColor: '#18181b', borderColor: 'rgba(255,255,255,0.06)' }}>
             <p className="text-[10px] uppercase tracking-wider mb-2" style={{ color: '#a1a1aa' }}>{label}</p>
             <p className="font-bold font-mono" style={{ color, fontSize: 38 }}>{value}</p>
           </div>

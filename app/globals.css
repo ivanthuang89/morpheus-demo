@@ -353,3 +353,65 @@ html {
 .mp-no-spinner {
   -moz-appearance: textfield;
 }
+
+.demo-views { display:none }
+@media (max-width: 1279px) {
+  .demo-toolbar { display:grid; grid-template-columns:auto auto 1fr auto; height:auto; padding-block:6px; gap:8px }
+  .demo-toolbar nav > div, .demo-modes > .w-px {display:none}
+  .demo-views { display:block; width:100%; background:#18181b; border:1px solid #3f3f46; border-radius:10px; padding:0 8px; font-size:16px; min-height:44px; color:#fafafa }
+  .demo-toolbar button {min-height:42px}
+  .demo-modes > div {padding:2px; gap:2px}
+  .demo-modes button {padding-inline:10px}
+}
+@media (max-width: 800px) {
+  .demo-header > div:first-child {padding-inline:10px}
+  .demo-toolbar {grid-template-columns:1fr auto; gap:5px 8px}
+  .demo-toolbar > div:first-child {grid-column:1;grid-row:1}
+  .demo-modes {grid-column:2;grid-row:1}
+  .demo-toolbar nav {grid-column:1/-1;grid-row:2}
+  .demo-toolbar:has(> div:last-child button) nav {grid-column:1/-1;padding-right:115px}
+  .demo-toolbar > div:last-child {grid-column:1/-1;grid-row:2;justify-self:end}
+  .demo-toolbar > div:last-child > span,.demo-toolbar > div:last-child:empty {display:none}
+  .demo-toolbar > div:last-child > div > button {max-width:110px;overflow:hidden}
+  .demo-header > div:nth-child(2) > div {height:auto; padding:4px 10px}
+  .demo-header > div:nth-child(2) span,.demo-header .w-px {display:none}
+  .demo-header select[data-tour] {max-width:65%;font-size:16px;min-height:40px}
+  .demo-content {padding:14px 12px 60px}
+  .demo-content :is(input,select,textarea) {font-size:16px;max-width:100%}
+  .demo-content :is(.overflow-x-auto,.overflow-auto) {max-width:100%;overscroll-behavior-inline:contain}
+  .demo-content :where(div,section) {max-width:100%}
+  .demo-content :is(.grid-cols-3,.grid-cols-4,.grid-cols-5,.grid-cols-6):not(.grid-cols-1) {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .demo-content .fixed.inset-0 > div {max-width:100%;max-height:90dvh;overflow:auto}
+  html:has(.demo-header) {scroll-padding-top:165px}
+}
+@media(max-width:400px) {
+  .demo-toolbar img {display:none}
+  .demo-modes button {padding-inline:6px}
+}
+@media(max-width:900px){
+  .demo-content .goal-summary {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .goal-summary > .self-stretch {display:none}
+  .goal-summary > div {padding:12px 6px}
+  .demo-content .text-display.tabular-nums {font-size:clamp(17px,5.1vw,25px)}
+  .demo-content .mp-lift.text-center {padding-inline:6px}
+  .demo-content .grid-cols-2 {column-gap:8px}
+  .demo-content .flex-wrap > :is(.relative,.flex-1):has(input,select) {flex-basis:100%;width:100%}
+  .demo-content .flex-wrap > .flex:has(input) {flex-wrap:wrap}
+  .demo-content button:not(.absolute):not(.rounded-full) {min-height:38px}
+  .demo-content table {white-space:nowrap}
+  .demo-content :has(> table) {overflow-x:auto;max-width:100%}
+  .tour-launch {bottom:calc(env(safe-area-inset-bottom) + 8px)!important;right:10px!important}
+  body:has(.demo-content textarea:focus) .tour-launch {display:none!important}
+}
+@media(max-width:359px){
+ .demo-content .goal-summary {grid-template-columns:1fr}
+ .demo-content .text-display.tabular-nums {font-size:16px}
+ .demo-toolbar .mp-wordmark-text {font-size:14px}
+}
+.demo-content :is(.overview-number,.pacing-number) {container-type:inline-size;padding-inline:6px}
+.demo-content .overview-number .font-mono {font-size:min(38px,13cqi)!important}
+.demo-content .pacing-number p:nth-child(2) {font-size:min(26px,13cqi)!important}
+@media(max-width:800px){
+  .demo-content .grid-cols-5 > .pacing-number:last-child:nth-child(odd){grid-column:1/-1}
+  .demo-content .grid-cols-5 > .pacing-number {padding-block:12px}
+}

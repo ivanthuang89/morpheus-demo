@@ -283,7 +283,7 @@ function _startTour(steps: TourStep[], color: string) {
 function JourneyPicker({ onSelect, onClose }: { onSelect: (j: Journey) => void; onClose: () => void }) {
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, backdropFilter: 'blur(8px)', background: 'rgba(0,0,0,0.75)' }}>
-      <div style={{ background: '#111113', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 20, width: '100%', maxWidth: 480, boxShadow: '0 24px 64px rgba(0,0,0,0.6)' }}>
+      <div style={{ background: '#111113', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 20, width: '100%', maxWidth: 480, maxHeight: "90dvh", overflowY: "auto", boxShadow: '0 24px 64px rgba(0,0,0,0.6)' }}>
         <div style={{ padding: '24px 24px 16px', display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
@@ -355,7 +355,7 @@ export default function GuidedTour({ onNavigate }: GuidedTourProps) {
       {/* Trigger button */}
       {showTrigger && !showPicker && (
         <button
-          onClick={() => setShowPicker(true)}
+          className="tour-launch" onClick={() => setShowPicker(true)}
           style={{
             position: 'fixed', bottom: 80, right: 24, zIndex: 9000,
             display: 'flex', alignItems: 'center', gap: 8,
